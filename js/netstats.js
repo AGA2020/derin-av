@@ -199,11 +199,30 @@ export function emptyNetAgg() {
     hostTickGapSum: 0,
     hostStruggling: 0,
     p2p: 0, // 🔗 doğrudan (P2P) bağlı misafir örneği
-    p2pKnown: 0 // bağlantı türünü bildiren (v10.5+) misafir örneği
+    p2pKnown: 0, // bağlantı türünü bildiren (v10.5+) misafir örneği
+    // 🎚️ Grafik kalitesi (v10.7+): hangi kalitede oynanıyor, düşük FPS'liler hangi kalitedeydi,
+    // otomatik düşürme kaç örnekte devreye girdi ve o oyuncuların FPS'i ne oldu
+    gfx: { ultra: 0, medium: 0, low: 0, '2d': 0 },
+    gfxLt30: { ultra: 0, medium: 0, low: 0, '2d': 0 },
+    autoQ: 0,
+    autoQFpsSum: 0,
+    autoQFpsCount: 0,
+    hostGfx: { ultra: 0, medium: 0, low: 0, '2d': 0 },
+    hostAutoQ: 0
   };
 }
 
-// Misafir örneği: { ping, jitter, fps, extrapPct }
+export const GFX_LEVELS = ['ultra', 'medium', 'low', '2d'];
+
+// Örnekteki kalite bilgisini sayaçlara ekle (misafirden gelen veri: bilinmeyen değerler yok sayılır)
+function addGfx(agg, s, gfxKey, autoKey) {
+  if (!GFX_LEVELS.includes(s.q)) return;
+  agg[gfxKey] = agg[gfxKey] || {};
+  agg[gfxKey][s.q] = (agg[gfxKey][s.q] || 0) + 1;
+  if (s.aq === 1) agg[autoKey] = (agg[autoKey] || 0) + 1;
+}
+
+// Misafir örneği: { ping, jitter, fps, extrapPct, p2p, q: grafik kalitesi, aq: 1 = otomatik düşürüldü }
 export function addGuestSample(agg, s) {
   if (!s || !Number.isFinite(s.ping)) return agg;
   agg.samples += 1;
@@ -218,10 +237,21 @@ export function addGuestSample(agg, s) {
     agg.p2pKnown = (agg.p2pKnown || 0) + 1;
     agg.p2p = (agg.p2p || 0) + s.p2p;
   }
+  addGfx(agg, s, 'gfx', 'autoQ');
+  if (GFX_LEVELS.includes(s.q) && Number.isFinite(s.fps)) {
+    if (s.fps < 30) {
+      agg.gfxLt30 = agg.gfxLt30 || {};
+      agg.gfxLt30[s.q] = (agg.gfxLt30[s.q] || 0) + 1;
+    }
+    if (s.aq === 1) {
+      agg.autoQFpsSum = (agg.autoQFpsSum || 0) + s.fps;
+      agg.autoQFpsCount = (agg.autoQFpsCount || 0) + 1;
+    }
+  }
   return agg;
 }
 
-// Host örneği: { fps, tickGap, tickRate }
+// Host örneği: { fps, tickGap, tickRate, q, aq }
 export function addHostSample(agg, s) {
   if (!s) return agg;
   agg.hostSamples += 1;
@@ -231,16 +261,17 @@ export function addHostSample(agg, s) {
   }
   agg.hostTickGapSum += Number.isFinite(s.tickGap) ? s.tickGap : 0;
   if (grade('tickRate', s.tickRate) === 'bad' || grade('tickGap', s.tickGap) === 'bad') agg.hostStruggling += 1;
+  addGfx(agg, s, 'hostGfx', 'hostAutoQ');
   return agg;
 }
 
 export function mergeNetAgg(a, b) {
   const out = a || emptyNetAgg();
   if (!b) return out;
-  for (const k of ['samples', 'pingSum', 'jitterSum', 'fpsSum', 'extrapSum', 'hostSamples', 'hostFpsSum', 'hostFpsCount', 'hostTickGapSum', 'hostStruggling', 'p2p', 'p2pKnown']) {
+  for (const k of ['samples', 'pingSum', 'jitterSum', 'fpsSum', 'extrapSum', 'hostSamples', 'hostFpsSum', 'hostFpsCount', 'hostTickGapSum', 'hostStruggling', 'p2p', 'p2pKnown', 'autoQ', 'autoQFpsSum', 'autoQFpsCount', 'hostAutoQ']) {
     out[k] = (out[k] || 0) + (b[k] || 0);
   }
-  for (const group of ['ping', 'fps']) {
+  for (const group of ['ping', 'fps', 'gfx', 'gfxLt30', 'hostGfx']) {
     out[group] = out[group] || {};
     for (const [k, v] of Object.entries(b[group] || {})) out[group][k] = (out[group][k] || 0) + (v || 0);
   }

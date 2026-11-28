@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.6';
+export const GAME_VERSION = 'v10.7';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,12 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v10.7',
+    notes: [
+      '📡 Bağlantı Kalitesi istatistiklerine grafik kalitesi eklendi: oyuncuların hangi kalitede (Ultra / Orta / Düşük / 2D) oynadığı, hangi kalitede FPS\'in 30\'un altına düştüğü ve otomatik kalite düşürmenin kaç oyuncuda devreye girip sonrasında FPS\'in ne olduğu görülebiliyor.'
+    ]
+  },
   {
     ver: 'v10.6',
     notes: [

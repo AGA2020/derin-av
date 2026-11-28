@@ -988,6 +988,31 @@ try {
   check(merged.samples === 4 && merged.ping.lt80 === 2 && merged.hostStruggling === 2 && merged.hostFpsCount === 4, '[TELEM] Bulut birleştirme hatalı');
   check(mergeNetAgg(emptyNetAgg(), undefined).samples === 0, '[TELEM] Eski (net alanı olmayan) kayıtlarla birleştirme çökmemeli');
 
+  // 🎚️ Grafik kalitesi telemetrisi (v10.7)
+  const gq = emptyNetAgg();
+  addGuestSample(gq, { ping: 60, fps: 22, q: 'ultra', aq: 0 });
+  addGuestSample(gq, { ping: 60, fps: 55, q: 'medium', aq: 1 });
+  addGuestSample(gq, { ping: 60, fps: 25, q: 'low', aq: 1 });
+  addGuestSample(gq, { ping: 60, fps: 60, q: '2d', aq: 0 });
+  addGuestSample(gq, { ping: 60, fps: 10, q: 'hacker', aq: 1 }); // bilinmeyen kalite → kalite sayılmaz
+  addGuestSample(gq, { ping: 60, fps: 50 }); // eski sürüm misafir (q yok)
+  check(gq.samples === 6 && gq.gfx.ultra === 1 && gq.gfx.medium === 1 && gq.gfx.low === 1 && gq.gfx['2d'] === 1 && !gq.gfx.hacker,
+    `[TELEM] Kalite dağılımı hatalı: ${JSON.stringify(gq.gfx)}`);
+  check(gq.gfxLt30.ultra === 1 && gq.gfxLt30.low === 1 && gq.gfxLt30.medium === 0, `[TELEM] FPS<30 kaliteye göre hatalı: ${JSON.stringify(gq.gfxLt30)}`);
+  check(gq.autoQ === 2 && gq.autoQFpsSum === 80 && gq.autoQFpsCount === 2, `[TELEM] Otomatik düşürme sayımı hatalı: ${gq.autoQ}, ${gq.autoQFpsSum}/${gq.autoQFpsCount}`);
+  addHostSample(gq, { fps: 35, tickGap: 20, tickRate: 60, q: 'medium', aq: 1 });
+  addHostSample(gq, { fps: 60, tickGap: 20, tickRate: 60 }); // eski sürüm kurucu
+  check(gq.hostGfx.medium === 1 && gq.hostAutoQ === 1, `[TELEM] Kurucu kalite sayımı hatalı: ${JSON.stringify(gq.hostGfx)}`);
+  const gm = mergeNetAgg(mergeNetAgg(emptyNetAgg(), gq), gq);
+  check(gm.gfx.ultra === 2 && gm.gfxLt30.low === 2 && gm.autoQ === 4 && gm.autoQFpsCount === 4 && gm.hostGfx.medium === 2 && gm.hostAutoQ === 2,
+    `[TELEM] Kalite sayaçları bulutta birleşmeli: ${JSON.stringify({ gfx: gm.gfx, autoQ: gm.autoQ, hostGfx: gm.hostGfx })}`);
+  // v10.6 ve öncesi bulut kaydı (kalite alanları yok) ile birleşme çökmemeli
+  const oldRec = { samples: 3, pingSum: 300, ping: { lt150: 3 }, fps: { ge50: 3 } };
+  const om = mergeNetAgg(mergeNetAgg(emptyNetAgg(), oldRec), gq);
+  check(om.samples === 9 && om.gfx.ultra === 1 && om.autoQ === 2, '[TELEM] Eski bulut kaydıyla kalite birleştirmesi hatalı');
+  const om2 = mergeNetAgg(oldRec, gq); // eski kayıt hedef olsa da
+  check(om2.gfx.medium === 1 && om2.autoQ === 2, '[TELEM] Eski kayıt hedefken kalite birleştirmesi hatalı');
+
   // İnterpolatör: paket yetişmeyen kareler sayılmalı
   const ip5 = new SnapshotInterpolator();
   ip5.push({ ts: 0, phase: 'playing', players: [] }, 0);

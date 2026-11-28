@@ -18,13 +18,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.6';
-import { sfx } from './audio.js?v=10.6';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.6';
-import { GameSim } from './sim.js?v=10.6';
-import { SeaRenderer } from './render.js?v=10.6';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.6';
-import { SnapshotInterpolator } from './interp.js?v=10.6';
+} from './data.js?v=10.7';
+import { sfx } from './audio.js?v=10.7';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.7';
+import { GameSim } from './sim.js?v=10.7';
+import { SeaRenderer } from './render.js?v=10.7';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.7';
+import { SnapshotInterpolator } from './interp.js?v=10.7';
 import {
   FrameStats,
   PingStats,
@@ -35,7 +35,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=10.6';
+} from './netstats.js?v=10.7';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -319,9 +319,38 @@ function renderNetTelemetry(net) {
     ['Paket yetişmedi (ort.)', `%${n > 0 ? (net.extrapSum / n).toFixed(1) : '—'}`],
     ['Misafir FPS', `ort. ${avg(net.fpsSum, n)} · <30: %${pct(net.fps?.lt30)} · 30-50: %${pct(net.fps?.lt50)}`],
     ['Kurucu FPS / en uzun simülasyon arası', `${avg(net.hostFpsSum, net.hostFpsCount || 0)} fps · ${avg(net.hostTickGapSum, hn)} ms`],
-    ['Kurucunun zorlandığı tur', `${net.hostStruggling || 0} / ${hn}`]
+    ['Kurucunun zorlandığı tur', `${net.hostStruggling || 0} / ${hn}`],
+    ...gfxTelemetryRows(net)
   ];
   return `<h4 class="telem-h">📡 Bağlantı Kalitesi (gerçek maçlar)</h4><div class="telem-list">${rows.map(([k, v]) => `<div class="telem-row"><span>${k}</span><span>${v}</span></div>`).join('')}</div>`;
+}
+
+// 🎚️ Grafik kalitesi satırları (v10.7+ örnekleri): kalite dağılımı, düşük FPS hangi kalitede, otomatik düşürme etkisi
+function gfxTelemetryRows(net) {
+  const levels = [['ultra', 'Ultra'], ['medium', 'Orta'], ['low', 'Düşük'], ['2d', '2D']];
+  const total = (g) => levels.reduce((a, [k]) => a + ((g && g[k]) || 0), 0);
+  const dist = (g) => {
+    const n = total(g);
+    return levels.filter(([k]) => g?.[k]).map(([k, label]) => `${label} %${Math.round((g[k] / n) * 100)}`).join(' · ');
+  };
+  const gn = total(net.gfx);
+  if (!gn && !total(net.hostGfx)) return [['🎚️ Grafik kalitesi', '— (v10.7+ maçlarda ölçülür)']];
+  const rows = [];
+  if (gn) {
+    rows.push(['🎚️ Misafir grafik kalitesi', dist(net.gfx)]);
+    // Her kalitede FPS'i 30'un altında kalan örnek oranı: düşük FPS'liler hangi kalitedeydi?
+    const lt30 = levels
+      .filter(([k]) => net.gfx[k])
+      .map(([k, label]) => `${label} %${Math.round((((net.gfxLt30 && net.gfxLt30[k]) || 0) / net.gfx[k]) * 100)}`)
+      .join(' · ');
+    rows.push(['FPS <30 olan (kaliteye göre)', lt30]);
+    const aq = net.autoQ || 0;
+    const aqFps = net.autoQFpsCount > 0 ? `, sonrasında ort. ${Math.round(net.autoQFpsSum / net.autoQFpsCount)} FPS` : '';
+    rows.push(['Otomatik düşürülen misafir', `${aq} / ${gn} örnek${aqFps}`]);
+  }
+  const hn = total(net.hostGfx);
+  if (hn) rows.push(['Kurucu grafik kalitesi', `${dist(net.hostGfx)} <small>(otomatik düşürülen: ${net.hostAutoQ || 0} / ${hn})</small>`]);
+  return rows;
 }
 
 let lastDisplayedTelem = null;
@@ -2407,7 +2436,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.6');
+        const mod = await import('./render3d.js?v=10.7');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2720,8 +2749,14 @@ function maybeSendGuestReport(now) {
   const r = (v, d = 0) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
   app.net.send({
     type: 'netStats',
-    s: { ping: r(m.ping), jitter: r(m.jitter), fps: r(m.fps), worstFrame: r(m.worstFrame), extrapPct: r(m.extrapPct, 1), stateRate: r(m.stateRate, 1), p2p: m.linkState === 'p2p' ? 1 : 0 }
+    s: { ping: r(m.ping), jitter: r(m.jitter), fps: r(m.fps), worstFrame: r(m.worstFrame), extrapPct: r(m.extrapPct, 1), stateRate: r(m.stateRate, 1), p2p: m.linkState === 'p2p' ? 1 : 0, ...gfxReport() }
   });
+}
+
+// 🎚️ Telemetri için: şu anki grafik kalitesi ('2d' = 3D kapalı) ve bu oturumda otomatik düşürüldü mü
+function gfxReport() {
+  const q = app.viewMode === '3d' && app.renderer3d ? app.gfxQuality : '2d';
+  return { q, aq: autoQuality.downgrades > 0 ? 1 : 0 };
 }
 
 // Tur sonu: odadaki herkesin bağlantı kalitesini telemetriye ekle
@@ -2733,7 +2768,7 @@ function recordNetTelemetry(t) {
     if (now - g.at <= 20000) addGuestSample(t.net, g);
   }
   const hostFps = collectMetrics(null).fps; // arka plandaysa null → FPS ortalamasına girmez
-  addHostSample(t.net, { fps: hostFps, tickGap: perf.hostTicks.worstMs, tickRate: perf.hostTicks.fps });
+  addHostSample(t.net, { fps: hostFps, tickGap: perf.hostTicks.worstMs, tickRate: perf.hostTicks.fps, ...gfxReport() });
 }
 
 let lastFrameTime = performance.now();
