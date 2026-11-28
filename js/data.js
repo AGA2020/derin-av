@@ -71,7 +71,9 @@ export const CHANGELOG = [
     ver: 'v10.1',
     notes: [
       '🔫 ANINDA ATIŞ HİSSİ: Misafirken kendi mermilerin ve kılıç/kürek savuruşların artık rakiplerin akıcılık gecikmesini beklemeden, sunucudan gelir gelmez çiziliyor (savuruş tam teknenin üstünde).',
-      '🔊 Atış ve savuruş sesleri tuşa bastığın an çalıyor; sunucudan dönen kopyası çift çalmasın diye atlanıyor.'
+      '🔊 Atış ve savuruş sesleri tuşa bastığın an çalıyor; sunucudan dönen kopyası çift çalmasın diye atlanıyor.',
+      '⚖️ DENGE (PvP loglarına göre): 💥 Gemi Pompalısı saçma başına 27 → 22 hasar (maks. 135 → 110) — yakından tek atımda batırma bitti, Keskin Barut ile bile en düşük canlı çarı (125) indiremez.',
+      '🔼 Hiç seçilmeyen itemler güçlendi: 🔫 İşaret Tabancası 82 → 95 hasar · 📡 Sonar 3.2 → 4.5 sn gösterir · 🕸️ Balıkçı Ağı 16 → 28 hasar · 🛟 Can Simidi Kiti 1 → 2 kullanım.'
     ]
   },
   {
@@ -909,10 +911,10 @@ export const HUNTER_ITEMS = [
     speed: 690,
     pellets: 5,
     spread: 0.34,
-    damage: 27, // 5 x 27 = 135 maks yakın hasar!
+    damage: 22, // 5 x 22 = 110 maks yakın hasar (Keskin Barut'la 123 < en düşük can 125 — tek atım yok)
     knockback: 280,
     slowDur: 0.65,
-    desc: '5 iri saçma (maks. 135 Hasar) + güçlü savurma.'
+    desc: '5 iri saçma (maks. 110 Hasar) + güçlü savurma.'
   },
   {
     id: 'flare_gun',
@@ -924,12 +926,12 @@ export const HUNTER_ITEMS = [
     cooldown: 0.5,
     range: 640,
     speed: 720,
-    damage: 82,
+    damage: 95,
     knockback: 230,
     revealHitDur: 3.5,
     flareRadius: 285,
     flareDur: 12.0,
-    desc: '82 Hasar + 3.5 sn işaretler, bölgeyi 12 sn aydınlatır.'
+    desc: '95 Hasar + 3.5 sn işaretler, bölgeyi 12 sn aydınlatır.'
   },
   {
     id: 'sonar',
@@ -939,8 +941,8 @@ export const HUNTER_ITEMS = [
     firearm: false,
     uses: 2,
     cooldown: 11,
-    revealDur: 3.2,
-    desc: 'Tüm rakipleri 3.2 sn kayalık ve sis arkasından gösterir.'
+    revealDur: 4.5,
+    desc: 'Tüm rakipleri 4.5 sn kayalık ve sis arkasından gösterir.'
   },
   {
     id: 'anchor_trap',
@@ -967,8 +969,8 @@ export const HUNTER_ITEMS = [
     speed: 600,
     slowDur: 2.6,
     slowFactor: 0.3,
-    damage: 16,
-    desc: 'İsabet ettiği rakibi 2.6 sn %70 yavaşlatır (+16 Hasar).'
+    damage: 28,
+    desc: 'İsabet ettiği rakibi 2.6 sn %70 yavaşlatır (+28 Hasar).'
   },
   {
     id: 'storm_surge',
@@ -1163,7 +1165,7 @@ export const PREY_ITEMS = [
     icon: '🛟',
     category: 'HAYATTA KALMA',
     firearm: false,
-    uses: 1,
+    uses: 2,
     cooldown: 4,
     healSelf: 78,
     healAlly: 42,
