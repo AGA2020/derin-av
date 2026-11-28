@@ -20,13 +20,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=11.0';
-import { sfx } from './audio.js?v=11.0';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=11.0';
-import { GameSim } from './sim.js?v=11.0';
-import { SeaRenderer } from './render.js?v=11.0';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=11.0';
-import { SnapshotInterpolator } from './interp.js?v=11.0';
+} from './data.js?v=11.0.1';
+import { sfx } from './audio.js?v=11.0.1';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=11.0.1';
+import { GameSim } from './sim.js?v=11.0.1';
+import { SeaRenderer } from './render.js?v=11.0.1';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=11.0.1';
+import { SnapshotInterpolator } from './interp.js?v=11.0.1';
 import {
   FrameStats,
   PingStats,
@@ -37,7 +37,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=11.0';
+} from './netstats.js?v=11.0.1';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -87,7 +87,9 @@ const app = {
   renderer3d: null,
   loading3d: false,
   viewMode: '3d', // 2D yalnızca WebGL açılmayan cihazlarda otomatik yedektir
-  camStyle: localStorage.getItem('derinav_cam_style') === 'tps' ? 'tps' : '2.5d', // '2.5d' | 'tps' (Gerçek 3D)
+  camStyle: localStorage.getItem('derinav_cam_style') === '2.5d'
+    ? '2.5d'
+    : (localStorage.getItem('derinav_cam_style') === 'tps' ? 'tps' : (window.innerWidth < 760 ? '2.5d' : 'tps')), // Varsayılan: Masaüstünde Gerçek 3D (TPS)!
   tpsYaw: 0,
   tpsPitch: 0.18,
   gfxQuality: ['low', 'medium', 'ultra'].includes(localStorage.getItem('derinav_gfx_quality'))
@@ -2674,7 +2676,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=11.0');
+        const mod = await import('./render3d.js?v=11.0.1');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
