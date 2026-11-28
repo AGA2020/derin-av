@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.9';
+export const GAME_VERSION = 'v10.9.1';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -85,6 +85,12 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v10.9.1',
+    notes: [
+      '🧊 Buzul Boğazı 3D düzeltmesi: Kırılabilir 6 buz kütlesi artık ahşap sandık yerine parlayan turkuaz Kristal Buz Kuleleri ve ❄️ KIRILIR BUZ etiketiyle görünür!'
+    ]
+  },
   {
     ver: 'v10.9',
     notes: [

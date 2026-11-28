@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.9';
-import { hasLineOfSight } from './sim.js?v=10.9';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.9.1';
+import { hasLineOfSight } from './sim.js?v=10.9.1';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -827,9 +827,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=10.9'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=10.9'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=10.9'],
+      ['chest', './vendor/models/pirate/chest.glb?v=10.9.1'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=10.9.1'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=10.9.1'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -3963,7 +3963,7 @@ export class SeaRenderer3D {
   }
 
   _syncBreakables(breakables) {
-    const isIceMap = SEA_MAPS[this.currentMapIndex]?.id === 'buzul_bogazi';
+    const isIceMap = this.currentMapId === 'buzul_bogazi';
     const seen = new Set();
     for (const br of breakables) {
       seen.add(br.id);
@@ -3971,29 +3971,50 @@ export class SeaRenderer3D {
       if (!m) {
         const g = new THREE.Group();
         const rad = br.r || 28;
-        if (isIceMap) {
-          // 🧊 Crystalline Breakable Floating Iceberg Cluster!
+        if (isIceMap || br.ice) {
+          // 🧊 Unmistakable Glowing Crystalline Breakable Ice Spires (distinct from permanent white glaciers!)
           const iceMat = new THREE.MeshStandardMaterial({
-            color: '#bae6fd',
-            emissive: '#0284c7',
-            emissiveIntensity: 0.28,
-            roughness: 0.14,
-            metalness: 0.15,
+            color: '#67e8f9',
+            emissive: '#0891b2',
+            emissiveIntensity: 0.65,
+            roughness: 0.1,
+            metalness: 0.25,
             transparent: true,
-            opacity: 0.9
+            opacity: 0.92
           });
-          const mainBerg = new THREE.Mesh(new THREE.DodecahedronGeometry(rad * 0.85, 0), iceMat);
-          mainBerg.scale.set(1.05, 0.72, 1.0);
-          mainBerg.position.y = 7;
-          mainBerg.rotation.y = (br.id % 5) * 0.9;
-          g.add(mainBerg);
-          const snowCap = new THREE.Mesh(
-            new THREE.DodecahedronGeometry(rad * 0.56, 0),
-            new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 })
+          const shardMat = new THREE.MeshStandardMaterial({
+            color: '#cffafe',
+            emissive: '#22d3ee',
+            emissiveIntensity: 0.55,
+            roughness: 0.08,
+            metalness: 0.3
+          });
+          // Main tall glowing ice crystal spire
+          const mainSpire = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.58, rad * 1.45, 6), iceMat);
+          mainSpire.position.y = rad * 0.58;
+          mainSpire.rotation.y = (br.id % 5) * 0.7;
+          mainSpire.castShadow = true;
+          g.add(mainSpire);
+          // 3 angled crystal shards around the core
+          for (let k = 0; k < 3; k++) {
+            const a = (k / 3) * Math.PI * 2 + (br.id % 4) * 0.5;
+            const sh = new THREE.Mesh(new THREE.ConeGeometry(rad * 0.34, rad * 0.95, 5), shardMat);
+            sh.position.set(Math.cos(a) * rad * 0.42, rad * 0.32, Math.sin(a) * rad * 0.42);
+            sh.rotation.z = -Math.cos(a) * 0.42;
+            sh.rotation.x = Math.sin(a) * 0.42;
+            g.add(sh);
+          }
+          // Glowing cyan breakable ring on water surface so players immediately spot it!
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(rad * 0.9, rad * 1.12, 24),
+            new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false })
           );
-          snowCap.scale.set(1, 0.45, 1);
-          snowCap.position.set(3, 18, -2);
-          g.add(snowCap);
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 2.6;
+          g.add(ring);
+          const glow = this._makeGlowSprite('#22d3ee', rad * 2.6, 0.55);
+          glow.position.y = rad * 0.55;
+          g.add(glow);
         } else {
           // Realistic floating wooden sea-barricade cluster (3 tilted pirate crates lashed together — NO giant dining table!)
           const offsets = [
@@ -5066,7 +5087,34 @@ export class SeaRenderer3D {
       ctx.restore();
     }
 
-    // 3b. 🎯 Lobby Target Practice Dummy HP Bar & Last Damage Badge!
+    // 3b. 🧊 Breakable Crystal Iceberg Labels / Cracked HP Bars in 3D!
+    for (const br of state.breakables || []) {
+      if (!br.ice) continue;
+      const scr = this._worldToScreen(br.x, 48, br.y);
+      if (!scr.inFront) continue;
+      const maxHp = br.maxHp || 50;
+      const hp = br.hp || 0;
+      const pct = Math.max(0, Math.min(1, hp / maxHp));
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = '900 11px system-ui, sans-serif';
+      ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
+      ctx.lineWidth = 3;
+      const txt = hp < maxHp ? `❄️ ÇATLAK BUZ ${hp}/${maxHp}` : '❄️ KIRILIR BUZ';
+      ctx.strokeText(txt, scr.x, scr.y - 8);
+      ctx.fillStyle = hp < maxHp ? '#fef08a' : '#a5f3fc';
+      ctx.fillText(txt, scr.x, scr.y - 8);
+      if (hp < maxHp) {
+        const bw = 54;
+        ctx.fillStyle = 'rgba(2, 10, 22, 0.85)';
+        ctx.fillRect(scr.x - bw / 2, scr.y - 4, bw, 5);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(scr.x - bw / 2 + 1, scr.y - 3, (bw - 2) * pct, 3);
+      }
+      ctx.restore();
+    }
+
+    // 3c. 🎯 Lobby Target Practice Dummy HP Bar & Last Damage Badge!
     if (state.phase === 'lobby' && state.lobbyDummy) {
       const dm = state.lobbyDummy;
       const scr = this._worldToScreen(dm.x, 58, dm.y);
