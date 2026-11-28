@@ -18,11 +18,11 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=9.5';
-import { sfx } from './audio.js?v=9.5';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.5';
-import { GameSim } from './sim.js?v=9.5';
-import { SeaRenderer } from './render.js?v=9.5';
+} from './data.js?v=9.6';
+import { sfx } from './audio.js?v=9.6';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.6';
+import { GameSim } from './sim.js?v=9.6';
+import { SeaRenderer } from './render.js?v=9.6';
 
 const $ = (id) => document.getElementById(id);
 
@@ -941,6 +941,7 @@ function syncPhaseScreens(phase) {
         app.draftRoundSeen = roundNum;
         app.draftPicks = [];
         app.activeSlot = 0;
+        app.eventCutsceneSeen = '';
       }
       renderDraftUI();
     } else if (phase === 'intro' && app.liveState) {
@@ -1683,6 +1684,111 @@ function getCharPortraitSvg(charId) {
   }
 }
 
+function getEventCutsceneSvg(eventId) {
+  switch (eventId) {
+    case 'kraken_uyanisi':
+      return `<svg class="cs-scene-svg" viewBox="0 0 640 280" fill="none">
+        <defs>
+          <radialGradient id="cskr" cx="50%" cy="40%" r="58%"><stop offset="0%" stop-color="#f0abfc"/><stop offset="55%" stop-color="#9333ea"/><stop offset="100%" stop-color="#3b0764"/></radialGradient>
+          <radialGradient id="csglow" cx="50%" cy="65%" r="50%"><stop offset="0%" stop-color="#d946ef" stop-opacity="0.55"/><stop offset="100%" stop-color="#020617" stop-opacity="0"/></radialGradient>
+        </defs>
+        <ellipse cx="320" cy="215" rx="280" ry="62" fill="url(#csglow)"/>
+        <g class="cs-anim-tent"><path d="M85 268 Q115 110 175 162 T238 195" stroke="#a855f7" stroke-width="26" stroke-linecap="round"/><circle cx="132" cy="160" r="6" fill="#f5d0fe"/><circle cx="164" cy="156" r="5" fill="#f5d0fe"/></g>
+        <g class="cs-anim-tent" style="animation-delay:0.25s"><path d="M555 268 Q525 110 465 162 T402 195" stroke="#a855f7" stroke-width="26" stroke-linecap="round"/><circle cx="508" cy="160" r="6" fill="#f5d0fe"/><circle cx="476" cy="156" r="5" fill="#f5d0fe"/></g>
+        <g class="cs-anim-tent" style="animation-delay:0.12s"><path d="M168 272 Q195 165 248 205" stroke="#c084fc" stroke-width="20" stroke-linecap="round"/></g>
+        <g class="cs-anim-tent" style="animation-delay:0.35s"><path d="M472 272 Q445 165 392 205" stroke="#c084fc" stroke-width="20" stroke-linecap="round"/></g>
+        <g class="cs-anim-rise">
+          <ellipse cx="320" cy="138" rx="92" ry="96" fill="url(#cskr)" stroke="#f5d0fe" stroke-width="4"/>
+          <path d="M262 142 L302 158 L266 168 Z" fill="#fde047"/>
+          <path d="M378 142 L338 158 L374 168 Z" fill="#fde047"/>
+          <circle cx="282" cy="155" r="7" fill="#7f1d1d"/>
+          <circle cx="358" cy="155" r="7" fill="#7f1d1d"/>
+          <path d="M254 128 L306 144 M386 128 L334 144" stroke="#3b0764" stroke-width="8" stroke-linecap="round"/>
+        </g>
+        <path d="M40 245 Q180 218 320 245 T600 245" stroke="#38bdf8" stroke-width="7" stroke-linecap="round" opacity="0.8"/>
+      </svg>`;
+    case 'tsunami':
+      return `<svg class="cs-scene-svg" viewBox="0 0 640 280" fill="none">
+        <defs><linearGradient id="csts" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#38bdf8"/><stop offset="52%" stop-color="#0284c7"/><stop offset="100%" stop-color="#082f49"/></linearGradient></defs>
+        <g class="cs-anim-wave">
+          <path d="M-40 258 Q40 48 250 28 Q420 14 475 95 Q385 75 352 135 Q332 182 440 212 L620 238 L620 272 L-40 272 Z" fill="url(#csts)" stroke="#bae6fd" stroke-width="5"/>
+          <path d="M215 36 Q385 16 468 92 Q404 58 345 96" stroke="#ffffff" stroke-width="15" stroke-linecap="round"/>
+          <circle cx="496" cy="112" r="12" fill="#e0f2fe"/><circle cx="534" cy="144" r="9" fill="#bae6fd"/><circle cx="468" cy="142" r="8" fill="#ffffff"/><circle cx="566" cy="168" r="7" fill="#e0f2fe"/>
+        </g>
+        <path d="M20 252 Q180 228 340 252 T620 252" stroke="#7dd3fc" stroke-width="8" stroke-linecap="round" opacity="0.88"/>
+      </svg>`;
+    case 'barut_yagmuru':
+      return `<svg class="cs-scene-svg" viewBox="0 0 640 280" fill="none">
+        <g class="cs-anim-rain"><rect x="130" y="90" width="54" height="68" rx="12" fill="#b91c1c" stroke="#fca5a5" stroke-width="3.5"/><line x1="130" y1="110" x2="184" y2="110" stroke="#1e293b" stroke-width="7"/><line x1="130" y1="138" x2="184" y2="138" stroke="#1e293b" stroke-width="7"/></g>
+        <g class="cs-anim-rain" style="animation-delay:0.35s"><rect x="445" y="75" width="54" height="68" rx="12" fill="#dc2626" stroke="#fed7aa" stroke-width="3.5"/><line x1="445" y1="95" x2="499" y2="95" stroke="#1e293b" stroke-width="7"/><line x1="445" y1="123" x2="499" y2="123" stroke="#1e293b" stroke-width="7"/></g>
+        <g class="cs-anim-rain" style="animation-delay:0.65s"><rect x="290" y="55" width="60" height="74" rx="13" fill="#ea580c" stroke="#fef08a" stroke-width="4"/></g>
+        <g class="cs-anim-bolt">
+          <path d="M320 42 L344 106 L414 92 L362 142 L396 206 L320 168 L244 206 L278 142 L226 92 L296 106 Z" fill="#fde047" stroke="#fb923c" stroke-width="6" opacity="0.92"/>
+          <circle cx="320" cy="130" r="24" fill="#fffbeb"/>
+        </g>
+      </svg>`;
+    case 'seken_mermiler':
+      return `<svg class="cs-scene-svg" viewBox="0 0 640 280" fill="none">
+        <polygon points="45,250 110,72 175,250" fill="#475569" stroke="#cbd5e1" stroke-width="4"/>
+        <polygon points="465,250 535,62 600,250" fill="#475569" stroke="#cbd5e1" stroke-width="4"/>
+        <polyline class="cs-anim-ricochet" points="35,65 135,148 498,118 240,224 595,186" stroke="#38bdf8" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="135" cy="148" r="18" fill="#fde047" opacity="0.9"/>
+        <circle cx="498" cy="118" r="18" fill="#fde047" opacity="0.9"/>
+        <circle cx="240" cy="224" r="16" fill="#fef08a" opacity="0.85"/>
+        <circle cx="595" cy="186" r="16" fill="#ffffff" stroke="#38bdf8" stroke-width="6"/>
+      </svg>`;
+    case 'gece_sisi':
+      return `<svg class="cs-scene-svg" viewBox="0 0 640 280" fill="none">
+        <circle cx="475" cy="76" r="46" fill="#fef08a" opacity="0.92"/>
+        <circle cx="496" cy="64" r="38" fill="#071627"/>
+        <circle cx="140" cy="54" r="4" fill="#e0f2fe"/><circle cx="235" cy="40" r="3.5" fill="#bae6fd"/><circle cx="330" cy="62" r="3" fill="#e0f2fe"/>
+        <g class="cs-anim-mist">
+          <path d="M55 198 Q125 126 225 156 Q310 104 415 154 Q525 140 570 198 Q570 235 495 235 L105 235 Q40 235 55 198 Z" fill="#94a3b8" opacity="0.48"/>
+          <path d="M90 226 Q210 166 330 202 Q450 162 555 226" stroke="#e2e8f0" stroke-width="12" stroke-linecap="round" opacity="0.72"/>
+        </g>
+      </svg>`;
+    case 'kasirga_hizi':
+      return `<svg class="cs-scene-svg" viewBox="0 0 640 280" fill="none">
+        <g class="cs-anim-mist">
+          <path d="M40 96 Q200 68 360 96 T600 84" stroke="#38bdf8" stroke-width="10" stroke-linecap="round" opacity="0.75"/>
+          <path d="M60 198 Q220 168 380 198 T610 184" stroke="#7dd3fc" stroke-width="9" stroke-linecap="round" opacity="0.72"/>
+          <path d="M25 148 L590 148" stroke="#bae6fd" stroke-width="4" stroke-dasharray="48 26" opacity="0.65"/>
+        </g>
+        <g class="cs-anim-bolt">
+          <polygon points="355,14 235,148 315,148 275,266 435,112 348,112" fill="#fde047" stroke="#38bdf8" stroke-width="7" stroke-linejoin="round"/>
+        </g>
+      </svg>`;
+    case 'derin_deniz':
+      return `<svg class="cs-scene-svg" viewBox="0 0 640 280" fill="none">
+        <polygon points="150,0 245,0 185,280 70,280" fill="#38bdf8" opacity="0.14"/>
+        <polygon points="350,0 455,0 535,280 410,280" fill="#06d6a0" opacity="0.14"/>
+        <g class="cs-anim-rise">
+          <rect x="200" y="96" width="240" height="104" rx="46" fill="#0284c7" stroke="#5eead4" stroke-width="9"/>
+          <rect x="228" y="116" width="78" height="64" rx="22" fill="#bae6fd" opacity="0.92"/>
+          <rect x="334" y="116" width="78" height="64" rx="22" fill="#bae6fd" opacity="0.92"/>
+          <path d="M442 146 L482 146 L482 42" stroke="#06d6a0" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+        </g>
+        <g class="cs-anim-bubble"><circle cx="145" cy="190" r="14" stroke="#7dd3fc" stroke-width="4"/></g>
+        <g class="cs-anim-bubble" style="animation-delay:0.35s"><circle cx="515" cy="180" r="11" stroke="#5eead4" stroke-width="4"/></g>
+        <g class="cs-anim-bubble" style="animation-delay:0.65s"><circle cx="185" cy="145" r="9" stroke="#bae6fd" stroke-width="3.5"/></g>
+        <g class="cs-anim-bubble" style="animation-delay:0.2s"><circle cx="482" cy="110" r="12" stroke="#7dd3fc" stroke-width="4"/></g>
+      </svg>`;
+    default:
+      return `<svg class="cs-scene-svg" viewBox="0 0 640 280" fill="none">
+        <g class="cs-anim-bolt">
+          <path d="M320 14 L334 72 M210 42 L252 88 M430 42 L388 88 M155 112 L212 128 M485 112 L428 128" stroke="#fde047" stroke-width="9" stroke-linecap="round"/>
+        </g>
+        <g class="cs-anim-chest">
+          <rect x="200" y="128" width="240" height="112" rx="18" fill="#92400e" stroke="#ffd166" stroke-width="7"/>
+          <path d="M192 128 Q320 58 448 128 Z" fill="#b45309" stroke="#ffd166" stroke-width="7"/>
+          <rect x="296" y="116" width="48" height="54" rx="10" fill="#fde047" stroke="#78350f" stroke-width="4"/>
+          <circle cx="246" cy="96" r="13" fill="#fde047"/><circle cx="392" cy="92" r="12" fill="#fde047"/>
+          <circle cx="165" cy="164" r="11" fill="#c084fc"/><circle cx="478" cy="160" r="11" fill="#38bdf8"/>
+        </g>
+      </svg>`;
+  }
+}
+
 function getEventShowcaseSvg(eventId) {
   switch (eventId) {
     case 'tsunami':
@@ -1776,33 +1882,58 @@ function getEventShowcaseSvg(eventId) {
 
 function renderIntroVS(st) {
   const map = SEA_MAPS[(st.mapIndex || 0) % SEA_MAPS.length];
-  const secs = Math.max(0, Math.ceil(st.phaseTimer));
-  setIfChanged('introTimer', secs, () => {
-    $('intro-countdown').textContent = secs > 0 ? String(secs) : 'BAŞLA!';
+  const ev = st.roundEvent ? ROUND_EVENT_MAP[st.roundEvent] : null;
+  const inEventScene = Boolean(ev && st.phaseTimer <= 2.25);
+  const vsBox = $('vs-modal-box');
+  const csStage = $('event-cutscene-stage');
+
+  if (vsBox) vsBox.style.display = inEventScene ? 'none' : '';
+  if (csStage) {
+    if (inEventScene) {
+      csStage.style.display = 'flex';
+      const csKey = `${st.round}_${ev.id}`;
+      if (app.eventCutsceneSeen !== csKey) {
+        app.eventCutsceneSeen = csKey;
+        csStage.style.setProperty('--cs-col', ev.color || '#38bdf8');
+        csStage.style.setProperty('--cs-glow', `${ev.color || '#38bdf8'}55`);
+        csStage.innerHTML = `
+          <div class="cs-letterbox top"><span class="cs-kicker">🎲 TUR ${st.round} ÖZEL OLAYI</span></div>
+          <div class="cs-scene-wrap">${getEventCutsceneSvg(ev.id)}</div>
+          <div class="cs-copy">
+            <div class="cs-title">${ev.icon} ${ev.name.toUpperCase()}!</div>
+            <div class="cs-desc">${ev.desc}</div>
+          </div>
+          <div class="cs-letterbox bottom"><div class="cs-fuse-track"><div class="cs-fuse-fill"></div></div></div>
+        `;
+        // Dedicated cinematic intro sound per event!
+        const evSfx = ev.id === 'kraken_uyanisi' ? 'event_kraken'
+          : ev.id === 'tsunami' ? 'tsunamiRoar'
+          : ev.id === 'barut_yagmuru' ? 'shot_heavy'
+          : ev.id === 'seken_mermiler' ? 'event_ricochet'
+          : ev.id === 'gece_sisi' ? 'event_fog'
+          : ev.id === 'kasirga_hizi' ? 'event_storm'
+          : ev.id === 'derin_deniz' ? 'sink'
+          : 'win';
+        sfx.play(evSfx);
+      }
+      return;
+    } else {
+      csStage.style.display = 'none';
+    }
+  }
+
+  const vsRemain = ev ? Math.max(0, Math.ceil(st.phaseTimer - 2.25)) : Math.max(0, Math.ceil(st.phaseTimer));
+  setIfChanged('introTimer', vsRemain, () => {
+    $('intro-countdown').textContent = vsRemain > 0 ? String(vsRemain) : '!';
   });
 
   const rosterKey = `${st.round}_${st.mode}_${st.roundEvent || ''}_${(st.players || []).map(p => p.id + ':' + (p.items || []).map(i => i.id).join(',')).join('|')}`;
   setIfChanged('introRoster', rosterKey, () => {
-    const ev = st.roundEvent ? ROUND_EVENT_MAP[st.roundEvent] : null;
     $('intro-map-title').textContent = `TUR ${st.round}/${st.totalRounds} · ${map.name.toUpperCase()}`;
 
+    // Sade VS ekranı: Olay artık 2.2 sn tam ekran sinematik sahneyle duyurulacağı için VS kutusu kalabalıklaşmaz!
     const evBox = $('intro-event-showcase');
-    if (evBox) {
-      if (ev) {
-        evBox.style.display = 'flex';
-        evBox.style.setProperty('--ev-col', ev.color || '#38bdf8');
-        evBox.innerHTML = `
-          <div class="vs-ev-art">${getEventShowcaseSvg(ev.id)}</div>
-          <div class="vs-ev-copy">
-            <div class="vs-ev-kicker">🎲 BU TURUN ÖZEL OLAYI</div>
-            <div class="vs-ev-title">${ev.icon} ${ev.name}</div>
-            <div class="vs-ev-desc">${ev.desc}</div>
-          </div>
-        `;
-      } else {
-        evBox.style.display = 'none';
-      }
-    }
+    if (evBox) evBox.style.display = 'none';
 
     const renderCard = (p) => {
       const ch = CHAR_MAP[p.charId] || CHARACTERS[0];
@@ -2128,7 +2259,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=9.5');
+        const mod = await import('./render3d.js?v=9.6');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {

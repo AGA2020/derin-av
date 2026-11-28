@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v9.5';
+export const GAME_VERSION = 'v9.6';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,14 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v9.6',
+    notes: [
+      '🎬 8 ÖZGÜN SİNEMATİK TUR OLAYI AÇILIŞ SAHNESİ (Oyuncu fikri!):',
+      '⚡ Artık VS ekranı (3.8 sn) tamamen sade şekilde Rolüne ve İtemlere odaklanır; süre bitince 2.2 sn boyunca o turun olayına özel tam ekran hareketli sinematik sahne + özel ses efekti girer!',
+      '🐙 Kraken Uyanışı (yükselen dev dokunaçlar & parlayan gözler + kükreme), 🌊 Tsunami (ekranı yaran dev dalga), 🧨 Barut Yağmuru, 🎱 Seken Mermiler, 🌫️ Gece Sisi, ⚡ Kasırga Hızı, 🤿 Sonsuz Derinlik ve 📦 Hazine Fırtınası — her birinin kendine özel 60 FPS animasyonlu açılış sahnesi var! (Olay Kapalıysa direkt 4 sn sonra başlar.)'
+    ]
+  },
   {
     ver: 'v9.5',
     notes: [

@@ -2404,6 +2404,154 @@ kbd {
 }
 
 
+/* === v9.6: CINEMATIC FULL-SCREEN EVENT INTRO CUTSCENES === */
+@keyframes csFadeIn {
+  from { opacity: 0; transform: scale(1.06); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes csTitleSlam {
+  0% { opacity: 0; transform: scale(1.45) translateY(18px); letter-spacing: 0.2em; }
+  60% { opacity: 1; transform: scale(0.97) translateY(-2px); letter-spacing: 0.05em; }
+  100% { opacity: 1; transform: scale(1) translateY(0); letter-spacing: 0.05em; }
+}
+@keyframes csRise {
+  0% { transform: translateY(72px) scale(0.88); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes csTentWave {
+  0%, 100% { transform: rotate(-6deg) translateY(0); }
+  50% { transform: rotate(7deg) translateY(-10px); }
+}
+@keyframes csWaveSweep {
+  0% { transform: translateX(-34%) scaleY(0.85); opacity: 0.3; }
+  45% { transform: translateX(0%) scaleY(1.06); opacity: 1; }
+  100% { transform: translateX(12%) scaleY(1); opacity: 1; }
+}
+@keyframes csRainDrop {
+  0% { transform: translate(-28px, -110px) rotate(-25deg); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translate(22px, 85px) rotate(42deg); opacity: 0.9; }
+}
+@keyframes csRicochet {
+  0% { stroke-dashoffset: 520; }
+  100% { stroke-dashoffset: 0; }
+}
+@keyframes csMistDrift {
+  0% { transform: translateX(-28px); opacity: 0.45; }
+  100% { transform: translateX(28px); opacity: 0.92; }
+}
+@keyframes csBoltFlash {
+  0%, 100% { opacity: 0.25; transform: scale(0.95); }
+  20%, 55% { opacity: 1; transform: scale(1.08); }
+  35% { opacity: 0.4; }
+}
+@keyframes csBubbleUp {
+  0% { transform: translateY(65px) scale(0.7); opacity: 0; }
+  30% { opacity: 0.9; }
+  100% { transform: translateY(-75px) scale(1.15); opacity: 0; }
+}
+@keyframes csChestPop {
+  0% { transform: scale(0.6) translateY(30px); opacity: 0; }
+  60% { transform: scale(1.08) translateY(-6px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+@keyframes csFuse {
+  from { width: 100%; }
+  to { width: 0%; }
+}
+.event-cutscene-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  animation: csFadeIn 0.26s ease-out;
+  background: radial-gradient(circle at 50% 45%, var(--cs-glow, rgba(14, 165, 233, 0.35)), rgba(2, 8, 18, 0.96) 72%);
+}
+.cs-letterbox {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 54px;
+  background: #02060e;
+  border-color: rgba(255, 255, 255, 0.12);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cs-letterbox.top { top: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
+.cs-letterbox.bottom { bottom: 0; border-top: 1px solid rgba(255, 255, 255, 0.14); }
+.cs-kicker {
+  font-size: 13px;
+  font-weight: 950;
+  letter-spacing: 0.26em;
+  color: var(--cs-col, #38bdf8);
+  text-transform: uppercase;
+}
+.cs-scene-wrap {
+  position: relative;
+  width: min(760px, 94vw);
+  height: min(330px, 44vh);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+.cs-scene-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 16px 38px rgba(0, 0, 0, 0.65));
+}
+.cs-copy {
+  position: relative;
+  z-index: 3;
+  text-align: center;
+  padding: 0 20px;
+  margin-top: 6px;
+}
+.cs-title {
+  font-size: clamp(30px, 5vw, 56px);
+  font-weight: 950;
+  color: #ffffff;
+  text-shadow: 0 4px 24px var(--cs-col, #38bdf8), 0 2px 6px rgba(0, 0, 0, 0.85);
+  animation: csTitleSlam 0.42s cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
+}
+.cs-desc {
+  margin-top: 6px;
+  font-size: clamp(14px, 1.9vw, 19px);
+  font-weight: 700;
+  color: #e2e8f0;
+  max-width: 680px;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+}
+.cs-fuse-track {
+  width: min(360px, 78vw);
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.cs-fuse-fill {
+  height: 100%;
+  background: var(--cs-col, #38bdf8);
+  box-shadow: 0 0 14px var(--cs-col, #38bdf8);
+  animation: csFuse 2.2s linear forwards;
+}
+.cs-anim-rise { animation: csRise 0.65s cubic-bezier(0.16, 0.9, 0.25, 1) forwards; }
+.cs-anim-tent { transform-box: fill-box; transform-origin: bottom center; animation: csTentWave 0.95s ease-in-out infinite; }
+.cs-anim-wave { animation: csWaveSweep 1.7s cubic-bezier(0.2, 0.85, 0.3, 1) forwards; }
+.cs-anim-rain { animation: csRainDrop 1.15s ease-in infinite; }
+.cs-anim-ricochet { stroke-dasharray: 520; animation: csRicochet 1.25s ease-out forwards; }
+.cs-anim-mist { animation: csMistDrift 2.1s ease-in-out alternate infinite; }
+.cs-anim-bolt { transform-box: fill-box; transform-origin: center; animation: csBoltFlash 0.65s ease-in-out infinite; }
+.cs-anim-bubble { animation: csBubbleUp 1.5s ease-out infinite; }
+.cs-anim-chest { transform-box: fill-box; transform-origin: center; animation: csChestPop 0.55s cubic-bezier(0.18, 0.9, 0.24, 1) forwards; }
+
 /* === v9.4: UNMISTAKABLE HUNTER VS PREY ROLE CLARITY === */
 .vs-modal.role-hunter,
 .draft-modal.role-hunter {

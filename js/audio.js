@@ -496,6 +496,82 @@ class SoundEngine {
           src.start(now);
           break;
         }
+        case 'event_kraken': {
+          // 🐙 Derin okyanus Kraken kükremesi!
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(92, now);
+          osc.frequency.exponentialRampToValueAtTime(46, now + 0.95);
+          const lp = this.ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(280, now);
+          lp.frequency.exponentialRampToValueAtTime(110, now + 0.95);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(vol * 0.62, now + 0.16);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
+          osc.connect(lp).connect(g).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 1.08);
+          const src = this.ctx.createBufferSource();
+          src.buffer = this._noiseBuffer(0.75);
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(420, now);
+          bp.frequency.exponentialRampToValueAtTime(140, now + 0.72);
+          const ng = this.ctx.createGain();
+          ng.gain.setValueAtTime(vol * 0.42, now);
+          ng.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+          src.connect(bp).connect(ng).connect(this.ctx.destination);
+          src.start(now);
+          break;
+        }
+        case 'event_ricochet': {
+          // 🎱 Üçlü seken mermi çınlaması!
+          [920, 1340, 1780].forEach((freq, idx) => {
+            const osc = this.ctx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+            osc.frequency.exponentialRampToValueAtTime(freq * 1.45, now + idx * 0.14 + 0.14);
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(vol * 0.34, now + idx * 0.14);
+            g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.16);
+            osc.connect(g).connect(this.ctx.destination);
+            osc.start(now + idx * 0.14);
+            osc.stop(now + idx * 0.14 + 0.18);
+          });
+          break;
+        }
+        case 'event_fog': {
+          // 🌫️ Ürpertici gece sisi uğultusu
+          const osc = this.ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(210, now);
+          osc.frequency.linearRampToValueAtTime(165, now + 0.9);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.linearRampToValueAtTime(vol * 0.32, now + 0.25);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+          osc.connect(g).connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 1.05);
+          break;
+        }
+        case 'event_storm': {
+          // ⚡ Kasırga hızı şimşek & rüzgâr vınlaması
+          const src = this.ctx.createBufferSource();
+          src.buffer = this._noiseBuffer(0.65);
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'highpass';
+          bp.frequency.setValueAtTime(900, now);
+          bp.frequency.exponentialRampToValueAtTime(220, now + 0.62);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(vol * 0.58, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+          src.connect(bp).connect(g).connect(this.ctx.destination);
+          src.start(now);
+          break;
+        }
         case 'ping': {
           // 📍 2v2 Takım Sinyali çift parlak bip!
           [880, 1180].forEach((freq, idx) => {

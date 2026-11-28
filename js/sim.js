@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=9.5';
+} from './data.js?v=9.6';
 
 const BOT_NAMES = ['Korsan Bot', 'Reis Bot', 'Yunus Bot', 'Martı Bot', 'Tayfa Bot', 'Fırtına Bot'];
 
@@ -996,9 +996,9 @@ export class GameSim {
       s.readyItems = true;
     }
 
-    // ⚔️ Önce 5.5 sn VS / Karşılaşma Ekranı (Tur Olayı + herkesin çarı, 2 itemi & kombosu!)
+    // ⚔️ 3.8 sn sade VS Ekranı + (olay varsa) 2.2 sn tam ekran Sinematik Olay Sahnesi!
     this.phase = 'intro';
-    this.phaseTimer = 5.5;
+    this.phaseTimer = this.roundEvent ? 6.0 : 4.0;
     this.projectiles = [];
     this.traps = [];
     this.zones = [];
