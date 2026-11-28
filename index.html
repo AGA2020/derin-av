@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=11.1.1" />
+  <link rel="stylesheet" href="./styles.css?v=12.0" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -20,7 +20,7 @@
       <button id="btn-home-fs" class="btn-icon" title="Tam Ekran">⛶</button>
     </div>
     <div class="home-shell">
-      <div class="brand-badge">4 MOD · 6 ÇAR · 24 İTEM · 7 HARİTA</div>
+      <div class="brand-badge">4 MOD · 6 ÇAR · 24 İTEM · 8 HARİTA</div>
       <h1 class="brand-title">İKİ İTEMLİ <span>OYUN</span></h1>
       <p class="brand-sub">Açık denizde Av &amp; Avcı kapışması — rakibini suya göm, dalgalara hükmet!</p>
 
@@ -50,7 +50,7 @@
       <div class="rules-strip">
         <div class="rule-pill">🔄 Rol Değişimi</div>
         <div class="rule-pill">🌿 Yetenek Ağacı</div>
-        <div class="rule-pill">🗺️ 7 Canlı Harita</div>
+        <div class="rule-pill">🗺️ 8 Canlı Harita</div>
         <div class="rule-pill">🦈 6 Özgün Çar</div>
       </div>
     </div>
@@ -130,7 +130,7 @@
           </div>
           <div id="char-grid" class="char-grid"></div>
           <div class="skin-section">
-            <div class="skin-label">🏊‍♂️ Yüzücü Kıyafeti &amp; Köpük İzi</div>
+            <div class="skin-label">🎭 Kıyafet Rengi &amp; Efekt İzi</div>
             <div id="skin-picker-row" class="skin-picker-row"></div>
           </div>
           <div class="rules-section">
@@ -241,7 +241,7 @@
       <div class="hud-dock">
         <div class="hp-wrap">
           <div class="bars-head">
-            <div id="hud-hp-text" class="hp-text">Batma Direnci: 120/120</div>
+            <div id="hud-hp-text" class="hp-text">Can: 120/120</div>
             <div id="hud-breath-text" class="breath-text">🫁 Nefes: 70/70</div>
           </div>
           <div class="hp-bar breath-bar"><div id="hud-breath-fill" class="breath-fill" style="width:100%"></div></div>
@@ -332,7 +332,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v11.1.1</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v12.0</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -390,7 +390,7 @@
         </div>
 
         <div class="setting-row">
-          <div class="setting-label">Can (Su Üstü Direnci)</div>
+          <div class="setting-label">Maksimum Can</div>
           <div class="seg-group" data-setting="hpMult">
             <button class="seg-btn" data-val="0.75">%75 (Sert)</button>
             <button class="seg-btn" data-val="1">%100 (Dengeli)</button>
@@ -401,7 +401,7 @@
         <div class="setting-row">
           <div class="setting-label">Harita Seçimi</div>
           <div class="seg-group map-seg-grid" data-setting="mapMode">
-            <button class="seg-btn map-all-btn" data-val="rotate">🔄 Dönüşümlü (Tüm 7 Harita)</button>
+            <button class="seg-btn map-all-btn" data-val="rotate">🔄 Dönüşümlü (Tüm 8 Harita)</button>
             <button class="seg-btn" data-val="0">⛈️ Fırtına Boğazı</button>
             <button class="seg-btn" data-val="1">🗼 Korsan Enkazı</button>
             <button class="seg-btn" data-val="2">🌊 Akıntı Koyu</button>
@@ -409,6 +409,7 @@
             <button class="seg-btn" data-val="4">🌋 Volkanik Resif</button>
             <button class="seg-btn" data-val="5">🌫️ Hayalet Sis</button>
             <button class="seg-btn" data-val="6">🧊 Buzul Boğazı</button>
+            <button class="seg-btn" data-val="7">🏘️ Korsan Limanı</button>
           </div>
         </div>
 
@@ -619,7 +620,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./js/main.js?v=11.1.1"></script>
+  <script type="module" src="./js/main.js?v=12.0"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

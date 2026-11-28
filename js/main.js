@@ -20,13 +20,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=11.1.1';
-import { sfx } from './audio.js?v=11.1.1';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=11.1.1';
-import { GameSim } from './sim.js?v=11.1.1';
-import { SeaRenderer } from './render.js?v=11.1.1';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=11.1.1';
-import { SnapshotInterpolator } from './interp.js?v=11.1.1';
+} from './data.js?v=12.0';
+import { sfx } from './audio.js?v=12.0';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.0';
+import { GameSim } from './sim.js?v=12.0';
+import { SeaRenderer } from './render.js?v=12.0';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=12.0';
+import { SnapshotInterpolator } from './interp.js?v=12.0';
 import {
   FrameStats,
   PingStats,
@@ -37,7 +37,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=11.1.1';
+} from './netstats.js?v=12.0';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -1790,6 +1790,7 @@ function updateHudFromState(st) {
       if (me.bounty) effList.push({ cls: 'debuff', txt: '💰 KELLE ÖDÜLÜN VAR!' });
       if (me.mirrorTimer > 0) effList.push({ cls: 'shield', txt: `🪞 AYNA ${me.mirrorTimer.toFixed(1)}s` });
       if (me.inShallow) effList.push({ cls: 'buff', txt: '🏖️ SIĞ SU (DALIŞ YOK)' });
+      if (me.onLand) effList.push({ cls: 'buff', txt: '🏃 KARA / İSKELE (+%12 HIZ)' });
       if (me.onIce) effList.push({ cls: 'dive', txt: '⛸️ BUZ ÜSTÜ (DRİFT · DALIŞ YOK)' });
       if (me.submerged) effList.push({ cls: 'dive', txt: me.diveTime >= 1.0 ? '🦈 SÜRPRİZ HAZIR' : (map.arctic ? '❄️ BUZ SUYU (-%30 NEFES)' : '🤿 SU ALTINDA') });
       if (me.shield > 0) effList.push({ cls: 'shield', txt: `🛡️ KALKAN ${me.shield}` });
@@ -2676,7 +2677,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=11.1.1');
+        const mod = await import('./render3d.js?v=12.0');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {

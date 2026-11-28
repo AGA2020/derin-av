@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=11.1.1';
+} from './data.js?v=12.0';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -208,6 +208,18 @@ export class GameSim {
     this.inputs = {}; // playerId -> { mx, my, aim }
     this.lagHist = []; // 🎯 lag telafisi: son ~300 ms'nin tekne konumları [{ t, pos: { id: [x, y] } }]
     this._nextEntityId = 1;
+  }
+
+  _isOnLand(x, y, map) {
+    if (!map?.lands || !map.lands.length) return false;
+    for (const ln of map.lands) {
+      if (ln.type === 'circle') {
+        if (dist(x, y, ln.x, ln.y) <= ln.r) return true;
+      } else if (x >= ln.x && x <= ln.x + ln.w && y >= ln.y && y <= ln.y + ln.h) {
+        return true;
+      }
+    }
+    return false;
   }
 
   get currentMap() {
@@ -414,7 +426,7 @@ export class GameSim {
     if ([1, 2, 3].includes(Number(patch.lives))) {
       this.settings.lives = Number(patch.lives);
     }
-    if (['rotate', '0', '1', '2', '3', '4', '5', '6'].includes(String(patch.mapMode))) {
+    if (['rotate', '0', '1', '2', '3', '4', '5', '6', '7'].includes(String(patch.mapMode))) {
       this.settings.mapMode = String(patch.mapMode);
     }
     if (['single', 'long_cd'].includes(String(patch.firearmMode))) {
@@ -811,10 +823,11 @@ export class GameSim {
       p.y = clamp(p.y, minWaterY, WORLD_H - 34);
 
       p.inShallow = Boolean(map.beach && p.y < map.beach.shallowY);
+      p.onLand = this._isOnLand(p.x, p.y, map);
       if (p.submerged) {
         p.diveTime += dt;
         p.breath = Math.max(0, p.breath - 12 * dt);
-        if (p.breath <= 0 || p.inShallow) {
+        if (p.breath <= 0 || p.inShallow || p.onLand) {
           this._surfacePlayer(p, false);
         }
       } else {
@@ -2249,6 +2262,11 @@ export class GameSim {
       this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
       return;
     }
+    if (p.onLand) {
+      this._addFloatText(p.x, p.y - 28, '🏝️ KARADA DALINMAZ! SUYA ATLA!', '#fde68a');
+      this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
+      return;
+    }
     if (p.stunTimer > 0 || p.rootTimer > 0 || p.diveCd > 0 || p.breath < 15) {
       this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
       return;
@@ -3232,12 +3250,18 @@ export class GameSim {
         my /= mlen;
       }
 
-      // 🧊 Buzul Boğazı: Kaygan buz tabakası kontrolü (+%28 hız, düşük sürtünmeli drift, dalış yok!)
+      // 🧊 Buzul Boğazı buz tabakası & 🏝️ Amfibi kara/iskele kontrolü!
+      const wasOnLand = Boolean(p.onLand);
       p.onIce = Boolean(map.iceSheets && map.iceSheets.some(sh => dist(p.x, p.y, sh.x, sh.y) <= sh.r));
+      p.onLand = this._isOnLand(p.x, p.y, map);
+      if (wasOnLand && !p.onLand) {
+        this._addPulse(p.x, p.y, 44, 'splash', p.team);
+      }
 
       const evSpd = this.roundEvent === 'kasirga_hizi' ? 1.2 : 1.0;
       let maxSpd = ch.speed * p.speedMult * p.slowFactor * pSk.speedMult * evSpd;
       if (p.onIce && !p.submerged) maxSpd *= 1.28; // ⛸️ Kaygan buz tabakasında ekstra kayış hızı!
+      if (p.onLand && !p.submerged) maxSpd *= 1.12; // 🏃 Karada/iskelede daha çevik koşu!
       if (p.role === 'hunter') maxSpd *= 1.03; // Hafif avcı takip hızı avantajı
       if (this.crown && this.crown.holderId === p.id) maxSpd *= 0.87; // 👑 Taç taşıyıcısı %13 yavaşlar
       if (p.submerged) maxSpd *= 0.66 * pSk.subSpeedBonus; // Su altında yavaş gizlenme ve pusu hızı
@@ -3246,9 +3270,13 @@ export class GameSim {
       if (p.rootTimer > 0 || p.stunTimer > 0) maxSpd = 0;
       p.moveSpd = maxSpd;
 
-      // Smooth sea-gliding physics (su üstünde akıcı kayma + buz üstünde yanlayarak drift!)
+      // Smooth sea-gliding physics (su üstünde kayma + buzda drift + karada keskin koşu tutuşu!)
       if (p.ramActive <= 0 && p.dashTimer <= 0) {
-        const accel = (p.onIce && !p.submerged) ? 2.35 : (ch.turnBonus ? 11.5 : 8.5);
+        const accel = (p.onIce && !p.submerged)
+          ? 2.35
+          : (p.onLand && !p.submerged)
+            ? 13.5
+            : (ch.turnBonus ? 11.5 : 8.5);
         const targetVx = mx * maxSpd;
         const targetVy = my * maxSpd;
         p.vx += (targetVx - p.vx) * Math.min(1, accel * dt);
@@ -3309,11 +3337,15 @@ export class GameSim {
       // 🏖️ Mercan Plajı: Sığ su şeridinde dalış yapılamaz (dalıştaysa yüzeye çıkar!)
       p.inShallow = Boolean(map.beach && p.y < map.beach.shallowY);
       p.onIce = Boolean(map.iceSheets && map.iceSheets.some(sh => dist(p.x, p.y, sh.x, sh.y) <= sh.r));
+      p.onLand = this._isOnLand(p.x, p.y, map);
       if (p.inShallow && p.submerged) {
         this._addFloatText(p.x, p.y - 28, '🏖️ SIĞ SU!', '#ffd166');
         this._surfacePlayer(p, true);
       } else if (p.onIce && p.submerged) {
         this._addFloatText(p.x, p.y - 28, '🧊 BUZ TABAKASI!', '#7dd3fc');
+        this._surfacePlayer(p, true);
+      } else if (p.onLand && p.submerged) {
+        this._addFloatText(p.x, p.y - 28, '🏝️ KARAYA ÇIKTI!', '#fde68a');
         this._surfacePlayer(p, true);
       }
 
@@ -3330,7 +3362,7 @@ export class GameSim {
 
       // Wake / sound ripple when moving fast (su altındayken köpük izi bırakmaz!)
       const spd = Math.hypot(p.vx, p.vy);
-      if (spd > 130 && p.stealthBoost <= 0 && !p.submerged) {
+      if (spd > 130 && p.stealthBoost <= 0 && !p.submerged && !p.onLand) {
         p.wakeTimer -= dt;
         if (p.wakeTimer <= 0) {
           p.wakeTimer = 0.65;
@@ -5187,6 +5219,7 @@ export class GameSim {
         inCurrent: p.inCurrent,
         inShallow: p.inShallow,
         onIce: Boolean(p.onIce),
+        onLand: Boolean(p.onLand),
         inStorm: p.inStorm,
         bounty: Boolean(p.bounty),
         streak: p.streak || 0,

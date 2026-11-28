@@ -75,7 +75,7 @@ check(indexHtml.includes(`>${GAME_VERSION}</button>`), `[SÜRÜM] index.html ver
 check(CHARACTERS.length === 6, `[VERİ] 6 çar bekleniyor, bulunan: ${CHARACTERS.length}`);
 check(HUNTER_ITEMS.length === 12 && PREY_ITEMS.length === 12 && FFA_ITEMS.length === 24, `[VERİ] İtem sayıları hatalı`);
 check(ROUND_EVENTS.length === 8, `[VERİ] 8 tur olayı bekleniyor, bulunan: ${ROUND_EVENTS.length}`);
-check(SEA_MAPS.length === 7, `[VERİ] 7 harita bekleniyor, bulunan: ${SEA_MAPS.length}`);
+check(SEA_MAPS.length === 8, `[VERİ] 8 harita bekleniyor, bulunan: ${SEA_MAPS.length}`);
 
 // Harita geometri denetimi: spawn, barrel, powerup, breakable kayaya veya kumsala gömülü mü?
 const geoSim = new GameSim();
@@ -417,6 +417,26 @@ for (const itemDef of FFA_ITEMS) {
   tpsSim.addHuman('t1', 'Tps1');
   tpsSim.updateSettings({ forceTps: true });
   check(tpsSim.settings.forceTps === true && tpsSim.getStateSnapshot().forceTps === true, '[V11.0] forceTps ayarı sim ve snapshot içinde korunmalı!');
+
+  // 🏘️ v12.0: 8. Harita Korsan Limanı + Amfibi Kara/İskele Mekaniği (onLand koşu + dalış engeli + suya atlama)
+  const kSim = new GameSim();
+  kSim.addHuman('k1', 'Liman1');
+  kSim.updateSettings({ mode: '1v1', mapMode: '7', randomItems: true, skillTree: false, eventMode: 'off' });
+  kSim.fillEmptyWithBots();
+  kSim.startMatch();
+  for (let i = 0; i < 120 && kSim.phase !== 'playing'; i++) kSim.step(0.05);
+  check(kSim.currentMap.id === 'korsan_limani' && kSim.currentMap.lands.length >= 5, '[V12.0] 8. harita korsan_limani yürünebilir kara/iskelelerle açılmalı!');
+  const kp = kSim.players[0];
+  kp.x = 150; kp.y = 320; kp.submerged = false; kp.breath = kp.maxBreath; // Batı taş rıhtımda!
+  kSim.step(0.05);
+  check(kp.onLand === true && kSim.getStateSnapshot().players.find(p => p.id === kp.id)?.onLand === true, '[V12.0] Taş rıhtım/iskelede onLand true olmalı!');
+  kSim.toggleDive(kp.id);
+  check(!kp.submerged, '[V12.0] Karada/iskelede SHIFT ile dalış engellenmeli!');
+  kp.x = 520; kp.y = 385; // Derin yüzme kanalına atla!
+  kSim.step(0.05);
+  check(!kp.onLand, '[V12.0] Suya atlayınca onLand false olup yüzmeye geçmeli!');
+  kSim.toggleDive(kp.id);
+  check(kp.submerged === true, '[V12.0] Liman yüzme kanalında SHIFT ile suya dalınabilmeli!');
 }
 
 // 🪙 Uzatma turu adaleti: avcı takımı yazı-tura ile seçilmeli (eskiden 5. tur hep Takım A'ya avcılık veriyordu)

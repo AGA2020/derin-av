@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=11.1.1';
-import { hasLineOfSight } from './sim.js?v=11.1.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.0';
+import { hasLineOfSight } from './sim.js?v=12.0';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -675,6 +675,11 @@ const MAP_PALETTES = {
     sunCol: '#e0f2fe', sunInt: 2.35, hemiSky: '#bae6fd', hemiGround: '#082f49',
     deep: '#051a33', shallow: '#0f5c8a', sky: '#0ea5e9', bg: '#05152b', lagoon: '#38bdf8',
     sunDir: [0.35, 0.72, -0.4], fogDens: 0.00024, skyTop: '#041024', skyHorizon: '#22d3ee', caustics: 0.78
+  },
+  korsan_limani: {
+    sunCol: '#ffd89b', sunInt: 2.55, hemiSky: '#fde68a', hemiGround: '#1e3a5f',
+    deep: '#0a263b', shallow: '#155e75', sky: '#fb923c', bg: '#13283d', lagoon: '#22d3ee',
+    sunDir: [0.62, 0.52, -0.45], fogDens: 0.00023, skyTop: '#162847', skyHorizon: '#f59e0b', caustics: 0.62
   }
 };
 
@@ -996,9 +1001,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=11.1.1'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=11.1.1'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=11.1.1'],
+      ['chest', './vendor/models/pirate/chest.glb?v=12.0'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=12.0'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=12.0'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -1082,7 +1087,8 @@ export class SeaRenderer3D {
       mercan_plaji:   { wet: '#4c6664', mid: '#c4b89f', light: '#eae0ca', top: '#e2c483', rough: 0.8 },
       volkanik_resif: { wet: '#4a1b12', mid: '#3a2a2e', light: '#5c4347', top: '#2b2024', rough: 0.9 },
       hayalet_sis:    { wet: '#1c3333', mid: '#566e6d', light: '#8ea8a4', top: '#3c6e63', rough: 0.88 },
-      buzul_bogazi:   { wet: '#0c4a6e', mid: '#7dd3fc', light: '#e0f2fe', top: '#ffffff', rough: 0.32 }
+      buzul_bogazi:   { wet: '#0c4a6e', mid: '#7dd3fc', light: '#e0f2fe', top: '#ffffff', rough: 0.32 },
+      korsan_limani:  { wet: '#2a3744', mid: '#6e655b', light: '#9c8f7d', top: '#57534e', rough: 0.86 }
     };
     const p = palettes[mapId] || palettes.korsan_enkazi;
     const cWet = new THREE.Color(p.wet);
@@ -1588,6 +1594,45 @@ export class SeaRenderer3D {
           pg.add(fb);
         }
         this.mapGroup.add(pg);
+      } else if (obs.kind === 'harbor_house') {
+        // 🏘️ Pirate Harbor Watchtower / Stone Market Pavilion!
+        const hg = new THREE.Group();
+        hg.position.set(obs.x + obs.w / 2, 0, obs.y + obs.h / 2);
+        const wallH = obs.label === 'PAZAR' ? 42 : 54;
+        const wallMat = new THREE.MeshStandardMaterial({ color: '#d6c7b2', roughness: 0.85 });
+        const woodTrimMat = new THREE.MeshStandardMaterial({ color: '#6b3e1d', roughness: 0.82 });
+        const roofMat = new THREE.MeshStandardMaterial({ color: obs.label === 'PAZAR' ? '#b45309' : '#991b1b', roughness: 0.72 });
+        const base = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 0.94, wallH, obs.h * 0.94), wallMat);
+        base.position.y = 8 + wallH / 2;
+        base.castShadow = true;
+        base.receiveShadow = true;
+        hg.add(base);
+        // Timber support beams + overhanging cornice
+        const cornice = new THREE.Mesh(new THREE.BoxGeometry(obs.w * 1.04, 5, obs.h * 1.04), woodTrimMat);
+        cornice.position.y = 8 + wallH;
+        hg.add(cornice);
+        // Pitched terracotta pirate roof
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(obs.w, obs.h) * 0.74, 28, 4), roofMat);
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = 8 + wallH + 15;
+        roof.castShadow = true;
+        hg.add(roof);
+        // Warm glowing harbor windows on all 4 sides
+        const winMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
+        for (const sx of [-1, 1]) {
+          const w1 = new THREE.Mesh(new THREE.BoxGeometry(2.5, 11, 10), winMat);
+          w1.position.set(sx * obs.w * 0.48, 8 + wallH * 0.56, 0);
+          hg.add(w1);
+        }
+        for (const sz of [-1, 1]) {
+          const w2 = new THREE.Mesh(new THREE.BoxGeometry(10, 11, 2.5), winMat);
+          w2.position.set(0, 8 + wallH * 0.56, sz * obs.h * 0.48);
+          hg.add(w2);
+        }
+        const hGlow = this._makeGlowSprite('#fbbf24', 58, 0.45);
+        hGlow.position.set(0, 8 + wallH * 0.6, 0);
+        hg.add(hGlow);
+        this.mapGroup.add(hg);
       } else {
         // Real GLB Shattered Pirate Shipwreck!
         const sg = new THREE.Group();
@@ -1606,6 +1651,96 @@ export class SeaRenderer3D {
           sg.add(glbWreck);
         }
         this.mapGroup.add(sg);
+      }
+    }
+
+    // 3b. 🏝️ Walkable Stone Harbor Plazas, Wooden Pier Bridges & Islands (Amphibious Ground!)
+    if (map.lands && map.lands.length) {
+      const stoneTopMat = new THREE.MeshStandardMaterial({ color: '#9a8f80', roughness: 0.88, metalness: 0.04 });
+      const stoneWallMat = new THREE.MeshStandardMaterial({ color: '#575049', roughness: 0.92 });
+      const woodDeckMat = new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.82 });
+      const woodBeamMat = new THREE.MeshStandardMaterial({ color: '#4a2e14', roughness: 0.88 });
+      const lanternMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+
+      for (let li = 0; li < map.lands.length; li++) {
+        const ln = map.lands[li];
+        const lg = new THREE.Group();
+        if (ln.type === 'circle') {
+          const disc = new THREE.Mesh(new THREE.CylinderGeometry(ln.r, ln.r * 1.05, 11, 24), stoneTopMat);
+          disc.position.set(ln.x, 2.2, ln.y);
+          disc.receiveShadow = true;
+          lg.add(disc);
+        } else if (ln.kind === 'pier') {
+          const cx = ln.x + ln.w / 2;
+          const cz = ln.y + ln.h / 2;
+          const deck = new THREE.Mesh(new THREE.BoxGeometry(ln.w, 4.2, ln.h), woodDeckMat);
+          deck.position.set(cx, 5.4, cz);
+          deck.receiveShadow = true;
+          deck.castShadow = true;
+          lg.add(deck);
+          // Wooden plank cross-slats for crisp visual texture
+          const horiz = ln.w >= ln.h;
+          const span = horiz ? ln.w : ln.h;
+          const steps = Math.min(22, Math.max(4, Math.floor(span / 38)));
+          for (let s = 0; s < steps; s++) {
+            const frac = (s + 0.5) / steps - 0.5;
+            const slat = new THREE.Mesh(
+              new THREE.BoxGeometry(horiz ? 3.5 : ln.w - 4, 0.8, horiz ? ln.h - 4 : 3.5),
+              woodBeamMat
+            );
+            slat.position.set(horiz ? cx + frac * ln.w : cx, 7.65, horiz ? cz : cz + frac * ln.h);
+            lg.add(slat);
+          }
+          // Corner timber pilings & harbor lantern posts
+          const corners = [
+            [ln.x + 12, ln.y + 10],
+            [ln.x + ln.w - 12, ln.y + 10],
+            [ln.x + 12, ln.y + ln.h - 10],
+            [ln.x + ln.w - 12, ln.y + ln.h - 10]
+          ];
+          for (let ci = 0; ci < corners.length; ci++) {
+            const [px, pz] = corners[ci];
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 22, 8), woodBeamMat);
+            post.position.set(px, 2, pz);
+            lg.add(post);
+            if (ci % 2 === 0 && map.id === 'korsan_limani') {
+              const lamp = new THREE.Mesh(new THREE.SphereGeometry(3.4, 8, 6), lanternMat);
+              lamp.position.set(px, 14.5, pz);
+              lg.add(lamp);
+            }
+          }
+        } else {
+          // Stone harbor plaza with raised masonry foundation + trim curb!
+          const cx = ln.x + ln.w / 2;
+          const cz = ln.y + ln.h / 2;
+          const base = new THREE.Mesh(new THREE.BoxGeometry(ln.w, 13, ln.h), stoneWallMat);
+          base.position.set(cx, 1.0, cz);
+          base.receiveShadow = true;
+          lg.add(base);
+          const top = new THREE.Mesh(new THREE.BoxGeometry(ln.w - 8, 1.6, ln.h - 8), stoneTopMat);
+          top.position.set(cx, 7.8, cz);
+          top.receiveShadow = true;
+          lg.add(top);
+          // Corner harbor lantern pillars
+          const posts = [
+            [ln.x + 18, ln.y + 18],
+            [ln.x + ln.w - 18, ln.y + 18],
+            [ln.x + 18, ln.y + ln.h - 18],
+            [ln.x + ln.w - 18, ln.y + ln.h - 18]
+          ];
+          for (const [px, pz] of posts) {
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.5, 26, 8), woodBeamMat);
+            pole.position.set(px, 20, pz);
+            lg.add(pole);
+            const lamp = new THREE.Mesh(new THREE.SphereGeometry(4.2, 8, 8), lanternMat);
+            lamp.position.set(px, 34, pz);
+            lg.add(lamp);
+            const lglow = this._makeGlowSprite('#fbbf24', 44, 0.42);
+            lglow.position.set(px, 34, pz);
+            lg.add(lglow);
+          }
+        }
+        this.mapGroup.add(lg);
       }
     }
 
@@ -3729,11 +3864,17 @@ export class SeaRenderer3D {
       const dashing = !p.submerged && (Boolean(p.ramActive) || spd > 330);
       const hpRatio = (p.hp || 0) / Math.max(1, p.maxHp || 120);
       const lowHp = hpRatio < 0.25 && !p.submerged;
-      const riding = rig.charId === 'dalgabinici' && !p.submerged && (spd > 170 || p.inCurrent || Boolean(p.ramActive));
+      const onLand = Boolean(p.onLand) && !p.submerged;
+      const riding = !onLand && rig.charId === 'dalgabinici' && !p.submerged && (spd > 170 || p.inCurrent || Boolean(p.ramActive));
 
-      // Su üstünde hafif sallanma; su altında yüzüstü süzülme (oranlar korunur)
-      const targetY = p.submerged ? -3.2 : (Math.sin(this.time * 3.8 + sp.x * 0.02) * 1.4) + (riding ? 5 : 0) + (lowHp ? -1.6 : 0);
-      rig.diveY += (targetY - rig.diveY) * 0.22;
+      // 🏃 Karada/iskelede dik durup koşma; su üstünde yüzme; su altında süzülme!
+      const runBounce = (onLand && spd > 28) ? Math.abs(Math.sin(anim.legPhase || 0)) * 3.0 : 0;
+      const targetY = p.submerged
+        ? -3.2
+        : onLand
+          ? (11.5 + runBounce)
+          : (Math.sin(this.time * 3.8 + sp.x * 0.02) * 1.4) + (riding ? 5 : 0) + (lowHp ? -1.6 : 0);
+      rig.diveY += (targetY - rig.diveY) * 0.25;
       const spawnK = anim.spawnT / 0.5;
       rig.body.position.y = rig.diveY - spawnK * spawnK * 14;
       const targetSy = p.submerged ? 0.86 : 1.0;
@@ -3743,8 +3884,12 @@ export class SeaRenderer3D {
       const popScale = spawnK > 0 ? 1 + Math.sin((1 - spawnK) * Math.PI) * 0.18 - spawnK * 0.25 : 1;
       rig.root.scale.setScalar(popScale);
       rig.body.rotation.y = -sp.aim;
+      rig.ring.position.y = onLand ? 9.1 : 3.5;
       rig.ring.material.opacity = p.submerged ? 0.92 : 0.78;
       rig.ring.material.color.set(p.submerged ? '#38bdf8' : rig.roleHex);
+      if (rig.animParts?.swimCollar) {
+        rig.animParts.swimCollar.visible = !onLand && !p.submerged;
+      }
 
       // Sync the real 2 items held in the swimmer's right & left hands!
       this._syncHandheldItems(rig, p);
@@ -3828,11 +3973,11 @@ export class SeaRenderer3D {
         if (knock > 0) { R.z += knock * 0.55; L.z += knock * 0.55; }
       }
       if (ap.rightLeg && ap.leftLeg) {
-        let base = 0.55;
-        let legAmp = spd > 35 ? 0.3 : 0.09;
+        let base = onLand ? 1.52 : 0.55;
+        let legAmp = onLand ? (spd > 28 ? 0.58 : 0.04) : (spd > 35 ? 0.3 : 0.09);
         let legSin = Math.sin(anim.legPhase);
         if (riding) { base = 1.3; legAmp = 0.05; }
-        else if (dashing) { base = 0.2; legAmp = 0.12; legSin = Math.sin(anim.legPhase * 1.4); }
+        else if (dashing && !onLand) { base = 0.2; legAmp = 0.12; legSin = Math.sin(anim.legPhase * 1.4); }
         else if (rooted) { legAmp = 0.45; legSin = Math.sin(this.time * 18); }
         else if (stunned) { legAmp = 0.04; }
         ap.rightLeg.rotation.z = base + legSin * legAmp;

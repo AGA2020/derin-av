@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=11.1.1';
-import { hasLineOfSight } from './sim.js?v=11.1.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.0';
+import { hasLineOfSight } from './sim.js?v=12.0';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -288,6 +288,7 @@ export class SeaRenderer {
 
     this._drawOcean(ctx, map);
     this._drawBeach(ctx, map);
+    this._drawLands(ctx, map);
     this._drawIceSheets(ctx, map);
     this._drawCurrents(ctx, map);
     this._drawAmbientFish2D(ctx, map);
@@ -613,6 +614,47 @@ export class SeaRenderer {
     }
 
     ctx.restore();
+  }
+
+  _drawLands(ctx, map) {
+    if (!map.lands || !map.lands.length) return;
+    for (const ln of map.lands) {
+      ctx.save();
+      if (ln.type === 'circle') {
+        ctx.fillStyle = '#9a8f80';
+        ctx.strokeStyle = '#d6c7b2';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(ln.x, ln.y, ln.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (ln.kind === 'pier') {
+        ctx.fillStyle = '#8b5a2b';
+        ctx.strokeStyle = '#4a2e14';
+        ctx.lineWidth = 3;
+        ctx.fillRect(ln.x, ln.y, ln.w, ln.h);
+        ctx.strokeRect(ln.x, ln.y, ln.w, ln.h);
+        ctx.strokeStyle = 'rgba(52, 28, 10, 0.45)';
+        ctx.lineWidth = 1.6;
+        const horiz = ln.w >= ln.h;
+        if (horiz) {
+          for (let px = ln.x + 18; px < ln.x + ln.w; px += 18) {
+            ctx.beginPath(); ctx.moveTo(px, ln.y); ctx.lineTo(px, ln.y + ln.h); ctx.stroke();
+          }
+        } else {
+          for (let py = ln.y + 18; py < ln.y + ln.h; py += 18) {
+            ctx.beginPath(); ctx.moveTo(ln.x, py); ctx.lineTo(ln.x + ln.w, py); ctx.stroke();
+          }
+        }
+      } else {
+        ctx.fillStyle = '#8d8274';
+        ctx.strokeStyle = '#d6c7b2';
+        ctx.lineWidth = 4;
+        ctx.fillRect(ln.x, ln.y, ln.w, ln.h);
+        ctx.strokeRect(ln.x, ln.y, ln.w, ln.h);
+      }
+      ctx.restore();
+    }
   }
 
   _drawIceSheets(ctx, map) {

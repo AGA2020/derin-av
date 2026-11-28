@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v11.1.1';
+export const GAME_VERSION = 'v12.0';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -85,6 +85,16 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.0',
+    notes: [
+      '🏘️ YENİ 8. HARİTA — KORSAN LİMANI (KARA + DENİZ AMFİBİ ARENA):',
+      '  • Taş liman meydanları, merkez pazar adası, ahşap iskele köprüleri ve aralarından geçen derin yüzme kanalları!',
+      '  • 🏃 Yürünebilir Kara & İskele Fiziği: Karada ve iskelelerde karakterler dik durup koşar (+%12 hız ve keskin dönüş) — suya atlayınca yüzmeye ve SHIFT ile su altı pususuna geçer!',
+      '  • 🏝️ Mercan Plajı & Isınma Koyuna da üstüne çıkıp koşabileceğin 2 ahşap plaj iskelesi eklendi!',
+      '  • 🧹 Eski "gemi/tekne" ifadeleri karakter odaklı aksiyon diline (Can, Karakter vb.) güncellendi.'
+    ]
+  },
   {
     ver: 'v11.1.1',
     notes: [
@@ -1583,8 +1593,12 @@ export const SEA_MAPS = [
   {
     id: 'mercan_plaji',
     name: 'Mercan Plajı',
-    subtitle: 'Üst kıyıda altın kumsal, palmiyeler, ahşap iskeleler ve dalış yapılamayan sığ su!',
+    subtitle: 'Üst kıyıda altın kumsal, koşulabilir ahşap iskeleler ve dalış yapılamayan sığ su!',
     theme: { deep: '#072a40', mid: '#0d4a66', foam: 'rgba(186, 245, 255, 0.18)' },
+    lands: [
+      { type: 'rect', kind: 'pier', x: 560, y: 155, w: 92, h: 128 },
+      { type: 'rect', kind: 'pier', x: 948, y: 155, w: 92, h: 128 }
+    ],
     beach: {
       sandY: 145,
       shallowY: 270,
@@ -1825,6 +1839,71 @@ export const SEA_MAPS = [
       { x: 660, y: 730 },
       { x: 420, y: 500 },
       { x: 1180, y: 500 }
+    ]
+  },
+  {
+    id: 'korsan_limani',
+    name: 'Korsan Limanı',
+    subtitle: 'Koşulabilir taş rıhtımlar, ahşap iskele köprüleri, merkez pazar meydanı ve su altı pusu kanalları!',
+    theme: { deep: '#0b2538', mid: '#14445c', foam: 'rgba(255, 224, 178, 0.2)' },
+    lands: [
+      { type: 'rect', kind: 'stone', x: 35, y: 140, w: 365, h: 720 },
+      { type: 'rect', kind: 'stone', x: 1200, y: 140, w: 365, h: 720 },
+      { type: 'rect', kind: 'stone', x: 640, y: 310, w: 320, h: 380 },
+      { type: 'rect', kind: 'pier', x: 390, y: 210, w: 820, h: 112 },
+      { type: 'rect', kind: 'pier', x: 390, y: 678, w: 820, h: 112 },
+      { type: 'rect', kind: 'pier', x: 390, y: 448, w: 260, h: 104 },
+      { type: 'rect', kind: 'pier', x: 950, y: 448, w: 260, h: 104 }
+    ],
+    hunterSpawns: [
+      { x: 150, y: 320 },
+      { x: 150, y: 680 }
+    ],
+    preySpawns: [
+      { x: 1450, y: 320 },
+      { x: 1450, y: 680 }
+    ],
+    powerupSpots: [
+      { x: 800, y: 370 },
+      { x: 800, y: 630 },
+      { x: 520, y: 266 },
+      { x: 1080, y: 734 },
+      { x: 520, y: 385 },
+      { x: 1080, y: 615 },
+      { x: 800, y: 105 }
+    ],
+    rocks: [
+      { type: 'ship', kind: 'harbor_house', x: 265, y: 440, w: 74, h: 120, label: 'KULE' },
+      { type: 'ship', kind: 'harbor_house', x: 1261, y: 440, w: 74, h: 120, label: 'KULE' },
+      { type: 'ship', kind: 'harbor_house', x: 755, y: 455, w: 90, h: 90, label: 'PAZAR' },
+      { type: 'rock', x: 520, y: 105, r: 38 },
+      { type: 'rock', x: 1080, y: 105, r: 38 },
+      { type: 'rock', x: 520, y: 895, r: 38 },
+      { type: 'rock', x: 1080, y: 895, r: 38 }
+    ],
+    breakables: [
+      { x: 520, y: 500, r: 30 },
+      { x: 1080, y: 500, r: 30 },
+      { x: 800, y: 266, r: 30 },
+      { x: 800, y: 734, r: 30 }
+    ],
+    fogs: [
+      { x: 240, y: 220, r: 82 },
+      { x: 1360, y: 780, r: 82 },
+      { x: 1360, y: 220, r: 82 },
+      { x: 240, y: 780, r: 82 }
+    ],
+    currents: [
+      { x: 610, y: 60, w: 380, h: 52, dirX: 1, dirY: 0, boost: 1.55 },
+      { x: 610, y: 888, w: 380, h: 52, dirX: -1, dirY: 0, boost: 1.55 }
+    ],
+    barrelSpots: [
+      { x: 685, y: 365 },
+      { x: 915, y: 635 },
+      { x: 915, y: 365 },
+      { x: 685, y: 635 },
+      { x: 360, y: 266 },
+      { x: 1240, y: 734 }
     ]
   }
 ];
