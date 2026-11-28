@@ -75,7 +75,7 @@ check(indexHtml.includes(`>${GAME_VERSION}</button>`), `[SÜRÜM] index.html ver
 check(CHARACTERS.length === 6, `[VERİ] 6 çar bekleniyor, bulunan: ${CHARACTERS.length}`);
 check(HUNTER_ITEMS.length === 12 && PREY_ITEMS.length === 12 && FFA_ITEMS.length === 24, `[VERİ] İtem sayıları hatalı`);
 check(ROUND_EVENTS.length === 8, `[VERİ] 8 tur olayı bekleniyor, bulunan: ${ROUND_EVENTS.length}`);
-check(SEA_MAPS.length === 6, `[VERİ] 6 harita bekleniyor, bulunan: ${SEA_MAPS.length}`);
+check(SEA_MAPS.length === 7, `[VERİ] 7 harita bekleniyor, bulunan: ${SEA_MAPS.length}`);
 
 // Harita geometri denetimi: spawn, barrel, powerup, breakable kayaya veya kumsala gömülü mü?
 const geoSim = new GameSim();
@@ -347,6 +347,38 @@ for (const itemDef of FFA_ITEMS) {
   lSim.lobbyBall.x = 300; lSim.lobbyBall.y = 465; lSim.lobbyBall.vx = -500; lSim.lobbyBall.vy = 0;
   for (let i = 0; i < 30; i++) lSim.step(1 / 60);
   check(lSim.lobbyGoals.B === 1, '[LOBBY_ROAM] Batı kalesine önden giren top Takım B golü sayılmalı!');
+
+  // 🎯 v10.8: Hedef Kuklası + 24 İtem Deneme (setLobbyItem)
+  check(lSim.setLobbyItem('h1', 0, 'harpoon_cannon') === true && p1.items[0].id === 'harpoon_cannon', '[LOBBY_DUMMY] Lobide 24 itemden biri slota takılabilmeli!');
+  p1.x = 700; p1.y = 335; p1.vx = 0; p1.vy = 0;
+  const dmHpBefore = lSim.lobbyDummy.hp;
+  lSim.triggerItem('h1', 0, 0);
+  for (let i = 0; i < 20; i++) lSim.step(0.02);
+  check(lSim.lobbyDummy.hp < dmHpBefore, '[LOBBY_DUMMY] Lobide ateşlenen Zıpkın Hedef Kuklasına hasar vurmalı!');
+  check(lSim.getStateSnapshot().lobbyDummy?.maxHp === 200, '[LOBBY_DUMMY] Snapshot lobbyDummy içermeli!');
+}
+
+// 2f. 🧊 v10.8: Buzul Boğazı (7. harita), Sürpriz 2 İtem (randomItems) ve Ölüm Özeti (deathRecap) doğrulama
+{
+  // Sürpriz 2 İtem + Skill Tree kapalı → draft direkt atlanıp introya geçmeli ve herkesin 2 rastgele itemi olmalı!
+  const rSim = new GameSim();
+  rSim.addHuman('r1', 'Rastgele1');
+  rSim.updateSettings({ mode: '1v1', mapMode: '6', randomItems: true, skillTree: false, eventMode: 'off' });
+  rSim.fillEmptyWithBots();
+  rSim.startMatch();
+  check(rSim.mapIndex === 6 && rSim.currentMap.id === 'buzul_bogazi', '[V10.8] 7. harita buzul_bogazi seçilebilmeli!');
+  check(rSim.phase === 'intro' && rSim.players.every(p => p.items.length === 2), `[V10.8] Sürpriz 2 İtem (Skill Tree kapalı) direkt introya geçmeli ve 2 item dağıtmalı (phase=${rSim.phase})!`);
+
+  // Death Recap: oyuncu batınca killer ve son vuruşlar deathRecap içinde snapshot'a girmeli
+  for (let i = 0; i < 120 && rSim.phase !== 'playing'; i++) rSim.step(0.05);
+  const target = rSim.players[0];
+  const attacker = rSim.players[1];
+  target.breath = 0;
+  target.hp = 15;
+  rSim._applyDamage(target, 60, attacker.id, 0, 0, 'Zıpkın Topu');
+  const snap = rSim.getStateSnapshot();
+  const deadSnap = snap.players.find(p => p.id === target.id);
+  check(!deadSnap.alive && deadSnap.deathRecap?.killer === attacker.name && deadSnap.deathRecap.hits.length >= 1, '[V10.8] Batan oyuncunun snapshotında deathRecap (killer + hits) olmalı!');
 }
 
 // 🪙 Uzatma turu adaleti: avcı takımı yazı-tura ile seçilmeli (eskiden 5. tur hep Takım A'ya avcılık veriyordu)

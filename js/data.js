@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.7';
+export const GAME_VERSION = 'v10.8';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -17,16 +17,34 @@ export const ROUND_EVENTS = [
 ];
 export const ROUND_EVENT_MAP = Object.fromEntries(ROUND_EVENTS.map(e => [e.id, e]));
 
-// 🚩 TEKNE RENGİ & KÖPÜK İZİ KİŞİSELLEŞTİRME
+// 🚩 TEKNE RENGİ & KÖPÜK İZİ KİŞİSELLEŞTİRME (+ 3 Başarımla Açılan Gizli Kıyafet!)
 export const BOAT_SKINS = [
   { id: 'auto', name: 'Çar Rengi', icon: '⚓', hull: null, wake: '210, 245, 255' },
   { id: 'gold', name: 'Altın Korsan', icon: '👑', hull: '#ffb703', wake: '255, 220, 120' },
   { id: 'crimson', name: 'Kızıl Alev', icon: '🔥', hull: '#ef476f', wake: '255, 130, 155' },
   { id: 'neon', name: 'Neon Turkuaz', icon: '💎', hull: '#00f5d4', wake: '100, 255, 235' },
   { id: 'phantom', name: 'Hayalet Mor', icon: '👻', hull: '#a855f7', wake: '205, 160, 255' },
-  { id: 'emerald', name: 'Zümrüt', icon: '🐉', hull: '#22c55e', wake: '125, 250, 175' }
+  { id: 'emerald', name: 'Zümrüt', icon: '🐉', hull: '#22c55e', wake: '125, 250, 175' },
+  { id: 'galaksi', name: 'Derin Uzay', icon: '🌌', hull: '#6366f1', wake: '165, 180, 255', lockedBy: 'win_5' },
+  { id: 'altin_ejder', name: 'Altın Ejderha', icon: '🐲', hull: '#f59e0b', wake: '254, 240, 138', lockedBy: 'sinks_50' },
+  { id: 'kraken_mor', name: 'Kraken Zırhı', icon: '🐙', hull: '#d946ef', wake: '240, 171, 252', lockedBy: 'kraken_slayer' }
 ];
 export const BOAT_SKIN_MAP = Object.fromEntries(BOAT_SKINS.map(s => [s.id, s]));
+
+// 🏅 KALICI BAŞARIMLAR & UNVANLAR (Kariyer ekranında takip edilir, 3 gizli kıyafet açar!)
+export const ACHIEVEMENTS = [
+  { id: 'first_win', icon: '🏆', name: 'İlk Zafer', desc: '1 maç kazan', reward: 'Unvan: Deniz Kurdu' },
+  { id: 'win_5', icon: '👑', name: 'Kaptan-ı Derya', desc: '5 maç kazan', reward: '🌌 Derin Uzay Kıyafeti' },
+  { id: 'sinks_10', icon: '🌊', name: 'Dip Avcısı', desc: 'Toplam 10 rakip batır', reward: 'Unvan: Derin Avcı' },
+  { id: 'sinks_50', icon: '💀', name: 'Yedi Deniz Kabusu', desc: 'Toplam 50 rakip batır', reward: '🐲 Altın Ejderha Kıyafeti' },
+  { id: 'parry_1', icon: '⚔️', name: 'Mermi Kesici', desc: 'Korsan Palası ile havada mermi kes', reward: 'Unvan: Pala Ustası' },
+  { id: 'kraken_slayer', icon: '🐙', name: 'Kraken Avcısı', desc: 'Dev Kraken’e son vuruşu yap', reward: '🐙 Kraken Zırhı Kıyafeti' },
+  { id: 'barrel_boom', icon: '🧨', name: 'Barut Ustası', desc: 'Barut fıçısıyla rakip batır', reward: 'Unvan: Barut Kralı' },
+  { id: 'ambush_king', icon: '🦈', name: 'Sessiz Köpekbalığı', desc: 'Toplam 5 Sürpriz Çıkış yap', reward: 'Unvan: Gölge Dalgıç' },
+  { id: 'rescue_hero', icon: '🛟', name: 'Can Kurtaran', desc: 'Toplam 3 takım arkadaşını kurtar', reward: 'Unvan: Kıyı Muhafızı' },
+  { id: 'tsunami_surfer', icon: '🌊', name: 'Dalga Ustası', desc: 'Tsunami dalgasından siper/dalış/sörfle kurtul', reward: 'Unvan: Dalga Kıran' }
+];
+export const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, a]));
 
 // 🌿 3 DALLI MAÇ İÇİ YETENEK AĞACI (Her tur +1 Yetenek Puanı!)
 export const SKILL_TREE = [
@@ -67,6 +85,16 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v10.8',
+    notes: [
+      '🧊 YENİ 7. HARİTA — BUZUL BOĞAZI: Bembeyaz karlı buzullar, hafif yağan 3D kar taneleri, kutup akıntıları ve kırılınca gizli geçit açan 6 kristal buz kütlesi!',
+      '🎲 YENİ LOBİ MODU — SÜRPRİZ 2 İTEM (RASTGELE): Maç Ayarlarından açıldığında her tur herkese rastgele 2 sürpriz item dağıtılır!',
+      '🎯 ISINMA KOYUNDA HEDEF KUKLASI & 24 İTEM DENEME: Beklerken koyun ortasındaki hasar ölçer Hedef Kuklasında istediğin 24 itemi (Zıpkın, Pompalı, Mızrak, Elektrik Ağı, Pala...) 🎒 İtem Dene menüsüyle canlı test et!',
+      '💀 NASIL BATTIM? (DEATH RECAP): Suya gömüldüğünde seni kimin, hangi itemlerle ve kaç hasarla batırdığı altta şık bir özet kartla görünür!',
+      '🏅 10 KALICI BAŞARIM & 3 GİZLİ AÇILABİLİR KIYAFET: Kariyer ekranına Başarımlar galerisi ve başarımlarla açılan 🌌 Derin Uzay, 🐲 Altın Ejderha & 🐙 Kraken Zırhı kıyafetleri eklendi!'
+    ]
+  },
   {
     ver: 'v10.7',
     notes: [
@@ -1674,6 +1702,64 @@ export const SEA_MAPS = [
       { x: 800, y: 690 },
       { x: 460, y: 370 },
       { x: 1140, y: 630 }
+    ]
+  },
+  {
+    id: 'buzul_bogazi',
+    name: 'Buzul Boğazı',
+    subtitle: 'Kutup buzulları, hafif kar yağışı ve kırılınca gizli geçit açan 6 kristal buz kütlesi!',
+    theme: { deep: '#071c33', mid: '#0e3559', foam: 'rgba(224, 247, 255, 0.22)' },
+    hunterSpawns: [
+      { x: 145, y: 340 },
+      { x: 145, y: 660 }
+    ],
+    preySpawns: [
+      { x: 1455, y: 340 },
+      { x: 1455, y: 660 }
+    ],
+    powerupSpots: [
+      { x: 800, y: 145 },
+      { x: 800, y: 855 },
+      { x: 660, y: 615 },
+      { x: 940, y: 385 },
+      { x: 380, y: 210 },
+      { x: 1220, y: 790 },
+      { x: 380, y: 790 }
+    ],
+    rocks: [
+      { type: 'rock', ice: true, x: 800, y: 500, r: 52 },
+      { type: 'rock', ice: true, x: 520, y: 270, r: 54 },
+      { type: 'rock', ice: true, x: 1080, y: 730, r: 54 },
+      { type: 'rock', ice: true, x: 1080, y: 270, r: 54 },
+      { type: 'rock', ice: true, x: 520, y: 730, r: 54 },
+      { type: 'rock', ice: true, x: 320, y: 500, r: 44 },
+      { type: 'rock', ice: true, x: 1280, y: 500, r: 44 }
+    ],
+    breakables: [
+      { x: 800, y: 270, r: 34, ice: true },
+      { x: 800, y: 730, r: 34, ice: true },
+      { x: 520, y: 500, r: 34, ice: true },
+      { x: 1080, y: 500, r: 34, ice: true },
+      { x: 660, y: 385, r: 32, ice: true },
+      { x: 940, y: 615, r: 32, ice: true }
+    ],
+    fogs: [
+      { x: 360, y: 340, r: 84 },
+      { x: 1240, y: 660, r: 84 },
+      { x: 1240, y: 340, r: 84 },
+      { x: 360, y: 660, r: 84 }
+    ],
+    currents: [
+      { x: 560, y: 120, w: 480, h: 60, dirX: 1, dirY: 0, boost: 1.58 },
+      { x: 560, y: 820, w: 480, h: 60, dirX: -1, dirY: 0, boost: 1.58 }
+    ],
+    barrelSpots: [
+      { x: 660, y: 270 },
+      { x: 940, y: 730 },
+      { x: 940, y: 270 },
+      { x: 660, y: 730 },
+      { x: 420, y: 500 },
+      { x: 1180, y: 500 }
     ]
   }
 ];

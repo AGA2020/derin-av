@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=10.7" />
+  <link rel="stylesheet" href="./styles.css?v=10.8" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -20,7 +20,7 @@
       <button id="btn-home-fs" class="btn-icon" title="Tam Ekran">⛶</button>
     </div>
     <div class="home-shell">
-      <div class="brand-badge">4 MOD · 6 ÇAR · 24 İTEM · 6 HARİTA</div>
+      <div class="brand-badge">4 MOD · 6 ÇAR · 24 İTEM · 7 HARİTA</div>
       <h1 class="brand-title">İKİ İTEMLİ <span>OYUN</span></h1>
       <p class="brand-sub">Açık denizde Av &amp; Avcı kapışması — rakibini suya göm, dalgalara hükmet!</p>
 
@@ -50,7 +50,7 @@
       <div class="rules-strip">
         <div class="rule-pill">🔄 Rol Değişimi</div>
         <div class="rule-pill">🌿 Yetenek Ağacı</div>
-        <div class="rule-pill">🗺️ 6 Canlı Harita</div>
+        <div class="rule-pill">🗺️ 7 Canlı Harita</div>
         <div class="rule-pill">🦈 6 Özgün Çar</div>
       </div>
     </div>
@@ -161,6 +161,7 @@
     <div id="lobby-roam-dock" class="lobby-roam-dock">
       <button class="roam-act-btn selected" data-roam-slot="0">🪵 Kürek <small>[1]</small></button>
       <button class="roam-act-btn" data-roam-slot="1">⚔️ Pala <small>[2]</small></button>
+      <button class="roam-act-btn" id="btn-roam-gear" title="24 İtemi Koyda Dene">🎒 İtem Dene</button>
       <button class="roam-act-btn" id="btn-roam-space">🌊 Şut <small>SPACE</small></button>
       <button class="roam-act-btn" id="btn-roam-dive">🤿 Dal <small>SHIFT</small></button>
       <span class="roam-sep"></span>
@@ -169,6 +170,7 @@
       <button class="roam-emo-btn" data-emote="2">🔥</button>
       <button class="roam-emo-btn" data-emote="3">💀</button>
     </div>
+    <div id="lobby-item-picker" class="lobby-item-picker"></div>
   </section>
 
   <!-- OYUN EKRANI -->
@@ -226,6 +228,9 @@
       <button class="emote-btn" data-emote="3" title="6: Batırdım"><span>6</span>💀</button>
       <button id="btn-team-ping" class="emote-btn ping-btn" title="T / Orta Tık: Takım Sinyali At"><span>T</span>📍</button>
     </div>
+
+    <!-- 💀 NASIL BATTIM? (ÖLÜM ÖZETİ KARTI) -->
+    <div id="death-recap-card" class="death-recap-card"></div>
 
     <!-- ALT HUD (KOMPAKT TAKTİKSEL BAR + MARİO KALPLER + CANLI ETKİ ROZETLERİ) -->
     <div class="hud-bottom">
@@ -327,7 +332,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v10.7</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v10.8</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -396,13 +401,14 @@
         <div class="setting-row">
           <div class="setting-label">Harita Seçimi</div>
           <div class="seg-group map-seg-grid" data-setting="mapMode">
-            <button class="seg-btn map-all-btn" data-val="rotate">🔄 Dönüşümlü (Tüm 6 Harita)</button>
+            <button class="seg-btn map-all-btn" data-val="rotate">🔄 Dönüşümlü (Tüm 7 Harita)</button>
             <button class="seg-btn" data-val="0">⛈️ Fırtına Boğazı</button>
             <button class="seg-btn" data-val="1">🗼 Korsan Enkazı</button>
             <button class="seg-btn" data-val="2">🌊 Akıntı Koyu</button>
             <button class="seg-btn" data-val="3">🏝️ Mercan Plajı</button>
             <button class="seg-btn" data-val="4">🌋 Volkanik Resif</button>
             <button class="seg-btn" data-val="5">🌫️ Hayalet Sis</button>
+            <button class="seg-btn" data-val="6">🧊 Buzul Boğazı</button>
           </div>
         </div>
 
@@ -443,6 +449,7 @@
           <div class="setting-label">Harita Mekanikleri</div>
           <div class="toggle-grid">
             <button class="toggle-chip" data-toggle="skillTree">🌿 Yetenek Ağacı (Skill Tree)</button>
+            <button class="toggle-chip" data-toggle="randomItems">🎲 Sürpriz 2 İtem (Rastgele)</button>
             <button class="toggle-chip" data-toggle="powerups">📦 Power-Up Sandıkları</button>
             <button class="toggle-chip" data-toggle="barrels">🧨 Barut Fıçıları</button>
             <button class="toggle-chip" data-toggle="storm">🌪️ Son 25s Dev Fırtına</button>
@@ -610,7 +617,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./js/main.js?v=10.7"></script>
+  <script type="module" src="./js/main.js?v=10.8"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

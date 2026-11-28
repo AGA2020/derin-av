@@ -5,6 +5,8 @@ import {
   CHANGELOG,
   ROUND_EVENT_MAP,
   BOAT_SKINS,
+  ACHIEVEMENTS,
+  ACHIEVEMENT_MAP,
   SKILL_TREE,
   SKILL_NODE_MAP,
   WORLD_W,
@@ -18,13 +20,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.7';
-import { sfx } from './audio.js?v=10.7';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.7';
-import { GameSim } from './sim.js?v=10.7';
-import { SeaRenderer } from './render.js?v=10.7';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.7';
-import { SnapshotInterpolator } from './interp.js?v=10.7';
+} from './data.js?v=10.8';
+import { sfx } from './audio.js?v=10.8';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.8';
+import { GameSim } from './sim.js?v=10.8';
+import { SeaRenderer } from './render.js?v=10.8';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.8';
+import { SnapshotInterpolator } from './interp.js?v=10.8';
 import {
   FrameStats,
   PingStats,
@@ -35,7 +37,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=10.7';
+} from './netstats.js?v=10.8';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -115,7 +117,9 @@ const app = {
   touchAimMode: false,
   touchAimActive: false,
   lastTouchAt: 0,
-  touchJoy: null
+  touchJoy: null,
+  lobbyPickerOpen: false,
+  lobbyPickerSlot: 0
 };
 
 // ============================================================
@@ -123,6 +127,7 @@ const app = {
 // ============================================================
 
 const CAREER_KEY = 'derinav_career_v1';
+const ACH_KEY = 'derinav_ach_v1';
 const TELEM_KEY = 'derinav_telemetry_pvp_v2'; // ☁️ Sadece online PvP (≥2 gerçek oyuncu) — buluta gider
 const TELEM_SOLO_KEY = 'derinav_telemetry_solo_v2'; // 🤖 Solo/bot testleri — sadece bu tarayıcıda kalır
 const HOST_UID_KEY = 'derinav_uid_v1';
@@ -175,6 +180,39 @@ function loadCareer() {
   return { matches: 0, wins: 0, sinks: 0, damage: 0, bestDmg: 0, mvps: 0, ambushes: 0, rescues: 0, chars: {} };
 }
 
+function getUnlockedAchievements() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(ACH_KEY) || '[]');
+    if (Array.isArray(arr)) return new Set(arr);
+  } catch (_) {}
+  return new Set();
+}
+
+function unlockAchievement(id, silent = false) {
+  const def = ACHIEVEMENT_MAP[id];
+  if (!def) return false;
+  const set = getUnlockedAchievements();
+  if (set.has(id)) return false;
+  set.add(id);
+  try { localStorage.setItem(ACH_KEY, JSON.stringify([...set])); } catch (_) {}
+  if (!silent) {
+    sfx.play('win');
+    showToast(`🏅 BAŞARIM AÇILDI: ${def.icon} ${def.name} (${def.reward})`);
+  }
+  if ($('screen-lobby')?.classList.contains('active')) renderLobby();
+  return true;
+}
+
+function syncCareerAchievements(c, silent = false) {
+  if (!c) return;
+  if ((c.wins || 0) >= 1) unlockAchievement('first_win', silent);
+  if ((c.wins || 0) >= 5) unlockAchievement('win_5', silent);
+  if ((c.sinks || 0) >= 10) unlockAchievement('sinks_10', silent);
+  if ((c.sinks || 0) >= 50) unlockAchievement('sinks_50', silent);
+  if ((c.ambushes || 0) >= 5) unlockAchievement('ambush_king', silent);
+  if ((c.rescues || 0) >= 3) unlockAchievement('rescue_hero', silent);
+}
+
 function recordCareerMatch(st, awards) {
   const key = `${app.roomCode}_${st.round}_${st.scores?.A}_${st.scores?.B}_${st.matchWinnerTeam}`;
   if (app.matchRecordedKey === key) return;
@@ -195,6 +233,7 @@ function recordCareerMatch(st, awards) {
   c.chars = c.chars || {};
   c.chars[meStat.charId] = (c.chars[meStat.charId] || 0) + 1;
   try { localStorage.setItem(CAREER_KEY, JSON.stringify(c)); } catch (_) {}
+  syncCareerAchievements(c, false);
 }
 
 function loadTelemetry(key = TELEM_KEY) {
@@ -241,12 +280,27 @@ function recordRoundTelemetry(ev) {
 
 function openCareerModal() {
   const c = loadCareer();
+  syncCareerAchievements(c, true);
+  const unlocked = getUnlockedAchievements();
   const wr = c.matches > 0 ? Math.round((c.wins / c.matches) * 100) : 0;
   let favChar = '—';
   let favMax = 0;
   for (const [cid, cnt] of Object.entries(c.chars || {})) {
     if (cnt > favMax) { favMax = cnt; favChar = CHAR_MAP[cid]?.name || cid; }
   }
+  const achCards = ACHIEVEMENTS.map(a => {
+    const ok = unlocked.has(a.id);
+    return `
+      <div class="ach-card ${ok ? 'unlocked' : 'locked'}">
+        <div class="ach-ico">${ok ? a.icon : '🔒'}</div>
+        <div class="ach-meta">
+          <div class="ach-name">${a.name} ${ok ? '✓' : ''}</div>
+          <div class="ach-desc">${a.desc}</div>
+          <div class="ach-reward">${a.reward}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
   $('career-body').innerHTML = `
     <div class="career-grid">
       <div class="career-box"><span>Oynanan Maç</span><b>${c.matches}</b></div>
@@ -258,6 +312,8 @@ function openCareerModal() {
       <div class="career-box"><span>🛟 Kurtarma</span><b>${c.rescues}</b></div>
       <div class="career-box"><span>⚓ Favori Çar</span><b>${favChar}</b></div>
     </div>
+    <div class="ach-head"><span>🏅 Kalıcı Başarımlar &amp; Ödüller</span><span>${unlocked.size} / ${ACHIEVEMENTS.length}</span></div>
+    <div class="ach-grid">${achCards}</div>
   `;
   $('overlay-career').classList.add('active');
   sfx.play('ui');
@@ -472,6 +528,7 @@ function setLobbyRoam(on) {
   if (rSet) rSet.style.display = isHostLike ? '' : 'none';
   const rStart = $('btn-roam-start');
   if (rStart) rStart.style.display = isHostLike ? '' : 'none';
+  if (!app.lobbyRoam) toggleLobbyItemPicker(false);
   if (!app.lobbyRoam && app.sim && app.sim.phase === 'lobby') {
     app.sim.setInput(app.myId, { mx: 0, my: 0, aim: app.localAim });
   }
@@ -623,6 +680,9 @@ function createHostSim() {
     if (ev.type === 'sfx') {
       if (!ev.targetId || ev.targetId === app.myId) sfx.play(ev.name);
       if (app.mode === 'host') app.net?.send({ type: 'sfx', name: ev.name, targetId: ev.targetId || null, by: ev.by || null });
+    } else if (ev.type === 'ach') {
+      if (ev.playerId === app.myId) unlockAchievement(ev.id);
+      else if (app.mode === 'host' && ev.playerId) app.net?.send({ type: 'ach', id: ev.id, targetId: ev.playerId });
     } else if (ev.type === 'round_telemetry') {
       recordRoundTelemetry(ev);
     } else if (ev.type === 'phase') {
@@ -833,6 +893,10 @@ function handleHostReceive(msg) {
       app.sim.triggerItem(sender, msg.slot, msg.aim);
       break;
     }
+    case 'lobbyItem': {
+      app.sim.setLobbyItem(sender, msg.slot, msg.itemId);
+      break;
+    }
     case 'space': {
       app.sim.triggerSpace(sender, msg.aim);
       break;
@@ -926,6 +990,12 @@ function handleClientReceive(msg) {
       }
       break;
     }
+    case 'ach': {
+      if (!msg.targetId || msg.targetId === app.myId) {
+        unlockAchievement(msg.id);
+      }
+      break;
+    }
   }
 }
 
@@ -976,6 +1046,62 @@ function broadcastLobby() {
   syncPhaseScreens(app.lobbyState.phase);
 }
 
+function toggleLobbyItemPicker(force) {
+  app.lobbyPickerOpen = typeof force === 'boolean' ? force : !app.lobbyPickerOpen;
+  const el = $('lobby-item-picker');
+  if (!el) return;
+  el.classList.toggle('open', app.lobbyPickerOpen);
+  $('btn-roam-gear')?.classList.toggle('selected', app.lobbyPickerOpen);
+  if (app.lobbyPickerOpen) renderLobbyItemPicker();
+}
+
+function renderLobbyItemPicker() {
+  const el = $('lobby-item-picker');
+  if (!el) return;
+  const me = app.liveState?.players?.find(p => p.id === app.myId);
+  const curId = me?.items?.[app.lobbyPickerSlot]?.id || '';
+  el.innerHTML = `
+    <div class="lip-head">
+      <div class="lip-title">🎒 Isınma Koyunda 24 İtemi Canlı Dene (Hedef Kuklasında Test Et!)</div>
+      <div class="lip-slot-tabs">
+        <button class="lip-tab ${app.lobbyPickerSlot === 0 ? 'active' : ''}" data-lip-slot="0">Slot 1 [1]</button>
+        <button class="lip-tab ${app.lobbyPickerSlot === 1 ? 'active' : ''}" data-lip-slot="1">Slot 2 [2]</button>
+        <button class="lip-tab" id="btn-lip-close">✕</button>
+      </div>
+    </div>
+    <div class="lip-grid">
+      ${FFA_ITEMS.map(it => `
+        <button class="lip-btn ${it.id === curId ? 'equipped' : ''} ${it.firearm ? 'firearm' : ''} ${it.melee ? 'melee' : ''}" data-lip-item="${it.id}" title="${it.desc}">
+          <span>${it.icon}</span><span>${it.name}</span>
+        </button>
+      `).join('')}
+    </div>
+  `;
+  el.querySelectorAll('[data-lip-slot]').forEach(b => {
+    b.onclick = () => {
+      app.lobbyPickerSlot = Number(b.dataset.lipSlot);
+      sfx.play('ui');
+      renderLobbyItemPicker();
+    };
+  });
+  const closeBtn = $('btn-lip-close');
+  if (closeBtn) closeBtn.onclick = () => { sfx.play('ui'); toggleLobbyItemPicker(false); };
+  el.querySelectorAll('[data-lip-item]').forEach(b => {
+    b.onclick = () => {
+      const itemId = b.dataset.lipItem;
+      const slot = app.lobbyPickerSlot;
+      sfx.play('ui');
+      if (app.sim) {
+        app.sim.setLobbyItem(app.myId, slot, itemId);
+      } else {
+        app.net?.send({ type: 'lobbyItem', slot, itemId });
+      }
+      selectSlot(slot);
+      toggleLobbyItemPicker(false);
+    };
+  });
+}
+
 function updateLobbyRoamHud(st) {
   if (!st || st.phase !== 'lobby') return;
   const g = st.lobbyGoals || { A: 0, B: 0 };
@@ -984,6 +1110,22 @@ function updateLobbyRoamHud(st) {
     app.hudCache._polo = poloKey;
     const el = $('roam-polo-score');
     if (el) el.textContent = `🏐 ALTIN ${g.A} - ${g.B} TURKUAZ`;
+  }
+  const me = st.players?.find(p => p.id === app.myId);
+  if (me?.items) {
+    const itKey = `${me.items[0]?.id || ''}_${me.items[1]?.id || ''}`;
+    if (app.hudCache._roamItems !== itKey) {
+      app.hudCache._roamItems = itKey;
+      for (let i = 0; i < 2; i++) {
+        const def = ALL_ITEMS[me.items[i]?.id];
+        const btn = document.querySelector(`[data-roam-slot="${i}"]`);
+        if (btn && def) {
+          const shortName = def.name.length > 13 ? def.name.slice(0, 12) + '…' : def.name;
+          btn.innerHTML = `${def.icon} ${shortName} <small>[${i + 1}]</small>`;
+        }
+      }
+      if (app.lobbyPickerOpen) renderLobbyItemPicker();
+    }
   }
   const bKey = st.banner ? String(st.banner.id) : 'none';
   if (app.hudCache._roamBanner !== bKey) {
@@ -1035,7 +1177,10 @@ function syncPhaseScreens(phase) {
     // 🎬 Son Vuruş Slow-Mo (0.95s) boyunca tur sonu penceresini gizle ki yavaş çekim görünsün!
     $('overlay-round').classList.toggle('active', phase === 'round_end' && !app.liveState?.slowMo);
     $('overlay-match').classList.toggle('active', phase === 'match_end');
-    if (phase !== 'playing') sfx.setMusicIntensity('off');
+    if (phase !== 'playing') {
+      sfx.setMusicIntensity('off');
+      $('death-recap-card')?.classList.remove('show');
+    }
 
     if (phase === 'draft') {
       const roundNum = (app.lobbyState?.round || app.liveState?.round || 1);
@@ -1180,17 +1325,31 @@ function renderLobby() {
   const myCharId = mySlot?.charId || 'kaptan';
   const mySkinId = mySlot?.skinId || app.mySkin || 'auto';
 
-  // 🚩 Tekne Rengi & Köpük İzi Seçici
+  // 🚩 Tekne Rengi & Köpük İzi Seçici (+3 Başarımla Açılan Gizli Kıyafet!)
   const skinRow = $('skin-picker-row');
   if (skinRow) {
-    skinRow.innerHTML = BOAT_SKINS.map(sk => `
-      <button class="skin-chip ${sk.id === mySkinId ? 'selected' : ''}" data-skin="${sk.id}" style="--sk-col:${sk.hull || '#38bdf8'}">
-        <span class="skin-dot"></span>${sk.icon} ${sk.name}
-      </button>
-    `).join('');
+    syncCareerAchievements(loadCareer(), true);
+    const unlockedAch = getUnlockedAchievements();
+    skinRow.innerHTML = BOAT_SKINS.map(sk => {
+      const isLocked = Boolean(sk.lockedBy && !unlockedAch.has(sk.lockedBy));
+      const req = isLocked ? ACHIEVEMENT_MAP[sk.lockedBy] : null;
+      const tip = isLocked && req ? `🔒 Açmak için: ${req.name} — ${req.desc}` : `${sk.icon} ${sk.name}`;
+      return `
+        <button class="skin-chip ${sk.id === mySkinId ? 'selected' : ''} ${isLocked ? 'locked' : ''}" data-skin="${sk.id}" data-locked="${isLocked ? '1' : '0'}" title="${tip}" style="--sk-col:${sk.hull || '#38bdf8'}">
+          <span class="skin-dot"></span>${isLocked ? '🔒 ' : ''}${sk.icon} ${sk.name}
+        </button>
+      `;
+    }).join('');
     document.querySelectorAll('[data-skin]').forEach(btn => {
       btn.onclick = () => {
         const skinId = btn.dataset.skin;
+        if (btn.dataset.locked === '1') {
+          const sk = BOAT_SKINS.find(s => s.id === skinId);
+          const req = sk?.lockedBy ? ACHIEVEMENT_MAP[sk.lockedBy] : null;
+          sfx.play('empty');
+          showToast(req ? `🔒 Kilitli Kıyafet! Açmak için: ${req.icon} ${req.name} (${req.desc})` : '🔒 Bu kıyafet kilitli!');
+          return;
+        }
         app.mySkin = skinId;
         localStorage.setItem('derinav_skin', skinId);
         sfx.play('ui');
@@ -1340,11 +1499,16 @@ function renderDraftUI() {
     }
   });
 
+  const isRandomMode = Boolean(st.settings?.randomItems);
+  if (isRandomMode && mySlot.items.length === 2) {
+    app.draftPicks = [...mySlot.items];
+  }
   const locked = mySlot.readyItems && mySlot.items.length === 2;
-  const picks = locked ? mySlot.items : app.draftPicks;
+  const itemsLocked = locked || isRandomMode;
+  const picks = (locked || isRandomMode) ? mySlot.items : app.draftPicks;
 
   // İtem kartları & önizleme çubuğu: sadece seçim/filtre/rol değiştiğinde yeniden çiz (hover asla titremez!)
-  const gridKey = `${st.round}_${myRole}_${app.draftFilter}_${locked}_${picks.join(',')}`;
+  const gridKey = `${st.round}_${myRole}_${app.draftFilter}_${locked}_${isRandomMode}_${picks.join(',')}`;
   setIfChanged('draftGrid', gridKey, () => {
     const renderSlotChip = (slotNum) => {
       const id = picks[slotNum];
@@ -1353,7 +1517,7 @@ function renderDraftUI() {
       return `
         <div class="preview-slot filled ${def.firearm ? 'firearm' : ''}">
           <span><b>${slotNum + 1}.</b> ${def.icon} ${def.name}</span>
-          ${!locked ? `<button class="preview-x" data-rm-slot="${slotNum}" title="Kaldır">✕</button>` : ''}
+          ${!itemsLocked ? `<button class="preview-x" data-rm-slot="${slotNum}" title="Kaldır">✕</button>` : ''}
         </div>
       `;
     };
@@ -1382,7 +1546,11 @@ function renderDraftUI() {
     const partnerIds = new Set(partnerList.map(x => x.partnerId));
     const comboBanner = $('draft-combo-banner');
     if (comboBanner) {
-      if (activeCombo) {
+      if (isRandomMode) {
+        comboBanner.className = 'draft-combo-banner';
+        comboBanner.innerHTML = `🎲 <b>SÜRPRİZ 2 İTEM MODU:</b> İtemlerin bu tur rastgele dağıtıldı!${activeCombo ? ` · 🔥 <b>KOMBO:</b> ${activeCombo.icon} ${activeCombo.name}!` : ' Yeteneğini seçip Onayla!'}`;
+        comboBanner.style.display = 'block';
+      } else if (activeCombo) {
         comboBanner.className = 'draft-combo-banner';
         comboBanner.innerHTML = `🔥 <b>İKİLİ KOMBO AKTİF:</b> ${activeCombo.icon} <b>${activeCombo.name}</b> — ${activeCombo.desc}`;
         comboBanner.style.display = 'block';
@@ -1401,7 +1569,7 @@ function renderDraftUI() {
       const isPicked = idx >= 0;
       const isPartner = !isPicked && partnerIds.has(it.id);
       return `
-        <button class="item-card ${isPicked ? 'picked' : ''} ${isPartner ? 'combo-partner' : ''} ${it.firearm ? 'firearm' : ''} ${it.melee ? 'melee' : ''}" data-item="${it.id}" ${locked ? 'disabled' : ''}>
+        <button class="item-card ${isPicked ? 'picked' : ''} ${isPartner ? 'combo-partner' : ''} ${it.firearm ? 'firearm' : ''} ${it.melee ? 'melee' : ''}" data-item="${it.id}" ${itemsLocked ? 'disabled' : ''}>
           <div class="item-top">
             <span class="item-ico">${it.icon}</span>
             <div class="item-badges">
@@ -1424,7 +1592,7 @@ function renderDraftUI() {
 
     document.querySelectorAll('[data-item]').forEach(btn => {
       btn.onclick = () => {
-        if (locked) return;
+        if (itemsLocked) return;
         const id = btn.dataset.item;
         const idx = app.draftPicks.indexOf(id);
         if (idx >= 0) {
@@ -1443,6 +1611,9 @@ function renderDraftUI() {
     if (locked) {
       btnLock.disabled = true;
       btnLock.textContent = '✓ Onaylandı — Bekleniyor...';
+    } else if (isRandomMode) {
+      btnLock.disabled = picks.length !== 2;
+      btnLock.textContent = '🎲 Sürpriz İtemlerle Hazırım';
     } else {
       btnLock.disabled = app.draftPicks.length !== 2;
       btnLock.textContent = app.draftPicks.length === 2
@@ -1587,6 +1758,24 @@ function updateHudFromState(st) {
       const bStatus = me.breath <= 0 ? ' (KESİLDİ!)' : (me.breathRegen ? ' ↑' : '');
       $('hud-breath-text').textContent = `🫁 Nefes: ${me.breath}/${me.maxBreath}${bStatus}`;
       $('hud-hp-text').textContent = `${ch.icon} ${ch.name} · 🌊 ${me.hp}/${me.maxHp}${shTxt}`;
+    });
+
+    // 💀 "Nasıl Battım?" (Death Recap) kartı — batınca son 3 hasar kaynağını gösterir
+    const showRecap = st.phase === 'playing' && !me.alive && Boolean(me.deathRecap);
+    const recapKey = showRecap ? `${me.deathRecap.killer}_${(me.deathRecap.hits || []).map(h => `${h.src}:${h.dmg}`).join('|')}` : 'hide';
+    setIfChanged('deathRecap', recapKey, () => {
+      const drEl = $('death-recap-card');
+      if (!drEl) return;
+      if (showRecap) {
+        const rec = me.deathRecap;
+        const pills = (rec.hits || []).map(h =>
+          `<span class="dr-pill">${escapeHtmlLite(h.src || 'Saldırı')}${h.by ? ` (${escapeHtmlLite(h.by)})` : ''} <b>-${h.dmg}</b></span>`
+        ).join('');
+        drEl.innerHTML = `<div class="dr-title">💀 Seni <u>${escapeHtmlLite(rec.killer || 'Deniz')}</u> batırdı!</div><div class="dr-hits">${pills}</div>`;
+        drEl.classList.add('show');
+      } else {
+        drEl.classList.remove('show');
+      }
     });
 
     // Active Buff / Debuff Status Pills!
@@ -2436,7 +2625,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.7');
+        const mod = await import('./render3d.js?v=10.8');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2934,6 +3123,7 @@ function renderLobbyRulesSummary(st) {
     `🗺️ ${mapLabel}`,
     eventLabel,
     gunLabel,
+    ...(s.randomItems ? ['🎲 Sürpriz İtem'] : []),
     ...(hasBots ? [botLabel] : []),
     ...(s.skillTree === false ? ['🌿 Ağaç Kapalı'] : []),
     ...(s.powerups === false ? ['📦 Sandık Kapalı'] : []),
@@ -3158,7 +3348,7 @@ function init() {
   $('btn-preset-std').onclick = () => {
     if (!app.sim) return;
     app.sim.updateSettings({
-      mode: app.sim.settings.mode, totalRounds: 4, roundDuration: 85, hpMult: 1, lives: 1, skillTree: true,
+      mode: app.sim.settings.mode, totalRounds: 4, roundDuration: 85, hpMult: 1, lives: 1, skillTree: true, randomItems: false,
       mapMode: 'rotate', eventMode: 'random', firearmMode: 'long_cd', botLevel: 'normal', powerups: true, barrels: true, storm: true, rescue: true
     });
     broadcastLobby();
@@ -3170,7 +3360,7 @@ function init() {
   $('btn-preset-chaos').onclick = () => {
     if (!app.sim) return;
     app.sim.updateSettings({
-      mode: 'ffa', totalRounds: 4, roundDuration: 85, hpMult: 1, lives: 3, skillTree: true,
+      mode: 'ffa', totalRounds: 4, roundDuration: 85, hpMult: 1, lives: 3, skillTree: true, randomItems: false,
       mapMode: '4', eventMode: 'random', firearmMode: 'long_cd', powerups: true, barrels: true, storm: true, rescue: true
     });
     broadcastLobby();
@@ -3427,6 +3617,7 @@ function init() {
       useSlot(idx);
     };
   });
+  if ($('btn-roam-gear')) $('btn-roam-gear').onclick = () => { sfx.play('ui'); toggleLobbyItemPicker(); };
   if ($('btn-roam-space')) $('btn-roam-space').onclick = () => useSpace();
   if ($('btn-roam-dive')) $('btn-roam-dive').onclick = () => useDive();
 
@@ -3435,6 +3626,7 @@ function init() {
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
+      if (app.lobbyPickerOpen) { sfx.play('ui'); toggleLobbyItemPicker(false); return; }
       if ($('overlay-invite')?.classList.contains('active')) { $('btn-invite-cancel').click(); return; }
       let closed = false;
       for (const id of INFO_MODALS) {

@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.7';
-import { hasLineOfSight } from './sim.js?v=10.7';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.8';
+import { hasLineOfSight } from './sim.js?v=10.8';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -539,6 +539,11 @@ const MAP_PALETTES = {
     sunCol: '#a7f3d0', sunInt: 1.85, hemiSky: '#6ee7b7', hemiGround: '#072e2d',
     deep: '#051f22', shallow: '#0e5955', sky: '#358c85', bg: '#061c1f', lagoon: '#2dd4bf',
     sunDir: [-0.4, 0.58, -0.5], fogDens: 0.00042, skyTop: '#05191c', skyHorizon: '#1d5452', caustics: 0.28
+  },
+  buzul_bogazi: {
+    sunCol: '#e0f2fe', sunInt: 2.55, hemiSky: '#f0f9ff', hemiGround: '#0c4a6e',
+    deep: '#072442', shallow: '#1d78a8', sky: '#bae6fd', bg: '#0c2d4d', lagoon: '#7dd3fc',
+    sunDir: [0.42, 0.78, -0.35], fogDens: 0.00026, skyTop: '#0c355c', skyHorizon: '#bae6fd', caustics: 0.72
   }
 };
 
@@ -822,9 +827,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=10.7'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=10.7'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=10.7'],
+      ['chest', './vendor/models/pirate/chest.glb?v=10.8'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=10.8'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=10.8'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -907,7 +912,8 @@ export class SeaRenderer3D {
       akinti_koyu:    { wet: '#2c474d', mid: '#a89f8e', light: '#ded5c3', top: '#599153', rough: 0.82 },
       mercan_plaji:   { wet: '#4c6664', mid: '#c4b89f', light: '#eae0ca', top: '#e2c483', rough: 0.8 },
       volkanik_resif: { wet: '#4a1b12', mid: '#3a2a2e', light: '#5c4347', top: '#2b2024', rough: 0.9 },
-      hayalet_sis:    { wet: '#1c3333', mid: '#566e6d', light: '#8ea8a4', top: '#3c6e63', rough: 0.88 }
+      hayalet_sis:    { wet: '#1c3333', mid: '#566e6d', light: '#8ea8a4', top: '#3c6e63', rough: 0.88 },
+      buzul_bogazi:   { wet: '#0c4a6e', mid: '#7dd3fc', light: '#e0f2fe', top: '#ffffff', rough: 0.32 }
     };
     const p = palettes[mapId] || palettes.korsan_enkazi;
     const cWet = new THREE.Color(p.wet);
@@ -1554,6 +1560,18 @@ export class SeaRenderer3D {
         m.position.set(bx, 28, bz);
         this.mapGroup.add(m);
         this.ambientSprites.push({ kind: 'wisp', mesh: m, bx, bz, phase: i * 1.1 });
+      }
+    } else if (map.id === 'buzul_bogazi') {
+      // ❄️ Gentle falling Arctic Snowflakes!
+      const snowMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 });
+      for (let i = 0; i < 28; i++) {
+        const m = new THREE.Mesh(this._sharedGeo.sphere, snowMat);
+        m.scale.setScalar(1.9 + (i % 2) * 0.9);
+        const bx = 120 + ((i * 173) % (WORLD_W - 240));
+        const bz = 100 + ((i * 139) % (WORLD_H - 200));
+        m.position.set(bx, 20 + (i * 23) % 190, bz);
+        this.mapGroup.add(m);
+        this.ambientSprites.push({ kind: 'snow', mesh: m, bx, bz, phase: i * 0.8 });
       }
     }
 
@@ -3090,6 +3108,10 @@ export class SeaRenderer3D {
         sp.mesh.position.y = 26 + Math.sin(this.time * 2.2 + sp.phase) * 11;
         sp.mesh.position.x = sp.bx + Math.cos(this.time * 0.9 + sp.phase) * 28;
         sp.mesh.position.z = sp.bz + Math.sin(this.time * 1.1 + sp.phase) * 22;
+      } else if (sp.kind === 'snow') {
+        sp.mesh.position.y -= dt * 38;
+        if (sp.mesh.position.y < 3) sp.mesh.position.y = 210;
+        sp.mesh.position.x = sp.bx + Math.sin(this.time * 1.4 + sp.phase) * 26;
       } else if (sp.kind === 'fish') {
         const ang = this.time * sp.spd + sp.phase;
         const nx = sp.bx + Math.cos(ang) * sp.orbitR;
@@ -3873,6 +3895,7 @@ export class SeaRenderer3D {
   }
 
   _syncBreakables(breakables) {
+    const isIceMap = SEA_MAPS[this.currentMapIndex]?.id === 'buzul_bogazi';
     const seen = new Set();
     for (const br of breakables) {
       seen.add(br.id);
@@ -3880,29 +3903,54 @@ export class SeaRenderer3D {
       if (!m) {
         const g = new THREE.Group();
         const rad = br.r || 28;
-        // Realistic floating wooden sea-barricade cluster (3 tilted pirate crates lashed together — NO giant dining table!)
-        const offsets = [
-          [-rad * 0.34, -rad * 0.2, 0.25, 22],
-          [rad * 0.32, -rad * 0.14, 1.4, 20],
-          [0, rad * 0.32, 0.8, 21]
-        ];
-        let added = 0;
-        for (const [ox, oz, rot, sz] of offsets) {
-          const c = this._cloneGLB('barricade', sz, -3, rot + (br.id % 4));
-          if (c) {
-            c.position.set(ox, 0, oz);
-            c.rotation.z = (added - 1) * 0.12;
-            g.add(c);
-            added++;
-          }
-        }
-        if (added === 0) {
-          const fb = new THREE.Mesh(
-            new THREE.BoxGeometry(rad * 1.2, 14, rad * 1.2),
-            new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.8 })
+        if (isIceMap) {
+          // 🧊 Crystalline Breakable Floating Iceberg Cluster!
+          const iceMat = new THREE.MeshStandardMaterial({
+            color: '#bae6fd',
+            emissive: '#0284c7',
+            emissiveIntensity: 0.28,
+            roughness: 0.14,
+            metalness: 0.15,
+            transparent: true,
+            opacity: 0.9
+          });
+          const mainBerg = new THREE.Mesh(new THREE.DodecahedronGeometry(rad * 0.85, 0), iceMat);
+          mainBerg.scale.set(1.05, 0.72, 1.0);
+          mainBerg.position.y = 7;
+          mainBerg.rotation.y = (br.id % 5) * 0.9;
+          g.add(mainBerg);
+          const snowCap = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(rad * 0.56, 0),
+            new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 })
           );
-          fb.position.y = 6;
-          g.add(fb);
+          snowCap.scale.set(1, 0.45, 1);
+          snowCap.position.set(3, 18, -2);
+          g.add(snowCap);
+        } else {
+          // Realistic floating wooden sea-barricade cluster (3 tilted pirate crates lashed together — NO giant dining table!)
+          const offsets = [
+            [-rad * 0.34, -rad * 0.2, 0.25, 22],
+            [rad * 0.32, -rad * 0.14, 1.4, 20],
+            [0, rad * 0.32, 0.8, 21]
+          ];
+          let added = 0;
+          for (const [ox, oz, rot, sz] of offsets) {
+            const c = this._cloneGLB('barricade', sz, -3, rot + (br.id % 4));
+            if (c) {
+              c.position.set(ox, 0, oz);
+              c.rotation.z = (added - 1) * 0.12;
+              g.add(c);
+              added++;
+            }
+          }
+          if (added === 0) {
+            const fb = new THREE.Mesh(
+              new THREE.BoxGeometry(rad * 1.2, 14, rad * 1.2),
+              new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.8 })
+            );
+            fb.position.y = 6;
+            g.add(fb);
+          }
         }
         this.dynamicGroup.add(g);
         this.breakableMeshes.set(br.id, g);
@@ -4627,8 +4675,31 @@ export class SeaRenderer3D {
       root.add(crease);
     }
 
+    // 4. 🎯 Target Practice Dummy (Isınma Koyu Hasar Kuklası!)
+    const dummyGroup = new THREE.Group();
+    const dBase = new THREE.Mesh(new THREE.CylinderGeometry(18, 22, 8, 12), new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.8 }));
+    dBase.position.y = 2;
+    dummyGroup.add(dBase);
+    const dPost = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 32, 8), new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.75 }));
+    dPost.position.y = 18;
+    dummyGroup.add(dPost);
+    const dOuter = new THREE.Mesh(new THREE.CylinderGeometry(17, 17, 6, 18), new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.4 }));
+    dOuter.rotation.x = Math.PI / 2;
+    dOuter.position.y = 32;
+    dummyGroup.add(dOuter);
+    const dMid = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 6.6, 16), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }));
+    dMid.rotation.x = Math.PI / 2;
+    dMid.position.y = 32;
+    dummyGroup.add(dMid);
+    const dBull = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 7.2, 14), new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.4 }));
+    dBull.rotation.x = Math.PI / 2;
+    dBull.position.y = 32;
+    dummyGroup.add(dBull);
+    dummyGroup.position.set(800, 0, 335);
+    root.add(dummyGroup);
+
     this.dynamicGroup.add(root);
-    return { root, ballMesh, ballRing };
+    return { root, ballMesh, ballRing, dummyGroup };
   }
 
   _syncLobbyArena(state, dt) {
@@ -4648,6 +4719,13 @@ export class SeaRenderer3D {
     rig.ballRing.position.set(b.x, 1.8, b.y);
     const pulse = 1 + Math.sin(this.time * 5) * 0.08;
     rig.ballRing.scale.set(32 * pulse, 1, 32 * pulse);
+    if (rig.dummyGroup && state.lobbyDummy) {
+      const dm = state.lobbyDummy;
+      rig.dummyGroup.visible = true;
+      rig.dummyGroup.position.set(dm.x, Math.sin(this.time * 3.2) * 2.2, dm.y);
+      const wobble = (dm.hitAnim || 0) * Math.sin(this.time * 42) * 0.42;
+      rig.dummyGroup.rotation.set(wobble, Math.sin(this.time * 1.1) * 0.15, wobble * 0.6);
+    }
   }
 
   // 🌅 Live 3D Home Screen Ocean Diorama (sunlit Mercan Plajı gentle cinematic orbit!)

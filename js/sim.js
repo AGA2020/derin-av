@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=10.7';
+} from './data.js?v=10.8';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -130,8 +130,9 @@ export class GameSim {
       skillTree: true, // 🌿 Maç içi 3 dallı yetenek ağacı
       roundEvents: true, // 🎲 Tur olayları açık/kapalı (geriye uyumlu)
       eventMode: 'random', // 'random' | 'off' | ROUND_EVENTS[].id
-      mapMode: 'rotate', // 'rotate' | '0'..'5'
+      mapMode: 'rotate', // 'rotate' | '0'..'6'
       firearmMode: 'long_cd', // 'long_cd' (20s varsayılan) | 'single' (Hardcore Tek Atım)
+      randomItems: false, // 🎲 Sürpriz 2 İtem (her tur rastgele dağıtılır)
       botLevel: 'normal', // 🤖 Bot zorluğu: 'easy' | 'normal' | 'hard'
       powerups: true,
       barrels: true,
@@ -143,6 +144,7 @@ export class GameSim {
     this.mapIndex = 3; // 🏝️ Lobide güneşli Mercan Plajı Isınma Koyu!
     this.lobbyBall = { x: 800, y: 465, vx: 0, vy: 0, r: 26, lastTouchTeam: null, lastTouchName: '' };
     this.lobbyGoals = { A: 0, B: 0 };
+    this.lobbyDummy = { x: 800, y: 335, r: 22, hp: 200, maxHp: 200, lastHitAt: 0, lastDmg: 0, hitAnim: 0 };
     this.mapOrder = null; // 🗺️ 'Sırayla' modunda maç başına karıştırılan harita sırası (her harita eşit şans)
     this.overtimeHunterTeam = null; // 🪙 Uzatma turunda yazı-tura ile seçilen avcı takım
     this.roundEvent = null; // 🎲 Aktif rastgele tur olayı id
@@ -411,7 +413,7 @@ export class GameSim {
     if ([1, 2, 3].includes(Number(patch.lives))) {
       this.settings.lives = Number(patch.lives);
     }
-    if (['rotate', '0', '1', '2', '3', '4', '5'].includes(String(patch.mapMode))) {
+    if (['rotate', '0', '1', '2', '3', '4', '5', '6'].includes(String(patch.mapMode))) {
       this.settings.mapMode = String(patch.mapMode);
     }
     if (['single', 'long_cd'].includes(String(patch.firearmMode))) {
@@ -420,7 +422,7 @@ export class GameSim {
     if (['easy', 'normal', 'hard'].includes(String(patch.botLevel))) {
       this.settings.botLevel = String(patch.botLevel);
     }
-    for (const k of ['powerups', 'barrels', 'storm', 'rescue', 'skillTree', 'roundEvents']) {
+    for (const k of ['powerups', 'barrels', 'storm', 'rescue', 'skillTree', 'roundEvents', 'randomItems']) {
       if (typeof patch[k] === 'boolean') this.settings[k] = patch[k];
     }
     if (typeof patch.roundEvents === 'boolean' && patch.eventMode === undefined) {
@@ -524,7 +526,48 @@ export class GameSim {
     this.sinkEffects = [];
     this.lobbyBall = { x: 800, y: 465, vx: 0, vy: 0, r: 26, lastTouchTeam: null, lastTouchName: '' };
     this.lobbyGoals = { A: 0, B: 0 };
+    this.lobbyDummy = { x: 800, y: 335, r: 22, hp: 200, maxHp: 200, lastHitAt: 0, lastDmg: 0, hitAnim: 0 };
     this._syncLobbyPlayers();
+  }
+
+  setLobbyItem(playerId, slotIdx, itemId) {
+    if (this.phase !== 'lobby') return false;
+    if (slotIdx !== 0 && slotIdx !== 1) return false;
+    const def = ALL_ITEMS[itemId];
+    if (!def) return false;
+    const p = this.players.find(pl => pl.id === playerId);
+    if (!p) return false;
+    p.items[slotIdx] = {
+      id: def.id,
+      usesLeft: 99,
+      maxUses: 99,
+      firearm: Boolean(def.firearm),
+      melee: Boolean(def.melee),
+      longCd: Boolean(def.firearm),
+      cd: 0
+    };
+    this._addPulse(p.x, p.y, 64, 'heal', p.team);
+    this._addFloatText(p.x, p.y - 30, `${def.icon} ${def.name}`, '#7dd3fc');
+    return true;
+  }
+
+  _hitLobbyDummy(dmg, sourceLabel, attacker) {
+    if (this.phase !== 'lobby' || !this.lobbyDummy) return;
+    const d = this.lobbyDummy;
+    const val = Math.max(1, Math.round(dmg));
+    d.hp = Math.max(0, d.hp - val);
+    d.lastHitAt = this.matchTime;
+    d.lastDmg = val;
+    d.hitAnim = 1.0;
+    this._addPulse(d.x, d.y, 68, 'boom', attacker?.team || 'N');
+    this._addFloatText(d.x + (Math.random() - 0.5) * 26, d.y - 28, `🎯 -${val} (${sourceLabel || 'Vuruş'})`, '#ffd166');
+    this.onEvent({ type: 'sfx', name: val >= 60 ? 'shot_heavy' : 'hit' });
+    if (d.hp <= 0) {
+      d.hp = d.maxHp;
+      this._addPulse(d.x, d.y, 130, 'heal', 'N');
+      this._addFloatText(d.x, d.y - 46, '💥 KUKLA PARÇALANDI! (Yenilendi)', '#34d399');
+      this.onEvent({ type: 'sfx', name: 'win' });
+    }
   }
 
   _syncLobbyPlayers() {
@@ -931,6 +974,60 @@ export class GameSim {
         ball.vy = 0;
       }
     }
+
+    // 🎯 Step Target Dummy & Practice Projectiles/Zones in Free-Roam Lobby!
+    if (this.lobbyDummy) {
+      const dm = this.lobbyDummy;
+      dm.hitAnim = Math.max(0, (dm.hitAnim || 0) - dt * 3.8);
+      if (dm.hp < dm.maxHp && this.matchTime - (dm.lastHitAt || 0) > 2.6) {
+        dm.hp = dm.maxHp;
+      }
+    }
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const pr = this.projectiles[i];
+      const stepX = pr.vx * dt;
+      const stepY = pr.vy * dt;
+      pr.x += stepX;
+      pr.y += stepY;
+      pr.dist = (pr.dist || 0) + Math.hypot(stepX, stepY);
+      if (pr.x < 10 || pr.x > WORLD_W - 10 || pr.y < minWaterY - 20 || pr.y > WORLD_H - 10 || pr.dist > (pr.maxDist || 700) || this._hitsObstacle(pr.x, pr.y, pr.r || 6, map)) {
+        this._addPulse(pr.x, pr.y, 32, 'splash', pr.team);
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+      if (this.lobbyDummy && dist(pr.x, pr.y, this.lobbyDummy.x, this.lobbyDummy.y) <= (pr.r || 7) + this.lobbyDummy.r) {
+        const owner = this.players.find(pl => pl.id === pr.ownerId);
+        const label = ALL_ITEMS[pr.itemId]?.name || 'Atış';
+        this._hitLobbyDummy(pr.damage || 30, label, owner);
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+      if (ball && dist(pr.x, pr.y, ball.x, ball.y) <= (pr.r || 7) + ball.r) {
+        const spd = Math.hypot(pr.vx, pr.vy) || 1;
+        ball.vx += (pr.vx / spd) * 420;
+        ball.vy += (pr.vy / spd) * 420;
+        this._addPulse(ball.x, ball.y, 44, 'splash', pr.team);
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+    }
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      this.zones[i].life -= dt;
+      if (this.zones[i].life <= 0) this.zones.splice(i, 1);
+    }
+    for (let i = this.decoys.length - 1; i >= 0; i--) {
+      const dec = this.decoys[i];
+      dec.x = clamp(dec.x + dec.vx * dt, 30, WORLD_W - 30);
+      dec.y = clamp(dec.y + dec.vy * dt, minWaterY, WORLD_H - 30);
+      dec.life -= dt;
+      if (dec.life <= 0) this.decoys.splice(i, 1);
+    }
+  }
+
+  _pickRandomTwo(role) {
+    const pool = role === 'ffa' ? FFA_ITEMS : (role === 'hunter' ? HUNTER_ITEMS : PREY_ITEMS);
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    return shuffled.slice(0, 2).map(i => i.id);
   }
 
   startDraft() {
@@ -955,7 +1052,8 @@ export class GameSim {
       this.roundEvent = pool[Math.floor(Math.random() * pool.length)].id;
     }
 
-    for (const s of this.getActiveSlots(true)) {
+    const active = this.getActiveSlots(true);
+    for (const s of active) {
       const role = this.getTeamRole(s.team);
       // 🌿 Her tur başında herkese eşit +1 Yetenek Puanı!
       if (this.settings.skillTree) {
@@ -963,14 +1061,21 @@ export class GameSim {
       }
       if (s.isBot) {
         if (this.settings.skillTree) this._botSpendSkills(s);
-        s.items = this._botPickItems(role);
+        s.items = this.settings.randomItems ? this._pickRandomTwo(role) : this._botPickItems(role);
         s.readyItems = true;
+      } else if (this.settings.randomItems) {
+        // 🎲 Sürpriz 2 İtem Modu: herkese rastgele 2 item dağıtılır!
+        s.items = this._pickRandomTwo(role);
+        s.readyItems = !this.settings.skillTree;
       } else {
         s.items = [];
         s.readyItems = false;
       }
     }
     this.onEvent({ type: 'phase', phase: 'draft', round: this.round });
+    if (this.settings.randomItems && !this.settings.skillTree && active.every(s => s.readyItems && s.items.length === 2)) {
+      this.startRound();
+    }
   }
 
   _botSpendSkills(slot) {
@@ -1041,12 +1146,17 @@ export class GameSim {
     if (this.phase !== 'draft') return false;
     const slot = this.slots.find(s => s.id === playerId);
     if (!slot) return false;
-    const role = this.getTeamRole(slot.team);
-    const pool = role === 'ffa' ? FFA_ITEMS : (role === 'hunter' ? HUNTER_ITEMS : PREY_ITEMS);
-    const validIds = new Set(pool.map(i => i.id));
-    const cleaned = (items || []).filter(id => validIds.has(id)).slice(0, 2);
-    slot.items = cleaned;
-    slot.readyItems = ready && cleaned.length === 2;
+    if (this.settings.randomItems && slot.items.length === 2) {
+      // 🎲 Sürpriz 2 İtem Modu: itemler kilitlidir, oyuncu sadece Onayla yapar!
+      slot.readyItems = Boolean(ready);
+    } else {
+      const role = this.getTeamRole(slot.team);
+      const pool = role === 'ffa' ? FFA_ITEMS : (role === 'hunter' ? HUNTER_ITEMS : PREY_ITEMS);
+      const validIds = new Set(pool.map(i => i.id));
+      const cleaned = (items || []).filter(id => validIds.has(id)).slice(0, 2);
+      slot.items = cleaned;
+      slot.readyItems = ready && cleaned.length === 2;
+    }
 
     // Eğer tüm aktif oyuncular 2 itemini seçtiyse VS Karşılaşma ekranına geç!
     if (this.getActiveSlots(true).every(s => s.readyItems && s.items.length === 2)) {
@@ -1506,9 +1616,11 @@ export class GameSim {
     const angle = Number.isFinite(aimAngle) ? aimAngle : p.aim;
     p.aim = angle;
 
-    // Tüketim: Varsayılan 20 sn UZUN DOLUM ('long_cd'); Melee sınırsız + kısa CD; Lobi ayarı 'single' ise TEK KULLANIMLIK
+    // Tüketim: Lobide hızlı pratik CD (2.5s); Maçta Varsayılan 20 sn UZUN DOLUM; Melee sınırsız + kısa CD
     const sk = p.sk || this._computeSkillBonuses([]);
-    if (def.firearm && itemState.longCd) {
+    if (this.phase === 'lobby') {
+      itemState.cd = def.melee ? Math.min(2.2, def.cooldown) : 2.5;
+    } else if (def.firearm && itemState.longCd) {
       itemState.cd = 20.0 * (ch.cdMult || 1);
     } else if (def.melee) {
       itemState.cd = def.cooldown * (ch.cdMult || 1) * sk.utilCdMult;
@@ -1934,6 +2046,7 @@ export class GameSim {
       if (parried > 0) {
         this._addFloatText(p.x, p.y - 34, '⚔️ MERMİ KESİLDİ!', '#fef08a');
         this.onEvent({ type: 'sfx', name: 'parry' });
+        if (this.phase === 'playing') this.onEvent({ type: 'ach', id: 'parry_1', playerId: p.id });
       }
     }
 
@@ -2020,7 +2133,15 @@ export class GameSim {
       }
     }
 
-    // 6. 🏐 Free-Roam Lobby Beach Ball Mega-Shot!
+    // 6. 🏐 Free-Roam Lobby Beach Ball Mega-Shot + 🎯 Target Dummy Hit!
+    if (this.phase === 'lobby' && this.lobbyDummy) {
+      const dm = this.lobbyDummy;
+      const dd = dist(p.x, p.y, dm.x, dm.y);
+      const aToD = angleBetween(p.x, p.y, dm.x, dm.y);
+      if (dd <= def.range + dm.r + 12 && (dd < 30 || normDiff(aToD - angle) <= halfArc + 0.2)) {
+        this._hitLobbyDummy(def.damage, def.name, p);
+      }
+    }
     if (this.phase === 'lobby' && this.lobbyBall) {
       const ball = this.lobbyBall;
       const bd = dist(p.x, p.y, ball.x, ball.y);
@@ -2081,6 +2202,9 @@ export class GameSim {
       const power = (530 + (p.speedBoost > 0 ? 105 : 0)) * boost;
       p.vx = Math.cos(angle) * power;
       p.vy = Math.sin(angle) * power;
+      if (this.phase === 'lobby' && this.lobbyDummy && dist(p.x, p.y, this.lobbyDummy.x, this.lobbyDummy.y) <= 84) {
+        this._hitLobbyDummy(42, 'Suya Bastır', p);
+      }
       if (this.phase === 'lobby' && this.lobbyBall && dist(p.x, p.y, this.lobbyBall.x, this.lobbyBall.y) <= 84) {
         this.lobbyBall.vx = Math.cos(angle) * 590;
         this.lobbyBall.vy = Math.sin(angle) * 590;
@@ -2271,6 +2395,20 @@ export class GameSim {
       target.hp = Math.max(0, target.hp - dmg);
     }
 
+    // 💀 Death Recap (Nasıl Battım?) hasar kaydı
+    if (rawShown >= 1) {
+      const attP = attackerId ? this.players.find(pl => pl.id === attackerId) : null;
+      if (!target.damageLog) target.damageLog = [];
+      target.damageLog = target.damageLog.filter(h => this.matchTime - h.t <= 10);
+      target.damageLog.push({
+        by: attP?.name || sourceLabel || 'Deniz',
+        src: sourceLabel || (isHeavy ? 'Ateşli Silah' : 'Saldırı'),
+        dmg: Math.round(rawShown),
+        t: this.matchTime
+      });
+      if (target.damageLog.length > 4) target.damageLog.shift();
+    }
+
     target.vx += knockVx;
     target.vy += knockVy;
     this._addPulse(target.x, target.y, isHeavy ? 105 : 65, isHeavy ? 'boom' : 'splash', target.team);
@@ -2292,6 +2430,14 @@ export class GameSim {
       target.submerged = false;
       target.diveTime = 0;
       target.sinkingAnim = 1.0;
+      const attKill = attackerId ? this.players.find(pl => pl.id === attackerId) : null;
+      target.deathRecap = {
+        killer: attKill?.name || sourceLabel || 'Deniz',
+        hits: (target.damageLog || []).slice(-3).map(h => ({ by: h.by, src: h.src, dmg: h.dmg }))
+      };
+      if (attKill && attKill.id !== target.id && sourceLabel === 'Barut Fıçısı') {
+        this.onEvent({ type: 'ach', id: 'barrel_boom', playerId: attKill.id });
+      }
       const hadBounty = Boolean(target.bounty);
       target.streak = 0;
       target.bounty = false;
@@ -3826,6 +3972,7 @@ export class GameSim {
           this._addFloatText(w.x, w.y - 38, '🐙 KRAKEN GÜCÜ! FULL ŞARJ +55🛡️', '#e879f9');
         }
         this._triggerBanner('🐙 KRAKEN AVLANDI!', `${killer.name} son vuruşu çaldı! (TÜM İtemler Dolu + 55 Kalkan + Hız!)`, '#d946ef');
+        this.onEvent({ type: 'ach', id: 'kraken_slayer', playerId: killer.id });
         this._pushFeed(`🐙 ${killer.name} DEV KRAKEN'İ BATIRDI! (Kraken Gücü: Full Şarj + 55 Kalkan + Hız!)`, 'firearm');
       } else {
         this._pushFeed('🐙 Dev Kraken derinlere gömüldü!', 'info');
@@ -4057,6 +4204,7 @@ export class GameSim {
       if (sheltered) {
         this._addFloatText(p.x, p.y - 32, '🪨 DALGA SİPERİ!', '#34d399');
         this._addPulse(p.x, p.y, 48, 'splash', p.team);
+        this.onEvent({ type: 'ach', id: 'tsunami_surfer', playerId: p.id });
         continue;
       }
 
@@ -4065,13 +4213,14 @@ export class GameSim {
         p.vx += ts.dx * 145;
         p.vy += ts.dy * 145;
         this._addFloatText(p.x, p.y - 32, '🤿 ALTINDAN GEÇTİ!', '#38bdf8');
+        this.onEvent({ type: 'ach', id: 'tsunami_surfer', playerId: p.id });
         continue;
       }
 
       // Dalga Binicisi signature perk: swimming WITH the wave surfs it for a speed boost!
       const inp = this.inputs[p.id];
       const align = inp ? (inp.mx * ts.dx + inp.my * ts.dy) : 0;
-      if (p.charId === 'dalga' && align > 0.35) {
+      if (p.charId === 'dalgabinici' && align > 0.35) {
         p.speedBoost = Math.max(p.speedBoost || 0, 1.8);
         p.speedMult = Math.max(p.speedMult || 1, 1.32);
         p.vx += ts.dx * 250;
@@ -4079,6 +4228,7 @@ export class GameSim {
         this._addPulse(p.x, p.y, 72, 'splash', p.team);
         this._addFloatText(p.x, p.y - 34, '🏄 DALGA SÖRFÜ!', '#38bdf8');
         this.onEvent({ type: 'sfx', name: 'splash' });
+        this.onEvent({ type: 'ach', id: 'tsunami_surfer', playerId: p.id });
         continue;
       }
 
@@ -4848,6 +4998,15 @@ export class GameSim {
         vy: Math.round(this.lobbyBall.vy),
         r: this.lobbyBall.r
       } : null,
+      lobbyDummy: (this.phase === 'lobby' && this.lobbyDummy) ? {
+        x: this.lobbyDummy.x,
+        y: this.lobbyDummy.y,
+        r: this.lobbyDummy.r,
+        hp: Math.round(this.lobbyDummy.hp),
+        maxHp: this.lobbyDummy.maxHp,
+        hitAnim: Number((this.lobbyDummy.hitAnim || 0).toFixed(2)),
+        lastDmg: this.lobbyDummy.lastDmg || 0
+      } : null,
       ffaScores: { ...this.ffaScores },
       crown: this.crown ? { x: Math.round(this.crown.x), y: Math.round(this.crown.y), holderId: this.crown.holderId } : null,
       crownScores: this.crown ? Object.fromEntries(Object.entries(this.crownScores).map(([k, v]) => [k, Math.round(v)])) : null,
@@ -4988,7 +5147,8 @@ export class GameSim {
         bounty: Boolean(p.bounty),
         streak: p.streak || 0,
         hasCrown: Boolean(this.crown && this.crown.holderId === p.id),
-        sinks: p.sinks
+        sinks: p.sinks,
+        deathRecap: !p.alive && p.deathRecap ? p.deathRecap : null
       })),
       projectiles: this.projectiles.map(pr => ({
         id: pr.id,

@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.7';
-import { hasLineOfSight } from './sim.js?v=10.7';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.8';
+import { hasLineOfSight } from './sim.js?v=10.8';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -2410,6 +2410,27 @@ export class SeaRenderer {
       ctx.beginPath();
       ctx.ellipse(-r * 0.3, -r * 0.32, r * 0.28, r * 0.16, -0.6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+    // 🎯 Target Practice Dummy in 2D Lobby Cove!
+    const dm = state.lobbyDummy;
+    if (dm) {
+      ctx.save();
+      ctx.translate(dm.x, dm.y);
+      const wb = (dm.hitAnim || 0) * Math.sin(t * 42) * 4;
+      ctx.translate(wb, 0);
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, dm.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(0, 0, dm.r * 0.62, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(0, 0, dm.r * 0.28, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '900 10.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🎯 KUKLA ${dm.hp}/${dm.maxHp}`, 0, -dm.r - 8);
       ctx.restore();
     }
     ctx.restore();
