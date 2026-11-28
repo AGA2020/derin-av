@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.8.1';
-import { hasLineOfSight } from './sim.js?v=10.8.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.8.2';
+import { hasLineOfSight } from './sim.js?v=10.8.2';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -827,9 +827,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=10.8.1'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=10.8.1'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=10.8.1'],
+      ['chest', './vendor/models/pirate/chest.glb?v=10.8.2'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=10.8.2'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=10.8.2'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -4998,16 +4998,50 @@ export class SeaRenderer3D {
       ctx.restore();
     }
 
+    // 3b. 🎯 Lobby Target Practice Dummy HP Bar & Last Damage Badge!
+    if (state.phase === 'lobby' && state.lobbyDummy) {
+      const dm = state.lobbyDummy;
+      const scr = this._worldToScreen(dm.x, 58, dm.y);
+      if (scr.inFront) {
+        const pct = Math.max(0, Math.min(1, (dm.hp || 0) / (dm.maxHp || 200)));
+        const bw = 96;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = '900 12.5px system-ui, sans-serif';
+        ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
+        ctx.lineWidth = 3.5;
+        const lbl = `🎯 KUKLA ${dm.hp}/${dm.maxHp}`;
+        ctx.strokeText(lbl, scr.x, scr.y - 16);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText(lbl, scr.x, scr.y - 16);
+        ctx.fillStyle = 'rgba(2, 10, 22, 0.88)';
+        ctx.fillRect(scr.x - bw / 2, scr.y - 10, bw, 8);
+        ctx.fillStyle = pct > 0.45 ? '#22c55e' : pct > 0.2 ? '#f59e0b' : '#ef4444';
+        ctx.fillRect(scr.x - bw / 2 + 1, scr.y - 9, (bw - 2) * pct, 6);
+        if ((dm.lastDmg || 0) > 0) {
+          const dmgTxt = `Son Hasar: -${dm.lastDmg}`;
+          ctx.font = '900 12px system-ui, sans-serif';
+          ctx.strokeText(dmgTxt, scr.x, scr.y + 13);
+          ctx.fillStyle = '#fb923c';
+          ctx.fillText(dmgTxt, scr.x, scr.y + 13);
+        }
+        ctx.restore();
+      }
+    }
+
     // 4. Floating damage / event texts
     for (const ft of state.floatTexts || []) {
-      const scr = this._worldToScreen(ft.x, 42 + (1 - ft.life / ft.maxLife) * 24, ft.y);
+      const alpha = Number.isFinite(ft.alpha)
+        ? Math.max(0, Math.min(1, ft.alpha))
+        : (ft.maxLife ? Math.max(0, Math.min(1, ft.life / ft.maxLife)) : 1);
+      const scr = this._worldToScreen(ft.x, 46 + (1 - alpha) * 28, ft.y);
       if (!scr.inFront) continue;
       ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, ft.life / ft.maxLife));
+      ctx.globalAlpha = alpha;
       ctx.textAlign = 'center';
-      ctx.font = '900 14px system-ui, sans-serif';
-      ctx.strokeStyle = 'rgba(2, 10, 20, 0.85)';
-      ctx.lineWidth = 3;
+      ctx.font = '900 15px system-ui, sans-serif';
+      ctx.strokeStyle = 'rgba(2, 10, 20, 0.92)';
+      ctx.lineWidth = 3.5;
       ctx.strokeText(ft.text, scr.x, scr.y);
       ctx.fillStyle = ft.color || '#ffffff';
       ctx.fillText(ft.text, scr.x, scr.y);

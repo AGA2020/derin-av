@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.8.1';
-import { hasLineOfSight } from './sim.js?v=10.8.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.8.2';
+import { hasLineOfSight } from './sim.js?v=10.8.2';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -2428,9 +2428,15 @@ export class SeaRenderer {
       ctx.fillStyle = '#ef4444';
       ctx.beginPath(); ctx.arc(0, 0, dm.r * 0.28, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fef08a';
-      ctx.font = '900 10.5px system-ui, sans-serif';
+      ctx.font = '900 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`🎯 KUKLA ${dm.hp}/${dm.maxHp}`, 0, -dm.r - 8);
+      ctx.fillText(`🎯 KUKLA ${dm.hp}/${dm.maxHp}${dm.lastDmg > 0 ? ` (Son: -${dm.lastDmg})` : ''}`, 0, -dm.r - 12);
+      const bw = 64;
+      const pct = Math.max(0, Math.min(1, (dm.hp || 0) / (dm.maxHp || 200)));
+      ctx.fillStyle = 'rgba(2, 10, 22, 0.85)';
+      ctx.fillRect(-bw / 2, -dm.r - 8, bw, 5);
+      ctx.fillStyle = pct > 0.45 ? '#22c55e' : '#ef4444';
+      ctx.fillRect(-bw / 2 + 1, -dm.r - 7, (bw - 2) * pct, 3);
       ctx.restore();
     }
     ctx.restore();
