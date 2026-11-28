@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.9.1';
-import { hasLineOfSight } from './sim.js?v=10.9.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.9.2';
+import { hasLineOfSight } from './sim.js?v=10.9.2';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -827,9 +827,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=10.9.1'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=10.9.1'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=10.9.1'],
+      ['chest', './vendor/models/pirate/chest.glb?v=10.9.2'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=10.9.2'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=10.9.2'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -5087,30 +5087,21 @@ export class SeaRenderer3D {
       ctx.restore();
     }
 
-    // 3b. 🧊 Breakable Crystal Iceberg Labels / Cracked HP Bars in 3D!
+    // 3b. 🧊 Breakable Crystal Iceberg Mini HP Bar (only when damaged, no text clutter!)
     for (const br of state.breakables || []) {
       if (!br.ice) continue;
-      const scr = this._worldToScreen(br.x, 48, br.y);
-      if (!scr.inFront) continue;
       const maxHp = br.maxHp || 50;
       const hp = br.hp || 0;
+      if (hp >= maxHp) continue;
+      const scr = this._worldToScreen(br.x, 48, br.y);
+      if (!scr.inFront) continue;
       const pct = Math.max(0, Math.min(1, hp / maxHp));
       ctx.save();
-      ctx.textAlign = 'center';
-      ctx.font = '900 11px system-ui, sans-serif';
-      ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
-      ctx.lineWidth = 3;
-      const txt = hp < maxHp ? `❄️ ÇATLAK BUZ ${hp}/${maxHp}` : '❄️ KIRILIR BUZ';
-      ctx.strokeText(txt, scr.x, scr.y - 8);
-      ctx.fillStyle = hp < maxHp ? '#fef08a' : '#a5f3fc';
-      ctx.fillText(txt, scr.x, scr.y - 8);
-      if (hp < maxHp) {
-        const bw = 54;
-        ctx.fillStyle = 'rgba(2, 10, 22, 0.85)';
-        ctx.fillRect(scr.x - bw / 2, scr.y - 4, bw, 5);
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(scr.x - bw / 2 + 1, scr.y - 3, (bw - 2) * pct, 3);
-      }
+      const bw = 54;
+      ctx.fillStyle = 'rgba(2, 10, 22, 0.85)';
+      ctx.fillRect(scr.x - bw / 2, scr.y - 4, bw, 5);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(scr.x - bw / 2 + 1, scr.y - 3, (bw - 2) * pct, 3);
       ctx.restore();
     }
 

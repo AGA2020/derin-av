@@ -20,13 +20,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.9.1';
-import { sfx } from './audio.js?v=10.9.1';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.9.1';
-import { GameSim } from './sim.js?v=10.9.1';
-import { SeaRenderer } from './render.js?v=10.9.1';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.9.1';
-import { SnapshotInterpolator } from './interp.js?v=10.9.1';
+} from './data.js?v=10.9.2';
+import { sfx } from './audio.js?v=10.9.2';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.9.2';
+import { GameSim } from './sim.js?v=10.9.2';
+import { SeaRenderer } from './render.js?v=10.9.2';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.9.2';
+import { SnapshotInterpolator } from './interp.js?v=10.9.2';
 import {
   FrameStats,
   PingStats,
@@ -37,7 +37,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=10.9.1';
+} from './netstats.js?v=10.9.2';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -2626,7 +2626,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.9.1');
+        const mod = await import('./render3d.js?v=10.9.2');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
