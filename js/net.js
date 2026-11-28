@@ -12,6 +12,8 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 // 'lobby' gibi mesajlar bilerek düz kalır: eski sürüm istemci "sürüm uyuşmazlığı" uyarısını görebilsin.
 const COMPRESSED_MARK = 0x00;
 const COMPRESS_TYPES = new Set(['state']);
+// Gönderim kuyruğunda bir state'in arkasında bu kadar yeni state birikmişse (≈100 ms) artık eskidir → atılır
+export const STATE_BACKLOG_MAX = 3;
 const hasCompression = typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
 const textEnc = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 const textDec = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
@@ -35,6 +37,21 @@ export async function unpackMessage(payload) {
     return textDec.decode(await pipeBytes(bytes.subarray(1), new DecompressionStream('deflate-raw')));
   }
   return textDec.decode(bytes);
+}
+
+// 📤 Host 'state' yayın aralıkları (ms). Maçta ~30/sn, ısınma koyunda ~20/sn.
+export const STATE_SEND_MS = 33;
+export const LOBBY_STATE_SEND_MS = 50;
+
+// Kredi usulü gönderim ritmi. Host ticker'ı ~16 ms'de bir döner; eskiden "now - son >= 35" eşiği
+// ancak her 3. tick'te tuttuğu için gerçek hız 28/sn değil ~21/sn çıkıyordu. Burada sıradaki
+// gönderim zamanı son gönderime değil plana göre ilerler → ortalama hedefe oturur.
+// Vakti gelmediyse null, geldiyse bir sonraki gönderim zamanını döndürür (en fazla yarım aralık geriden
+// yetişir; uzun bir takılmadan sonra art arda paket yağdırmaz).
+export function paceSend(now, nextAt, intervalMs) {
+  if (Number.isFinite(nextAt) && now < nextAt) return null;
+  const base = Number.isFinite(nextAt) && nextAt > 0 ? nextAt : now;
+  return Math.max(base + intervalMs, now + intervalMs * 0.5);
 }
 
 export function generateRoomCode() {
@@ -304,15 +321,25 @@ export class NetClient {
       this._sendQ = this._sendQ.then(() => publish(packet));
       return;
     }
-    // Sıkıştırma kuyrukta beklerken daha yeni bir state geldiyse eskisini hiç gönderme
+    // Sıkıştırma HEMEN başlar (paketler paralel sıkışır), gönderim sırası kuyrukla korunur.
+    // Eskiden bir paket sıkışmadan sonrakine başlanmıyor, araya girenler atılıyordu: kurucunun
+    // bilgisayarı yoğunken sıkıştırma 30-80 ms sürünce gönderim 28/sn'den ~12/sn'ye düşüyordu.
+    // Artık yalnızca gerçekten çok geride kalmış (arkasında STATE_BACKLOG_MAX yeni paket olan) state atılır.
     const gen = ++this._stateGen;
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    const packed = packMessage(packet).then(
+      (bytes) => {
+        if (t0) { this.stats.packMs += performance.now() - t0; this.stats.packCount += 1; }
+        return bytes;
+      },
+      () => null
+    );
     this._sendQ = this._sendQ
       .then(async () => {
-        if (gen !== this._stateGen) { this.stats.droppedStates += 1; return; }
-        const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-        const bytes = await packMessage(packet);
-        if (t0) { this.stats.packMs += performance.now() - t0; this.stats.packCount += 1; }
-        publish(window.mqtt?.Buffer ? window.mqtt.Buffer.from(bytes) : bytes);
+        const bytes = await packed;
+        if (this._stateGen - gen >= STATE_BACKLOG_MAX) { this.stats.droppedStates += 1; return; }
+        if (!bytes) { publish(packet); return; }
+        publish(typeof window !== 'undefined' && window.mqtt?.Buffer ? window.mqtt.Buffer.from(bytes) : bytes);
       })
       .catch(() => publish(packet));
   }

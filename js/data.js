@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.2';
+export const GAME_VERSION = 'v10.3';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,13 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v10.3',
+    notes: [
+      '📦 AKICILIK DÜZELTMESİ: Misafirler kurucudan saniyede yalnızca ~12-20 paket alabiliyordu; tekneler ara ara zıplıyordu. Kurucu artık saniyede ~30 paket yolluyor.',
+      '🗜️ Kurucunun bilgisayarı yoğunken paket sıkıştırma gecikince yeni paketler eskileri siliyordu. Artık paketler paralel sıkıştırılıp sırayla, atlanmadan gönderiliyor.'
+    ]
+  },
   {
     ver: 'v10.2',
     notes: [

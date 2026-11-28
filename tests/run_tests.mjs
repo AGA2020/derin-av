@@ -22,7 +22,7 @@ import { GameSim } from '../js/sim.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
-import { packMessage, unpackMessage, NetClient } from '../js/net.js';
+import { packMessage, unpackMessage, NetClient, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from '../js/net.js';
 import {
   RollingRate,
   FrameStats,
@@ -1070,6 +1070,76 @@ try {
   window.mqtt = prevMqtt;
 } catch (err) {
   failures.push(`[BROKER] Sunucu arama testi çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 9. KURUCU GÖNDERİM HIZI (v10.3)
+// Gerçek oyunda misafirler kurucudan 28/sn yerine ~12/sn paket alıyordu:
+// (a) 16 ms tick + "≥35 ms" eşiği ancak her 3. tick'te tutuyordu (~21/sn),
+// (b) sıkıştırma sırayla yapılıyor, beklerken gelen paketler atılıyordu.
+// ============================================================
+console.log('=== 9: Kurucu Gönderim Hızı ===');
+try {
+  // (a) Ritim: 16 ms tick ile ~30/sn, düzensiz tick'le de ~30/sn, takılmadan sonra paket yağmuru yok
+  const rateOf = (ticks, iv) => {
+    let next = 0;
+    const sends = [];
+    for (const t of ticks) {
+      const d = paceSend(t, next, iv);
+      if (d !== null) { next = d; sends.push(t); }
+    }
+    return { sends, rate: (sends.length - 1) / ((sends[sends.length - 1] - sends[0]) / 1000) };
+  };
+  const even = Array.from({ length: 300 }, (_, i) => i * 16);
+  const r33 = rateOf(even, STATE_SEND_MS).rate;
+  check(r33 >= 29 && r33 <= 32, `[SEND] 16 ms tick ile maç yayını ~30/sn olmalı (${r33.toFixed(1)})`);
+  const r50 = rateOf(even, LOBBY_STATE_SEND_MS).rate;
+  check(r50 >= 18 && r50 <= 21, `[SEND] Isınma koyu yayını ~20/sn olmalı (${r50.toFixed(1)})`);
+  let t = 0;
+  let seed = 7;
+  const jittery = [];
+  while (t < 10000) { seed = (seed * 16807) % 2147483647; t += 14 + (seed % 600) / 100; jittery.push(t); }
+  const rj = rateOf(jittery, STATE_SEND_MS).rate;
+  check(rj >= 28 && rj <= 32, `[SEND] Düzensiz tick'le de ~30/sn olmalı (${rj.toFixed(1)})`);
+  const stall = rateOf([0, 16, 32, 48, 350, 366, 382, 398, 414], STATE_SEND_MS).sends;
+  check(stall.filter(x => x >= 350 && x < 380).length === 1, `[SEND] Takılmadan sonra art arda paket yağmamalı (${stall})`);
+
+  // (b) Sıkıştırma paralel: arka arkaya gelen state'ler atılmadan, sırayla gider
+  class RawCli {
+    constructor() { this.handlers = {}; this.out = []; }
+    on(ev, fn) { (this.handlers[ev] ||= []).push(fn); return this; }
+    emit(ev, ...a) { (this.handlers[ev] || []).forEach(f => f(...a)); }
+    subscribe(_t, _o, cb) { if (cb) cb(null); }
+    publish(_topic, data) { this.out.push(data); }
+    end() {}
+  }
+  globalThis.window = globalThis.window || {};
+  const prevMqtt = window.mqtt;
+  let hostCli = null;
+  window.mqtt = { connect: () => (hostCli = new RawCli()) };
+  const hostNc = new NetClient({ onStatus: () => {}, onMessage: () => {} });
+  hostNc.connect('SEND', true);
+  hostCli.emit('connect');
+  const decoded = async () => Promise.all(hostCli.out.map(async (d) => JSON.parse(await unpackMessage(typeof d === 'string' ? Buffer.from(d) : d))));
+
+  for (let i = 1; i <= 3; i++) hostNc.send({ type: 'state', data: { n: i } });
+  await hostNc._sendQ;
+  let msgs = await decoded();
+  check(msgs.length === 3 && msgs.map(m => m.data.n).join() === '1,2,3', `[SEND] Arka arkaya 3 state'in hepsi sırayla gitmeli (eskiden yalnız sonuncusu) (${msgs.map(m => m.data.n)})`);
+  check(hostNc.stats.droppedStates === 0, '[SEND] Az birikmede paket atılmamalı');
+
+  hostCli.out.length = 0;
+  for (let i = 1; i <= 6; i++) hostNc.send({ type: 'state', data: { n: i } });
+  hostNc.send({ type: 'lobby', phase: 'playing' });
+  await hostNc._sendQ;
+  msgs = await decoded();
+  check(msgs.filter(m => m.type === 'state').map(m => m.data.n).join() === '4,5,6', `[SEND] Çok birikince yalnız en eski (bayat) state'ler atılmalı (${msgs.map(m => m.data?.n)})`);
+  check(msgs[msgs.length - 1].type === 'lobby', '[SEND] Düz mesajlar sıralarını korumalı');
+  check(hostNc.stats.droppedStates === 3 && hostNc.stats.packCount === 9, `[SEND] Sayaçlar doğru olmalı (atılan ${hostNc.stats.droppedStates}, sıkıştırılan ${hostNc.stats.packCount})`);
+  hostNc.disconnect();
+  window.mqtt = prevMqtt;
+} catch (err) {
+  failures.push(`[SEND] Gönderim hızı testi çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

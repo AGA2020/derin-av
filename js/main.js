@@ -18,13 +18,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.2';
-import { sfx } from './audio.js?v=10.2';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=10.2';
-import { GameSim } from './sim.js?v=10.2';
-import { SeaRenderer } from './render.js?v=10.2';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.2';
-import { SnapshotInterpolator } from './interp.js?v=10.2';
+} from './data.js?v=10.3';
+import { sfx } from './audio.js?v=10.3';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.3';
+import { GameSim } from './sim.js?v=10.3';
+import { SeaRenderer } from './render.js?v=10.3';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.3';
+import { SnapshotInterpolator } from './interp.js?v=10.3';
 import {
   FrameStats,
   PingStats,
@@ -34,7 +34,7 @@ import {
   addGuestSample,
   addHostSample,
   mergeNetAgg
-} from './netstats.js?v=10.2';
+} from './netstats.js?v=10.3';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -98,6 +98,7 @@ const app = {
   draftFilter: 'all',
   draftRoundSeen: -1,
   lastBroadcast: 0,
+  nextStateAt: 0, // host: bir sonraki 'state' yayınının zamanı (paceSend)
   lastInputSend: 0,
   lastLobbyPing: 0,
   hudCache: {},
@@ -476,6 +477,7 @@ function getInviteUrl() {
 function startHostTicker() {
   stopHostTicker();
   app.lastSimNow = Date.now();
+  app.nextStateAt = 0;
   app.hostTicker = createBackgroundTicker(16, (now) => {
     if (!app.sim) return;
     const rawDt = (now - app.lastSimNow) / 1000;
@@ -496,8 +498,10 @@ function startHostTicker() {
     app.sim.step(dt);
 
     if (app.sim.phase === 'playing' || app.sim.phase === 'intro' || app.sim.phase === 'round_end' || app.sim.phase === 'match_end') {
-      // 28Hz (35ms) network broadcast -> düşük gecikme + akıcı hareket
-      if (now - app.lastBroadcast >= 35) {
+      // ~30Hz network broadcast -> düşük gecikme + akıcı hareket (kredi usulü ritim, bkz. paceSend)
+      const due = paceSend(now, app.nextStateAt, STATE_SEND_MS);
+      if (due !== null) {
+        app.nextStateAt = due;
         app.lastBroadcast = now;
         broadcastState();
       } else {
@@ -511,7 +515,9 @@ function startHostTicker() {
       }
     } else if (app.sim.phase === 'lobby') {
       // 🏝️ Isınma Koyu: 20Hz hafif canlı durum yayını (Host + Client akıcı gezer!)
-      if (now - app.lastBroadcast >= 50) {
+      const due = paceSend(now, app.nextStateAt, LOBBY_STATE_SEND_MS);
+      if (due !== null) {
+        app.nextStateAt = due;
         app.lastBroadcast = now;
         broadcastState();
       } else {
@@ -2397,7 +2403,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.2');
+        const mod = await import('./render3d.js?v=10.3');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
