@@ -9,7 +9,7 @@
 // Böylece gecikmeli sunucu konumu oyuncuyu "geçmişe" çekmez; kalan küçük
 // model farkı görsel ofsetle yumuşakça erir.
 
-import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=10.8.2';
+import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=10.9';
 
 const SHIP_R = 20;
 const HISTORY_MAX_SEC = 2;
@@ -101,8 +101,9 @@ export function integrateMove(s, mx, my, dt, ctx) {
     return;
   }
 
+  const onIce = Boolean(map.iceSheets && map.iceSheets.some(sh => Math.hypot(s.x - sh.x, s.y - sh.y) <= sh.r));
   if (s.glide <= 0) {
-    const a = Math.min(1, (ch.turnBonus ? 11.5 : 8.5) * dt);
+    const a = Math.min(1, (onIce ? 2.35 : (ch.turnBonus ? 11.5 : 8.5)) * dt);
     s.vx += (mx * maxSpd - s.vx) * a;
     s.vy += (my * maxSpd - s.vy) * a;
   } else {

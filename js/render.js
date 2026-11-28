@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.8.2';
-import { hasLineOfSight } from './sim.js?v=10.8.2';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.9';
+import { hasLineOfSight } from './sim.js?v=10.9';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -288,6 +288,7 @@ export class SeaRenderer {
 
     this._drawOcean(ctx, map);
     this._drawBeach(ctx, map);
+    this._drawIceSheets(ctx, map);
     this._drawCurrents(ctx, map);
     this._drawAmbientFish2D(ctx, map);
     if (state.phase === 'lobby') this._drawLobbyArena(ctx, state);
@@ -396,6 +397,20 @@ export class SeaRenderer {
           ctx.fillText('🌪️ FIRTINA DIŞINDASIN! ÇEMBERE GİR!', this.viewW / 2, isNarrow ? 100 : 118);
         }
       }
+    }
+
+    // 🌌 Kuzey Işıkları (Aurora Borealis) 2D üst kenar parıltısı!
+    if (map.arctic) {
+      ctx.save();
+      const shift = Math.sin(this.time * 0.7) * 120;
+      const ag = ctx.createLinearGradient(shift, 0, this.viewW + shift, 130);
+      ag.addColorStop(0, 'rgba(52, 211, 153, 0.16)');
+      ag.addColorStop(0.45, 'rgba(34, 211, 238, 0.14)');
+      ag.addColorStop(0.8, 'rgba(192, 132, 252, 0.15)');
+      ag.addColorStop(1, 'rgba(52, 211, 153, 0.0)');
+      ctx.fillStyle = ag;
+      ctx.fillRect(0, 0, this.viewW, 130);
+      ctx.restore();
     }
 
     // Minimap (sağ üst)
@@ -600,6 +615,40 @@ export class SeaRenderer {
     ctx.restore();
   }
 
+  _drawIceSheets(ctx, map) {
+    if (!map.iceSheets || !map.iceSheets.length) return;
+    const t = this.time;
+    for (const sh of map.iceSheets) {
+      ctx.save();
+      ctx.translate(sh.x, sh.y);
+      const grad = ctx.createRadialGradient(-sh.r * 0.25, -sh.r * 0.25, 10, 0, 0, sh.r);
+      grad.addColorStop(0, 'rgba(240, 249, 255, 0.56)');
+      grad.addColorStop(0.7, 'rgba(186, 230, 253, 0.42)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0.24)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, sh.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      // Gleaming ice streak lines
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.32 + Math.sin(t * 2.5 + sh.x) * 0.12})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-sh.r * 0.45, -sh.r * 0.25);
+      ctx.lineTo(sh.r * 0.35, -sh.r * 0.55);
+      ctx.moveTo(-sh.r * 0.35, sh.r * 0.35);
+      ctx.lineTo(sh.r * 0.45, sh.r * 0.05);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+      ctx.font = '800 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⛸️ DRİFT BUZU', 0, sh.r * 0.68);
+      ctx.restore();
+    }
+  }
+
   _drawCurrents(ctx, map) {
     const t = this.time;
     for (const cur of map.currents || []) {
@@ -789,6 +838,23 @@ export class SeaRenderer {
           ctx.fill();
           ctx.strokeStyle = 'rgba(255, 110, 50, 0.72)';
           ctx.lineWidth = 2.8;
+          ctx.stroke();
+        } else if (obs.ice) {
+          // 🧊 Kutup buzulu: parlak cam mavisi + beyaz kar tepesi
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+          ctx.beginPath();
+          ctx.arc(obs.x, obs.y, obs.r + 16 + wavePulse, 0, Math.PI * 2);
+          ctx.fill();
+          const rg = ctx.createRadialGradient(obs.x - obs.r * 0.25, obs.y - obs.r * 0.25, 5, obs.x, obs.y, obs.r);
+          rg.addColorStop(0, '#ffffff');
+          rg.addColorStop(0.55, '#bae6fd');
+          rg.addColorStop(1, '#0284c7');
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(obs.x, obs.y, obs.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(240, 249, 255, 0.92)';
+          ctx.lineWidth = 2.6;
           ctx.stroke();
         } else {
           // Shallow reef glow & breaking foam
@@ -1987,9 +2053,9 @@ export class SeaRenderer {
       ctx.arc(0, 0, br.r + 3, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Octagonal wooden sea barricade
-      ctx.fillStyle = '#78350f';
-      ctx.strokeStyle = '#fde68a';
+      // Octagonal wooden sea barricade OR glowing crystalline iceberg!
+      ctx.fillStyle = br.ice ? '#7dd3fc' : '#78350f';
+      ctx.strokeStyle = br.ice ? '#f0f9ff' : '#fde68a';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
@@ -2003,9 +2069,9 @@ export class SeaRenderer {
       ctx.fill();
       ctx.stroke();
 
-      // Cross beams
-      ctx.strokeStyle = '#451a03';
-      ctx.lineWidth = 3;
+      // Cross beams / frost fracture lines
+      ctx.strokeStyle = br.ice ? '#0284c7' : '#451a03';
+      ctx.lineWidth = br.ice ? 2.2 : 3;
       ctx.beginPath();
       ctx.moveTo(-br.r * 0.65, -br.r * 0.65);
       ctx.lineTo(br.r * 0.65, br.r * 0.65);

@@ -379,6 +379,38 @@ for (const itemDef of FFA_ITEMS) {
   const snap = rSim.getStateSnapshot();
   const deadSnap = snap.players.find(p => p.id === target.id);
   check(!deadSnap.alive && deadSnap.deathRecap?.killer === attacker.name && deadSnap.deathRecap.hits.length >= 1, '[V10.8] Batan oyuncunun snapshotında deathRecap (killer + hits) olmalı!');
+
+  // 🧊 v10.9: Buzul Boğazı özel mekanikleri (Kaygan buz drift + dalış engeli + soğuk su nefes + patlayan kristal buz)
+  const bSim = new GameSim();
+  bSim.addHuman('b1', 'Buzul1');
+  bSim.updateSettings({ mode: '1v1', mapMode: '6', randomItems: true, skillTree: false, eventMode: 'off' });
+  bSim.fillEmptyWithBots();
+  bSim.startMatch();
+  for (let i = 0; i < 120 && bSim.phase !== 'playing'; i++) bSim.step(0.05);
+  const bp = bSim.players[0];
+  const sheet = bSim.currentMap.iceSheets[0];
+  bp.x = sheet.x; bp.y = sheet.y; bp.submerged = false; bp.breath = bp.maxBreath;
+  bSim.step(0.05);
+  check(bp.onIce === true, '[V10.9] Kaygan buz tabakasındayken onIce true olmalı!');
+  bSim.toggleDive(bp.id);
+  check(!bp.submerged, '[V10.9] Buz tabakası üstünde SHIFT ile dalış engellenmeli!');
+
+  // Açık buzlu suda dalış nefesi normal sudan %30 hızlı tükenmeli (~28.6/sn)
+  bp.x = 200; bp.y = 200; bp.onIce = false; bp.diveCd = 0; bp.breath = 70;
+  bSim.toggleDive(bp.id);
+  bSim.step(0.5);
+  check(bp.submerged && bp.breath < 57, `[V10.9] Buzul suyunda dalış nefesi %30 hızlı tükenmeli (kalan: ${bp.breath.toFixed(1)})!`);
+
+  // Patlayan kristal buzdağı yakındaki oyuncuyu yavaşlatıp hasar vermeli!
+  bp.submerged = false; bp.slowTimer = 0; bp.hp = bp.maxHp; bp.breath = bp.maxBreath;
+  const iceBr = bSim.breakables.find(b => b.ice);
+  check(Boolean(iceBr), '[V10.9] Buzul Boğazında ice=true kırılabilir buzdağları olmalı!');
+  if (iceBr) {
+    bp.x = iceBr.x + 80; bp.y = iceBr.y;
+    const beforeTotal = bp.hp + bp.breath;
+    bSim._damageBreakable(iceBr, 100);
+    check(bp.slowTimer > 1.0 && (bp.hp + bp.breath) < beforeTotal, '[V10.9] Patlayan kristal buzdağı yakındaki oyuncuyu dondurup hasar vermeli!');
+  }
 }
 
 // 🪙 Uzatma turu adaleti: avcı takımı yazı-tura ile seçilmeli (eskiden 5. tur hep Takım A'ya avcılık veriyordu)
@@ -562,7 +594,7 @@ for (let m = 0; m < 80; m++) {
     let ticks = 0;
     let lastRound = 0;
     let disconnectedOnce = false;
-    const maxMatchTicks = 22000; // ~1100s simülasyon süresi tavanı -> sonsuz döngü tespiti!
+    const maxMatchTicks = 28000; // ~1400s simülasyon süresi tavanı (6 kişi FFA 180s uzatmaları dahil) -> sonsuz döngü tespiti!
 
     while (sim.phase !== 'match_end' && ticks < maxMatchTicks) {
       ticks++;

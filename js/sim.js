@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=10.8.2';
+} from './data.js?v=10.9';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -1211,8 +1211,9 @@ export class GameSim {
       x: br.x,
       y: br.y,
       r: br.r || 34,
-      hp: 55,
-      maxHp: 55
+      hp: br.ice ? 50 : 55,
+      maxHp: br.ice ? 50 : 55,
+      ice: Boolean(br.ice)
     }));
     this.lighthouseAngle = 0;
     this.geyserTimer = 4.2;
@@ -2108,12 +2109,7 @@ export class GameSim {
       const bd = dist(p.x, p.y, br.x, br.y);
       const aToB = angleBetween(p.x, p.y, br.x, br.y);
       if (bd <= def.range + br.r && (bd < 28 || normDiff(aToB - angle) <= halfArc + 0.15)) {
-        br.hp -= 60;
-        this._addPulse(br.x, br.y, 52, 'splash', p.team);
-        if (br.hp <= 0) {
-          this._addPulse(br.x, br.y, 82, 'boom', 'N');
-          this.breakables.splice(i, 1);
-        }
+        this._damageBreakable(br, 60);
       }
     }
 
@@ -2244,6 +2240,11 @@ export class GameSim {
     }
     if (p.inShallow) {
       this._addFloatText(p.x, p.y - 28, '🏖️ SIĞ SUDA DALINMAZ!', '#ffd166');
+      this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
+      return;
+    }
+    if (p.onIce) {
+      this._addFloatText(p.x, p.y - 28, '🧊 BUZ ÜSTÜNDE DALINMAZ!', '#7dd3fc');
       this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
       return;
     }
@@ -3166,7 +3167,15 @@ export class GameSim {
       if (p.submerged) {
         p.diveTime += dt;
         const evDrain = this.roundEvent === 'derin_deniz' ? 0.5 : 1.0;
-        p.breath = Math.max(0, p.breath - (22 * pSk.breathDrainMult * evDrain) * dt);
+        const arcticDrain = map.arctic ? 1.3 : 1.0; // ❄️ Buzul Boğazı: buz gibi suda %30 hızlı nefes tüketimi!
+        p.breath = Math.max(0, p.breath - (22 * pSk.breathDrainMult * evDrain * arcticDrain) * dt);
+        if (map.arctic) {
+          p.coldSteamCd = (p.coldSteamCd || 0) - dt;
+          if (p.coldSteamCd <= 0) {
+            p.coldSteamCd = 0.85;
+            this._addPulse(p.x, p.y, 44, 'splash', 'N');
+          }
+        }
         p.breathRegenDelay = Math.max(1.2, 2.2 - pSk.regenDelayReduce * 0.5);
         if (p.breath <= 0) {
           this._addFloatText(p.x, p.y - 30, '🫁 NEFES BİTTİ!', '#38bdf8');
@@ -3222,8 +3231,12 @@ export class GameSim {
         my /= mlen;
       }
 
+      // 🧊 Buzul Boğazı: Kaygan buz tabakası kontrolü (+%28 hız, düşük sürtünmeli drift, dalış yok!)
+      p.onIce = Boolean(map.iceSheets && map.iceSheets.some(sh => dist(p.x, p.y, sh.x, sh.y) <= sh.r));
+
       const evSpd = this.roundEvent === 'kasirga_hizi' ? 1.2 : 1.0;
       let maxSpd = ch.speed * p.speedMult * p.slowFactor * pSk.speedMult * evSpd;
+      if (p.onIce && !p.submerged) maxSpd *= 1.28; // ⛸️ Kaygan buz tabakasında ekstra kayış hızı!
       if (p.role === 'hunter') maxSpd *= 1.03; // Hafif avcı takip hızı avantajı
       if (this.crown && this.crown.holderId === p.id) maxSpd *= 0.87; // 👑 Taç taşıyıcısı %13 yavaşlar
       if (p.submerged) maxSpd *= 0.66 * pSk.subSpeedBonus; // Su altında yavaş gizlenme ve pusu hızı
@@ -3232,9 +3245,9 @@ export class GameSim {
       if (p.rootTimer > 0 || p.stunTimer > 0) maxSpd = 0;
       p.moveSpd = maxSpd;
 
-      // Smooth sea-gliding physics (su üstünde akıcı kayma + çarpışma/itme koruma)
+      // Smooth sea-gliding physics (su üstünde akıcı kayma + buz üstünde yanlayarak drift!)
       if (p.ramActive <= 0 && p.dashTimer <= 0) {
-        const accel = ch.turnBonus ? 11.5 : 8.5;
+        const accel = (p.onIce && !p.submerged) ? 2.35 : (ch.turnBonus ? 11.5 : 8.5);
         const targetVx = mx * maxSpd;
         const targetVy = my * maxSpd;
         p.vx += (targetVx - p.vx) * Math.min(1, accel * dt);
@@ -3294,8 +3307,12 @@ export class GameSim {
 
       // 🏖️ Mercan Plajı: Sığ su şeridinde dalış yapılamaz (dalıştaysa yüzeye çıkar!)
       p.inShallow = Boolean(map.beach && p.y < map.beach.shallowY);
+      p.onIce = Boolean(map.iceSheets && map.iceSheets.some(sh => dist(p.x, p.y, sh.x, sh.y) <= sh.r));
       if (p.inShallow && p.submerged) {
         this._addFloatText(p.x, p.y - 28, '🏖️ SIĞ SU!', '#ffd166');
+        this._surfacePlayer(p, true);
+      } else if (p.onIce && p.submerged) {
+        this._addFloatText(p.x, p.y - 28, '🧊 BUZ TABAKASI!', '#7dd3fc');
         this._surfacePlayer(p, true);
       }
 
@@ -3987,9 +4004,33 @@ export class GameSim {
     if (br.hp <= 0) {
       const idx = this.breakables.indexOf(br);
       if (idx >= 0) this.breakables.splice(idx, 1);
-      this._addPulse(br.x, br.y, br.r + 45, 'boom', 'N');
-      this._addFloatText(br.x, br.y - 18, '🪵 KIRILDI!', '#fde68a');
-      this.onEvent({ type: 'sfx', name: 'shot_heavy' });
+      if (br.ice) {
+        // 💥 Buzul Boğazı: Patlayan kristal buzdağı etrafa şarapnel + 1.6s donma yavaşlatması saçar!
+        this._addPulse(br.x, br.y, 175, 'sonar', 'N');
+        this._addPulse(br.x, br.y, br.r + 58, 'boom', 'N');
+        this._addFloatText(br.x, br.y - 20, '❄️ BUZ PATLADI!', '#7dd3fc');
+        this.onEvent({ type: 'sfx', name: 'shot_heavy' });
+        for (const other of this.players) {
+          if (!other.alive || other.submerged) continue;
+          const d = dist(br.x, br.y, other.x, other.y);
+          if (d <= 175) {
+            const a = d > 1 ? angleBetween(br.x, br.y, other.x, other.y) : 0;
+            other.slowTimer = Math.max(other.slowTimer || 0, 1.6);
+            other.slowFactor = Math.min(other.slowFactor || 1, 0.45);
+            this._applyDamage(other, 14, null, Math.cos(a) * 210, Math.sin(a) * 210, '❄️ Buz Patlaması');
+            if (other.alive) this._addFloatText(other.x, other.y - 34, '❄️ DONDUN!', '#bae6fd');
+          }
+        }
+        // Yakındaki diğer buz kütlelerini de çatlat (zincirleme reaksiyon!)
+        const nearIce = this.breakables.filter(b2 => b2.ice && dist(br.x, br.y, b2.x, b2.y) <= 170);
+        for (const b2 of nearIce) {
+          if (this.breakables.includes(b2)) this._damageBreakable(b2, 32);
+        }
+      } else {
+        this._addPulse(br.x, br.y, br.r + 45, 'boom', 'N');
+        this._addFloatText(br.x, br.y - 18, '🪵 KIRILDI!', '#fde68a');
+        this.onEvent({ type: 'sfx', name: 'shot_heavy' });
+      }
     }
   }
 
@@ -5010,7 +5051,7 @@ export class GameSim {
       ffaScores: { ...this.ffaScores },
       crown: this.crown ? { x: Math.round(this.crown.x), y: Math.round(this.crown.y), holderId: this.crown.holderId } : null,
       crownScores: this.crown ? Object.fromEntries(Object.entries(this.crownScores).map(([k, v]) => [k, Math.round(v)])) : null,
-      breakables: this.breakables.map(br => ({ id: br.id, x: br.x, y: br.y, r: br.r, hp: Math.round(br.hp), maxHp: br.maxHp })),
+      breakables: this.breakables.map(br => ({ id: br.id, x: br.x, y: br.y, r: br.r, hp: Math.round(br.hp), maxHp: br.maxHp, ice: Boolean(br.ice) })),
       kraken: this.kraken ? {
         id: this.kraken.id,
         x: Math.round(this.kraken.x),
@@ -5143,6 +5184,7 @@ export class GameSim {
         inInk: p.inInk,
         inCurrent: p.inCurrent,
         inShallow: p.inShallow,
+        onIce: Boolean(p.onIce),
         inStorm: p.inStorm,
         bounty: Boolean(p.bounty),
         streak: p.streak || 0,

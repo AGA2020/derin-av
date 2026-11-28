@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.8.2';
-import { hasLineOfSight } from './sim.js?v=10.8.2';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.9';
+import { hasLineOfSight } from './sim.js?v=10.9';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -541,9 +541,9 @@ const MAP_PALETTES = {
     sunDir: [-0.4, 0.58, -0.5], fogDens: 0.00042, skyTop: '#05191c', skyHorizon: '#1d5452', caustics: 0.28
   },
   buzul_bogazi: {
-    sunCol: '#e0f2fe', sunInt: 2.55, hemiSky: '#f0f9ff', hemiGround: '#0c4a6e',
-    deep: '#072442', shallow: '#1d78a8', sky: '#bae6fd', bg: '#0c2d4d', lagoon: '#7dd3fc',
-    sunDir: [0.42, 0.78, -0.35], fogDens: 0.00026, skyTop: '#0c355c', skyHorizon: '#bae6fd', caustics: 0.72
+    sunCol: '#e0f2fe', sunInt: 2.35, hemiSky: '#bae6fd', hemiGround: '#082f49',
+    deep: '#051a33', shallow: '#0f5c8a', sky: '#0ea5e9', bg: '#05152b', lagoon: '#38bdf8',
+    sunDir: [0.35, 0.72, -0.4], fogDens: 0.00024, skyTop: '#041024', skyHorizon: '#22d3ee', caustics: 0.78
   }
 };
 
@@ -827,9 +827,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=10.8.2'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=10.8.2'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=10.8.2'],
+      ['chest', './vendor/models/pirate/chest.glb?v=10.9'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=10.9'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=10.9'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -1564,7 +1564,7 @@ export class SeaRenderer3D {
     } else if (map.id === 'buzul_bogazi') {
       // ❄️ Gentle falling Arctic Snowflakes!
       const snowMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 });
-      for (let i = 0; i < 28; i++) {
+      for (let i = 0; i < 32; i++) {
         const m = new THREE.Mesh(this._sharedGeo.sphere, snowMat);
         m.scale.setScalar(1.9 + (i % 2) * 0.9);
         const bx = 120 + ((i * 173) % (WORLD_W - 240));
@@ -1572,6 +1572,69 @@ export class SeaRenderer3D {
         m.position.set(bx, 20 + (i * 23) % 190, bz);
         this.mapGroup.add(m);
         this.ambientSprites.push({ kind: 'snow', mesh: m, bx, bz, phase: i * 0.8 });
+      }
+
+      // ⛸️ Slippery Floating Drift Ice Sheets on water surface!
+      for (const sh of map.iceSheets || []) {
+        const grp = new THREE.Group();
+        grp.position.set(sh.x, 1.4, sh.y);
+        const floeMat = new THREE.MeshStandardMaterial({
+          color: '#e0f2fe',
+          emissive: '#0284c7',
+          emissiveIntensity: 0.24,
+          roughness: 0.09,
+          metalness: 0.22,
+          transparent: true,
+          opacity: 0.86
+        });
+        const floe = new THREE.Mesh(new THREE.CylinderGeometry(sh.r, sh.r * 1.04, 3.0, 24), floeMat);
+        floe.receiveShadow = true;
+        grp.add(floe);
+        const rim = new THREE.Mesh(
+          new THREE.RingGeometry(sh.r - 4.5, sh.r + 3.5, 28),
+          new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false })
+        );
+        rim.rotation.x = -Math.PI / 2;
+        rim.position.y = 1.85;
+        grp.add(rim);
+        const innerRing = new THREE.Mesh(
+          new THREE.RingGeometry(sh.r * 0.48, sh.r * 0.53, 18),
+          new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
+        );
+        innerRing.rotation.x = -Math.PI / 2;
+        innerRing.position.y = 1.9;
+        grp.add(innerRing);
+        this.mapGroup.add(grp);
+      }
+
+      // 🌌 Aurora Borealis (Kuzey Işıkları) shimmering ribbons high on the northern sky!
+      const auroraSpecs = [
+        { col: '#34d399', y: 290, z: -560, w: 2200, h: 240, phase: 0.0 },
+        { col: '#22d3ee', y: 335, z: -640, w: 2400, h: 260, phase: 1.9 },
+        { col: '#c084fc', y: 370, z: -720, w: 2100, h: 210, phase: 3.6 }
+      ];
+      for (const a of auroraSpecs) {
+        const aMat = new THREE.MeshBasicMaterial({
+          color: a.col,
+          transparent: true,
+          opacity: 0.26,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+        const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(a.w, a.h, 16, 1), aMat);
+        ribbon.position.set(WORLD_W * 0.5, a.y, a.z);
+        ribbon.rotation.x = 0.24;
+        this.mapGroup.add(ribbon);
+        this.ambientSprites.push({ kind: 'aurora', mesh: ribbon, baseY: a.y, baseZ: a.z, phase: a.phase });
+      }
+
+      // 💎 Glowing blue crystal beacons atop the main glaciers!
+      for (const rk of map.rocks || []) {
+        if (!rk.ice) continue;
+        const glow = this._makeGlowSprite('#38bdf8', rk.r * 2.4, 0.42);
+        glow.position.set(rk.x, 42, rk.y);
+        this.mapGroup.add(glow);
       }
     }
 
@@ -3112,6 +3175,11 @@ export class SeaRenderer3D {
         sp.mesh.position.y -= dt * 38;
         if (sp.mesh.position.y < 3) sp.mesh.position.y = 210;
         sp.mesh.position.x = sp.bx + Math.sin(this.time * 1.4 + sp.phase) * 26;
+      } else if (sp.kind === 'aurora') {
+        sp.mesh.position.y = sp.baseY + Math.sin(this.time * 0.55 + sp.phase) * 26;
+        sp.mesh.position.x = WORLD_W * 0.5 + Math.cos(this.time * 0.35 + sp.phase) * 140;
+        sp.mesh.rotation.z = Math.sin(this.time * 0.4 + sp.phase) * 0.08;
+        sp.mesh.material.opacity = 0.2 + Math.sin(this.time * 1.1 + sp.phase) * 0.09;
       } else if (sp.kind === 'fish') {
         const ang = this.time * sp.spd + sp.phase;
         const nx = sp.bx + Math.cos(ang) * sp.orbitR;

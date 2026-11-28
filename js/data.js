@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.8.2';
+export const GAME_VERSION = 'v10.9';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -85,6 +85,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v10.9',
+    notes: [
+      '🧊 BUZUL BOĞAZI BÜYÜK GÜNCELLEMESİ — 4 ÖZEL KUTUP MEKANİĞİ:',
+      '  • ⛸️ Kaygan Buz Tabakaları (Drift): 4 yüzen buz tabakasında hız +%28 artar, tekne yanlayarak kayar ve buz üstünde SHIFT ile dalış yapılamaz!',
+      '  • ❄️ Dondurucu Kutup Suyu: Buzul suyunda dalış nefesi %30 daha hızlı tükenir ve su üstüne soğuk buhar halkası çıkar!',
+      '  • 💥 Patlayan Kristal Buzdağları: Kırılan buz kütleleri etrafa buz şarapneli saçar (14 hasar + 1.6s donma yavaşlatması) ve yakındaki buzları çatlatır!',
+      '  • 🌌 Kuzey Işıkları (Aurora Borealis): 3D gökyüzünde dalgalanan yeşil-mor kutup ışıkları ve parlayan mavi buzul kristalleri!',
+      '🔧 Düzeltmeler: Lobi 🎒 İtem Dene menüsü tıklama sorunu ve 3D moddaki uçan hasar yazıları (🎯 -72 vb.) ile Hedef Kuklası can/son hasar barı düzeltildi!'
+    ]
+  },
   {
     ver: 'v10.8',
     notes: [
@@ -1707,8 +1718,15 @@ export const SEA_MAPS = [
   {
     id: 'buzul_bogazi',
     name: 'Buzul Boğazı',
-    subtitle: 'Kutup buzulları, hafif kar yağışı ve kırılınca gizli geçit açan 6 kristal buz kütlesi!',
-    theme: { deep: '#071c33', mid: '#0e3559', foam: 'rgba(224, 247, 255, 0.22)' },
+    arctic: true,
+    subtitle: 'Kuzey Işıkları, kaygan drift buz tabakaları, dondurucu kutup suyu ve patlayınca donduran 6 kristal buzdağı!',
+    theme: { deep: '#05152b', mid: '#0c2f54', foam: 'rgba(224, 247, 255, 0.24)' },
+    iceSheets: [
+      { x: 660, y: 500, r: 96 },
+      { x: 940, y: 500, r: 96 },
+      { x: 800, y: 185, r: 86 },
+      { x: 800, y: 815, r: 86 }
+    ],
     hunterSpawns: [
       { x: 145, y: 340 },
       { x: 145, y: 660 }
