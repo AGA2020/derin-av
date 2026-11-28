@@ -24,11 +24,6 @@
       <h1 class="brand-title">İKİ İTEMLİ <span>OYUN</span></h1>
       <p class="brand-sub">Açık denizde Av &amp; Avcı kapışması — rakibini suya göm, dalgalara hükmet!</p>
 
-      <div id="invite-banner" class="invite-banner" style="display:none">
-        <span>Davet edildiğin oda: <b id="invite-banner-code">----</b></span>
-        <button id="btn-invite-go" class="btn primary">Hemen Katıl</button>
-      </div>
-
       <div class="home-card">
         <div class="field-group">
           <label for="input-name">Kaptan Adın</label>
@@ -559,6 +554,23 @@
   </div>
 
   <!-- 📊 KİŞİSEL KARİYER & REKOR DEFTERİ -->
+  <!-- 🔗 ODA DAVETİ: ?room=KOD linkiyle gelen oyuncu ana menüyü atlayıp tek tıkla lobiye girer -->
+  <div id="overlay-invite" class="overlay">
+    <div class="modal compact-modal invite-modal">
+      <div class="draft-badge">ODA DAVETİ</div>
+      <h2>⚓ <span id="invite-code" class="code-pill">----</span> odasına davet edildin!</h2>
+      <p id="invite-status" class="modal-sub">Oda kontrol ediliyor…</p>
+      <div class="field-group">
+        <label for="invite-name">Kaptan Adın</label>
+        <input id="invite-name" type="text" maxlength="14" placeholder="Örn: Karasakal" autocomplete="off" />
+      </div>
+      <div class="modal-actions">
+        <button id="btn-invite-go" class="btn primary big">🚀 Odaya Katıl</button>
+        <button id="btn-invite-cancel" class="btn ghost big">Ana Menü</button>
+      </div>
+    </div>
+  </div>
+
   <div id="overlay-career" class="overlay">
     <div class="modal compact-modal">
       <div class="draft-badge">DENİZCİ PROFİLİN (TARAYICIDA KAYITLI)</div>

@@ -639,7 +639,7 @@ function leaveRoom() {
   app.roomCode = null;
   app.hudCache = {};
   app.lobbyRoam = false;
-  $('invite-banner').style.display = 'none';
+  $('overlay-invite').classList.remove('active');
   updateUrlRoom(null);
   setScreen('home');
 }
@@ -2609,6 +2609,57 @@ function initVersionUI() {
   }
 }
 
+// 🔗 Davet linki (?room=KOD): ana menü yerine doğrudan "Odaya Katıl" penceresi.
+// Tek tık hem lobiye sokar hem de tarayıcının ses kilidini (autoplay) açar.
+function initInviteFlow() {
+  const urlRoom = new URLSearchParams(window.location.search).get('room');
+  const code = (urlRoom || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (code.length < 3) {
+    if (urlRoom) updateUrlRoom(null);
+    return;
+  }
+  const overlay = $('overlay-invite');
+  const status = $('invite-status');
+  const nameInput = $('invite-name');
+  $('invite-code').textContent = code;
+  nameInput.value = app.myName || '';
+  status.textContent = 'Oda kontrol ediliyor…';
+  status.classList.remove('ok');
+  overlay.classList.add('active');
+  setTimeout(() => (app.myName ? $('btn-invite-go') : nameInput).focus(), 50);
+
+  const close = () => overlay.classList.remove('active');
+  const join = () => {
+    if (!overlay.classList.contains('active')) return;
+    close();
+    $('input-name').value = nameInput.value;
+    sfx.unlock();
+    joinOnlineRoom(code);
+  };
+  $('btn-invite-go').onclick = join;
+  nameInput.onkeydown = (e) => { if (e.key === 'Enter') join(); };
+  $('btn-invite-cancel').onclick = () => {
+    close();
+    $('input-code').value = code;
+    updateUrlRoom(null);
+    sfx.play('ui');
+  };
+
+  // Ölü davet linkinde pencereyi açık bırakma — Host hâlâ canlı mı kontrol et!
+  checkRoomAlive(code, 2600).then((alive) => {
+    if (app.mode !== 'menu' || !overlay.classList.contains('active')) return;
+    if (alive) {
+      status.textContent = '✅ Oda aktif — kaptanın seni bekliyor!';
+      status.classList.add('ok');
+    } else {
+      close();
+      $('input-code').value = '';
+      updateUrlRoom(null);
+      showToast(`ℹ️ ${code} odası artık kapalı.`);
+    }
+  });
+}
+
 function init() {
   window.__DERINAV_BOOTED = true;
   app.renderer = new SeaRenderer($('game-canvas'));
@@ -2616,31 +2667,11 @@ function init() {
 
   if (app.myName) $('input-name').value = app.myName;
 
-  const params = new URLSearchParams(window.location.search);
-  const urlRoom = params.get('room');
-  if (urlRoom) {
-    const cleanCode = urlRoom.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    // Ölü davet linkini körü körüne gösterme — önce Host hâlâ canlı mı kontrol et!
-    checkRoomAlive(cleanCode, 2600).then((alive) => {
-      if (app.mode !== 'menu') return;
-      if (alive) {
-        $('input-code').value = cleanCode;
-        $('invite-banner').style.display = 'flex';
-        $('invite-banner-code').textContent = cleanCode;
-      } else {
-        app.lobbyRoam = false;
-  $('invite-banner').style.display = 'none';
-        $('input-code').value = '';
-        updateUrlRoom(null);
-        showToast(`ℹ️ ${cleanCode} odası artık kapalı.`);
-      }
-    });
-  }
+  initInviteFlow();
 
   $('btn-host').onclick = startHostOnline;
   $('btn-join').onclick = () => joinOnlineRoom();
   $('btn-quick-solo').onclick = startQuickSolo;
-  $('btn-invite-go').onclick = () => joinOnlineRoom(urlRoom);
   $('btn-career-home').onclick = openCareerModal;
   $('btn-close-career').onclick = () => $('overlay-career').classList.remove('active');
   $('overlay-career').onclick = (e) => { if (e.target === $('overlay-career')) $('overlay-career').classList.remove('active'); };
@@ -2989,6 +3020,7 @@ function init() {
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') {
+      if ($('overlay-invite')?.classList.contains('active')) { $('btn-invite-cancel').click(); return; }
       let closed = false;
       for (const id of INFO_MODALS) {
         const el = $(id);

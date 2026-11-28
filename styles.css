@@ -88,17 +88,9 @@ html, body {
 }
 .brand-sub b { color: var(--text); }
 
-.invite-banner {
-  margin: 0 auto 16px;
-  max-width: 480px;
-  background: rgba(6, 214, 160, 0.14);
-  border: 1px solid rgba(6, 214, 160, 0.45);
-  border-radius: 14px;
-  padding: 12px 16px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
+.invite-modal h2 { margin: 10px 0 4px; font-size: 22px; line-height: 1.4; }
+.invite-modal .field-group { text-align: left; margin: 6px 0 16px; }
+.invite-modal #invite-status.ok { color: #80ffdb; }
 
 .home-card {
   margin: 0 auto;
