@@ -597,8 +597,20 @@ input:focus { border-color: var(--aqua); }
   padding: 2px 10px;
   border-radius: 999px;
 }
-.hud-role-pill.hunter { background: rgba(255, 183, 3, 0.2); color: #ffd166; }
-.hud-role-pill.prey { background: rgba(6, 214, 160, 0.2); color: #80ffdb; }
+.hud-role-pill.hunter {
+  background: linear-gradient(135deg, rgba(255, 183, 3, 0.34), rgba(251, 133, 0, 0.28));
+  border: 1.5px solid rgba(255, 209, 102, 0.85);
+  color: #fef08a;
+  font-weight: 900;
+  box-shadow: 0 0 14px rgba(255, 183, 3, 0.28);
+}
+.hud-role-pill.prey {
+  background: linear-gradient(135deg, rgba(6, 214, 160, 0.32), rgba(14, 165, 233, 0.26));
+  border: 1.5px solid rgba(94, 234, 212, 0.85);
+  color: #99f6e4;
+  font-weight: 900;
+  box-shadow: 0 0 14px rgba(6, 214, 160, 0.28);
+}
 .hud-role-pill.dead { background: rgba(148, 163, 184, 0.22); color: #cbd5e1; }
 
 .btn-icon {
@@ -2376,6 +2388,123 @@ kbd {
   #screen-lobby.active { justify-content: flex-start; }
 }
 
+
+/* === v9.4: UNMISTAKABLE HUNTER VS PREY ROLE CLARITY === */
+.vs-modal.role-hunter,
+.draft-modal.role-hunter {
+  border: 2px solid rgba(255, 183, 3, 0.72);
+  box-shadow: 0 0 42px rgba(255, 183, 3, 0.22), inset 0 1px 0 rgba(255, 214, 102, 0.35);
+}
+.vs-modal.role-prey,
+.draft-modal.role-prey {
+  border: 2px solid rgba(6, 214, 160, 0.72);
+  box-shadow: 0 0 42px rgba(6, 214, 160, 0.22), inset 0 1px 0 rgba(128, 255, 219, 0.35);
+}
+.vs-role-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: 14px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.vs-role-hero.hunter {
+  background: linear-gradient(135deg, rgba(255, 183, 3, 0.28), rgba(239, 71, 111, 0.18));
+  border: 2px solid rgba(255, 209, 102, 0.85);
+}
+.vs-role-hero.prey {
+  background: linear-gradient(135deg, rgba(6, 214, 160, 0.28), rgba(14, 165, 233, 0.2));
+  border: 2px solid rgba(94, 234, 212, 0.85);
+}
+.vs-role-hero-main {
+  font-size: 22px;
+  font-weight: 950;
+  letter-spacing: 0.03em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vs-role-hero.hunter .vs-role-hero-main { color: #fef08a; text-shadow: 0 2px 12px rgba(251, 133, 0, 0.55); }
+.vs-role-hero.prey .vs-role-hero-main { color: #99f6e4; text-shadow: 0 2px 12px rgba(6, 214, 160, 0.55); }
+.vs-role-hero-sub {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+.vs-side.my-side.hunter {
+  border: 2.5px solid #ffd166;
+  background: linear-gradient(180deg, rgba(255, 183, 3, 0.15), rgba(4, 15, 28, 0.84));
+  box-shadow: 0 0 24px rgba(255, 183, 3, 0.22);
+}
+.vs-side.my-side.prey {
+  border: 2.5px solid #2dd4bf;
+  background: linear-gradient(180deg, rgba(6, 214, 160, 0.16), rgba(4, 15, 28, 0.84));
+  box-shadow: 0 0 24px rgba(6, 214, 160, 0.22);
+}
+.vs-side.enemy-side {
+  opacity: 0.86;
+}
+.vs-my-team-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  vertical-align: middle;
+}
+.role-start-splash {
+  position: fixed;
+  top: 20%;
+  left: 50%;
+  transform: translate(-50%, -18px) scale(0.92);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 45;
+  text-align: center;
+  padding: 14px 30px;
+  border-radius: 18px;
+  backdrop-filter: blur(8px);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+.role-start-splash.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+.role-start-splash.hunter {
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.88), rgba(153, 27, 27, 0.84));
+  border: 2.5px solid #fde047;
+  box-shadow: 0 14px 44px rgba(251, 133, 0, 0.45);
+}
+.role-start-splash.prey {
+  background: linear-gradient(135deg, rgba(15, 118, 110, 0.9), rgba(3, 105, 161, 0.86));
+  border: 2.5px solid #5eead4;
+  box-shadow: 0 14px 44px rgba(6, 214, 160, 0.45);
+}
+.rss-title {
+  font-size: 32px;
+  font-weight: 950;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.55);
+}
+.rss-sub {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fef9c3;
+}
+@media (max-width: 640px) {
+  .vs-role-hero { padding: 9px 12px; margin-bottom: 8px; }
+  .vs-role-hero-main { font-size: 17px; }
+  .vs-role-hero-sub { font-size: 12px; }
+  .rss-title { font-size: 23px; }
+}
 
 /* === v9.2: LIVE 3D HOME DIORAMA + CUSTOM SVG CHAR PORTRAITS === */
 #screen-game.home-bg-active {

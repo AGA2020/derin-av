@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=9.3" />
+  <link rel="stylesheet" href="./styles.css?v=9.4" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -220,6 +220,8 @@
 
     <!-- 🔥 SERİ & ÖZEL ANONS BANNERI -->
     <div id="hud-banner" class="hud-banner"></div>
+    <!-- 🎯 TUR BAŞI 2.2 SN BÜYÜK ROL ANONSU (Tıklama geçirgen) -->
+    <div id="role-start-splash" class="role-start-splash"></div>
 
     <!-- HIZLI EMOJİ & TAKIM SİNYAL ÇUBUĞU (3-6, T) -->
     <div class="emote-bar" title="Tekne üstü emoji tepkisi (3-6) ve Takım Sinyali (T)">
@@ -286,11 +288,12 @@
 
     <!-- ⚔️ VS / KARŞILAŞMA EKRANI (TUR BAŞI 5.5 SN) -->
     <div id="overlay-intro" class="overlay">
-      <div class="modal vs-modal">
+      <div id="vs-modal-box" class="modal vs-modal">
         <div class="vs-header">
           <div id="intro-map-title" class="draft-badge">TUR 1/4 · FIRTINA BOĞAZI</div>
           <div class="vs-countdown-wrap">DENİZE AÇILIŞ: <span id="intro-countdown" class="vs-countdown">5</span></div>
         </div>
+        <div id="intro-role-hero" class="vs-role-hero"></div>
         <div id="intro-event-showcase" class="vs-event-showcase" style="display:none"></div>
         <div id="intro-vs-body" class="vs-body teams"></div>
       </div>
@@ -328,7 +331,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v9.3</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v9.4</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -594,7 +597,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./js/main.js?v=9.3"></script>
+  <script type="module" src="./js/main.js?v=9.4"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

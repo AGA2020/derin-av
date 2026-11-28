@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v9.3';
+export const GAME_VERSION = 'v9.4';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,15 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v9.4',
+    notes: [
+      '🎯 0.2 SANİYEDE NET ROL ALGISI (Oyuncu eleştirisi!):',
+      '⚡ VS / Karşılaşma Ekranı Yenilendi: En tepeye kocaman 🎯 BU TUR AVCISIN (Altın tema) veya 🌊 BU TUR AVSIN (Turkuaz tema) başlığı + tüm pencereye rol rengi parıltısı ve kendi takımına SENİN TAKIMIN vurgusu eklendi — artık 5 saniyenin tamamında rahatça rakibin itemlerini okuyabilirsin!',
+      '🚀 Tur Başlangıcı Rol Anonsu: Denize açıldığın ilk 2.2 sn boyunca ekranın üst-ortasında kontrolü engellemeden büyük 🎯 AVCISIN! / 🌊 AVSIN! açılış anonsu belirir.',
+      '🎨 Draft penceresi çerçevesi ve oyun içi üst rol rozeti de Avcı (Altın) / Av (Turkuaz) renkleriyle güçlendirildi.'
+    ]
+  },
   {
     ver: 'v9.3',
     notes: [

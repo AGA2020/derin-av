@@ -18,11 +18,11 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=9.3';
-import { sfx } from './audio.js?v=9.3';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.3';
-import { GameSim } from './sim.js?v=9.3';
-import { SeaRenderer } from './render.js?v=9.3';
+} from './data.js?v=9.4';
+import { sfx } from './audio.js?v=9.4';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.4';
+import { GameSim } from './sim.js?v=9.4';
+import { SeaRenderer } from './render.js?v=9.4';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1137,7 +1137,13 @@ function renderDraftUI() {
     const ev = st.roundEvent ? ROUND_EVENT_MAP[st.roundEvent] : null;
     const evHtml = ev ? `<div class="event-pill-inline" style="border-color:${ev.color};color:${ev.color}">🎲 TUR OLAYI: ${ev.icon} <b>${ev.name}</b> — ${ev.desc}</div>` : '';
     const roleBox = $('draft-role-banner');
-    roleBox.className = `role-banner ${isFfa ? 'hunter' : myRole}`;
+    const roleCls = isFfa ? 'hunter' : myRole;
+    roleBox.className = `role-banner ${roleCls}`;
+    const draftModal = document.querySelector('#overlay-draft .draft-modal');
+    if (draftModal) {
+      draftModal.classList.toggle('role-hunter', roleCls === 'hunter');
+      draftModal.classList.toggle('role-prey', roleCls === 'prey');
+    }
     roleBox.innerHTML = (isCrown
       ? `<strong>👑 ALTIN TAÇ</strong> — Tacı kap, <b>100 puana</b> ilk ulaşan kazanır.`
       : isFfa
@@ -1388,6 +1394,27 @@ function updateHudFromState(st) {
           : '🌊 İZLEYİCİ');
       $('hud-role-pill').className = `hud-role-pill ${me.role === 'ffa' ? 'hunter' : me.role} ${me.alive ? '' : 'dead'}`;
     });
+
+    // 🎯 Tur başı 2.2 sn büyük rol açılış anonsu (oyuncu denize inince anında rolünü görür!)
+    if (st.phase === 'playing') {
+      const splashKey = `${st.round}_${st.mode}_${me.role}`;
+      if (app.roleSplashSeen !== splashKey) {
+        app.roleSplashSeen = splashKey;
+        const spEl = $('role-start-splash');
+        if (spEl) {
+          const isH = me.role === 'hunter' || me.role === 'ffa';
+          const title = isCrown ? '👑 ALTIN TAÇ!' : me.role === 'ffa' ? '💀 HERKES TEK!' : me.role === 'hunter' ? '🎯 AVCISIN!' : '🌊 AVSIN!';
+          const sub = isCrown ? 'Tacı kap ve 100 puana ulaş!' : me.role === 'ffa' ? 'Son ayakta kalan kazanır!' : me.role === 'hunter' ? 'Avları yakala ve suya göm!' : 'Kaç, saklan ve süre bitene kadar hayatta kal!';
+          spEl.className = `role-start-splash ${isH ? 'hunter' : 'prey'} show`;
+          spEl.innerHTML = `<div class="rss-title">${title}</div><div class="rss-sub">${sub}</div>`;
+          clearTimeout(spEl._t);
+          spEl._t = setTimeout(() => spEl.classList.remove('show'), 2200);
+        }
+      }
+    } else if (app.roleSplashSeen) {
+      app.roleSplashSeen = '';
+      $('role-start-splash')?.classList.remove('show');
+    }
 
     // ❤️ BÜYÜK MARİO KALP ÇUBUĞU (maxLives > 1 olduğunda daima net görünür!)
     const maxL = me.maxLives || 1;
@@ -1800,6 +1827,35 @@ function renderIntroVS(st) {
       `;
     };
 
+    const me = (st.players || []).find(p => p.id === app.myId);
+    const myRole = me?.role || 'hunter';
+    const isSolo = st.mode === 'ffa' || st.mode === 'crown';
+    const vsModal = $('vs-modal-box');
+    if (vsModal) {
+      vsModal.classList.toggle('role-hunter', isSolo || myRole === 'hunter');
+      vsModal.classList.toggle('role-prey', !isSolo && myRole === 'prey');
+    }
+    const heroBox = $('intro-role-hero');
+    if (heroBox) {
+      const heroCls = isSolo ? 'hunter' : myRole;
+      const heroMain = st.mode === 'crown'
+        ? '👑 ALTIN TAÇ TURU'
+        : st.mode === 'ffa'
+          ? '💀 HERKES TEK (FFA)'
+          : myRole === 'hunter'
+            ? '🎯 BU TUR AVCISIN!'
+            : '🌊 BU TUR AVSIN!';
+      const heroSub = st.mode === 'crown'
+        ? 'Tacı kap, 100 puana ilk ulaşan kazanır!'
+        : st.mode === 'ffa'
+          ? 'Herkes rakip — son ayakta kalan kazanır!'
+          : myRole === 'hunter'
+            ? (st.mode === '1v1' ? 'Görevin: Avı yakala ve suya göm!' : 'Görevin: Avları yakala ve suya göm!')
+            : 'Görevin: Süre bitene kadar kaç, saklan veya Avcıyı batır!';
+      heroBox.className = `vs-role-hero ${heroCls}`;
+      heroBox.innerHTML = `<div class="vs-role-hero-main">${heroMain}</div><div class="vs-role-hero-sub">${heroSub}</div>`;
+    }
+
     const body = $('intro-vs-body');
     if (st.mode === 'ffa' || st.mode === 'crown') {
       body.className = 'vs-body ffa';
@@ -1810,15 +1866,16 @@ function renderIntroVS(st) {
     } else {
       const hunters = (st.players || []).filter(p => p.role === 'hunter');
       const prey = (st.players || []).filter(p => p.role === 'prey');
+      const iAmHunter = myRole === 'hunter';
       body.className = 'vs-body teams';
       body.innerHTML = `
-        <div class="vs-side hunter">
-          <div class="vs-side-head">🎯 AVCILAR</div>
+        <div class="vs-side hunter ${iAmHunter ? 'my-side' : 'enemy-side'}">
+          <div class="vs-side-head">🎯 AVCILAR ${iAmHunter ? '<span class="vs-my-team-badge">SENİN TAKIMIN</span>' : ''}</div>
           <div class="vs-side-cards">${hunters.map(renderCard).join('')}</div>
         </div>
         <div class="vs-center-emblem">VS</div>
-        <div class="vs-side prey">
-          <div class="vs-side-head">🌊 AVLAR</div>
+        <div class="vs-side prey ${!iAmHunter ? 'my-side' : 'enemy-side'}">
+          <div class="vs-side-head">🌊 AVLAR ${!iAmHunter ? '<span class="vs-my-team-badge">SENİN TAKIMIN</span>' : ''}</div>
           <div class="vs-side-cards">${prey.map(renderCard).join('')}</div>
         </div>
       `;
@@ -2055,7 +2112,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=9.3');
+        const mod = await import('./render3d.js?v=9.4');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
