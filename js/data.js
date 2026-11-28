@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.0';
+export const GAME_VERSION = 'v12.0.1';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -85,6 +85,13 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.0.1',
+    notes: [
+      '🏖️ Bekleme Lobisi (Isınma Koyu) ve Mercan Plajında artık altın kumsala çıkıp palmiyelerin arasında doğrudan koşabilirsin!',
+      '🗺️ 3D minimapta taş rıhtımlar ve ahşap iskeleler artık net biçimde görünür.'
+    ]
+  },
   {
     ver: 'v12.0',
     notes: [

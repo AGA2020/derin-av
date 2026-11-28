@@ -437,6 +437,15 @@ for (const itemDef of FFA_ITEMS) {
   check(!kp.onLand, '[V12.0] Suya atlayınca onLand false olup yüzmeye geçmeli!');
   kSim.toggleDive(kp.id);
   check(kp.submerged === true, '[V12.0] Liman yüzme kanalında SHIFT ile suya dalınabilmeli!');
+
+  // 🏖️ v12.0.1: Bekleme lobisinde (Mercan Plajı) kumsala çıkılabilmeli!
+  const beachLobby = new GameSim();
+  beachLobby.addHuman('b1', 'Plajci');
+  beachLobby.step(0.05);
+  const bpL = beachLobby.players[0];
+  bpL.x = 800; bpL.y = 110;
+  beachLobby.step(0.05);
+  check(bpL.y < beachLobby.currentMap.beach.sandY && bpL.onLand === true, '[V12.0.1] Lobide altın plaj kumsalına çıkılıp koşulabilmeli!');
 }
 
 // 🪙 Uzatma turu adaleti: avcı takımı yazı-tura ile seçilmeli (eskiden 5. tur hep Takım A'ya avcılık veriyordu)
@@ -675,7 +684,7 @@ for (let m = 0; m < 80; m++) {
       // Her 25 karede katı değişmez (invariant) denetimi!
       if (ticks % 25 === 0) {
         const map = sim.currentMap;
-        const minY = map.beach ? map.beach.sandY : 0;
+        const minY = 0;
         for (const p of sim.players) {
           if (!isNum(p.x) || !isNum(p.y) || !isNum(p.vx) || !isNum(p.vy) || !isNum(p.hp) || !isNum(p.breath)) {
             recordChaosErr(`[KAOS m=${m} ${mode}/${map.id}] Oyuncu NaN: ${p.name}`);

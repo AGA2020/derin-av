@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=12.0';
+} from './data.js?v=12.0.1';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -211,6 +211,7 @@ export class GameSim {
   }
 
   _isOnLand(x, y, map) {
+    if (map?.beach && y < map.beach.sandY + 8) return true;
     if (!map?.lands || !map.lands.length) return false;
     for (const ln of map.lands) {
       if (ln.type === 'circle') {
@@ -793,10 +794,12 @@ export class GameSim {
       const mLen = Math.hypot(mx, my);
       if (mLen > 1) { mx /= mLen; my /= mLen; }
 
+      p.onLand = this._isOnLand(p.x, p.y, map);
       let maxSpd = ch.speed * (p.speedBoost > 0 ? Math.max(1.25, p.speedMult) : 1.08);
+      if (p.onLand && !p.submerged) maxSpd *= 1.12;
       if (p.submerged) maxSpd *= 0.72;
       p.moveSpd = maxSpd;
-      const accel = ch.turnBonus ? 11.5 : 8.8;
+      const accel = (p.onLand && !p.submerged) ? 13.5 : (ch.turnBonus ? 11.5 : 8.8);
       if (p.ramActive <= 0 && p.dashTimer <= 0) {
         p.vx += (mx * maxSpd - p.vx) * Math.min(1, accel * dt);
         p.vy += (my * maxSpd - p.vy) * Math.min(1, accel * dt);
@@ -816,11 +819,12 @@ export class GameSim {
         }
       }
 
+      // 🏖️ Oyuncular Isınma Koyunda plaj kumsalına kadar koşabilir! (minY = 34)
       p.x = clamp(p.x + p.vx * dt, 34, WORLD_W - 34);
-      p.y = clamp(p.y + p.vy * dt, minWaterY, WORLD_H - 34);
+      p.y = clamp(p.y + p.vy * dt, 34, WORLD_H - 34);
       this._resolveObstacleCollision(p, p.r, map, true);
       p.x = clamp(p.x, 34, WORLD_W - 34);
-      p.y = clamp(p.y, minWaterY, WORLD_H - 34);
+      p.y = clamp(p.y, 34, WORLD_H - 34);
 
       p.inShallow = Boolean(map.beach && p.y < map.beach.shallowY);
       p.onLand = this._isOnLand(p.x, p.y, map);
@@ -3325,8 +3329,8 @@ export class GameSim {
         }
       }
 
-      // Integrate position (kumsal/plaj varsa kıyı çizgisinden karaya çıkamaz!)
-      const minY = map.beach ? map.beach.sandY + p.r + 2 : p.r + 12;
+      // Integrate position (Mercan Plajı kumsalı artık tamamen yürünebilir!)
+      const minY = p.r + 12;
       p.x = clamp(p.x + p.vx * dt, p.r + 12, WORLD_W - p.r - 12);
       p.y = clamp(p.y + p.vy * dt, minY, WORLD_H - p.r - 12);
       this._resolveObstacleCollision(p, p.r, map, false);

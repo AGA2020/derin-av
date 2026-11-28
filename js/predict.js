@@ -9,7 +9,7 @@
 // Böylece gecikmeli sunucu konumu oyuncuyu "geçmişe" çekmez; kalan küçük
 // model farkı görsel ofsetle yumuşakça erir.
 
-import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=12.0';
+import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=12.0.1';
 
 const SHIP_R = 20;
 const HISTORY_MAX_SEC = 2;
@@ -77,8 +77,14 @@ export function integrateMove(s, mx, my, dt, ctx) {
   s.glide = Math.max(0, s.glide - dt);
 
   if (lobby) {
+    const onLandLobby = Boolean(
+      (map.beach && s.y < map.beach.sandY + 8) ||
+      (map.lands && map.lands.some(ln => ln.type === 'circle'
+        ? Math.hypot(s.x - ln.x, s.y - ln.y) <= ln.r
+        : (s.x >= ln.x && s.x <= ln.x + ln.w && s.y >= ln.y && s.y <= ln.y + ln.h)))
+    );
     if (s.glide <= 0) {
-      const a = Math.min(1, (ch.turnBonus ? 11.5 : 8.8) * dt);
+      const a = Math.min(1, (onLandLobby ? 13.5 : (ch.turnBonus ? 11.5 : 8.8)) * dt);
       s.vx += (mx * maxSpd - s.vx) * a;
       s.vy += (my * maxSpd - s.vy) * a;
     } else {
@@ -92,7 +98,7 @@ export function integrateMove(s, mx, my, dt, ctx) {
         s.vy += cur.dirY * 140 * dt;
       }
     }
-    const minY = map.beach ? map.beach.sandY + 28 : 28;
+    const minY = 34;
     s.x = clamp(s.x + s.vx * dt, 34, WORLD_W - 34);
     s.y = clamp(s.y + s.vy * dt, minY, WORLD_H - 34);
     resolveObstacles(s, ctx.breakables, map, true);
@@ -102,9 +108,12 @@ export function integrateMove(s, mx, my, dt, ctx) {
   }
 
   const onIce = Boolean(map.iceSheets && map.iceSheets.some(sh => Math.hypot(s.x - sh.x, s.y - sh.y) <= sh.r));
-  const onLand = Boolean(map.lands && map.lands.some(ln => ln.type === 'circle'
-    ? Math.hypot(s.x - ln.x, s.y - ln.y) <= ln.r
-    : (s.x >= ln.x && s.x <= ln.x + ln.w && s.y >= ln.y && s.y <= ln.y + ln.h)));
+  const onLand = Boolean(
+    (map.beach && s.y < map.beach.sandY + 8) ||
+    (map.lands && map.lands.some(ln => ln.type === 'circle'
+      ? Math.hypot(s.x - ln.x, s.y - ln.y) <= ln.r
+      : (s.x >= ln.x && s.x <= ln.x + ln.w && s.y >= ln.y && s.y <= ln.y + ln.h)))
+  );
   if (s.glide <= 0) {
     const a = Math.min(1, (onIce ? 2.35 : onLand ? 13.5 : (ch.turnBonus ? 11.5 : 8.5)) * dt);
     s.vx += (mx * maxSpd - s.vx) * a;
@@ -128,7 +137,7 @@ export function integrateMove(s, mx, my, dt, ctx) {
       }
     }
   }
-  const minY = map.beach ? map.beach.sandY + SHIP_R + 2 : SHIP_R + 12;
+  const minY = SHIP_R + 12;
   const minX = SHIP_R + 12;
   const maxX = WORLD_W - SHIP_R - 12;
   const maxY = WORLD_H - SHIP_R - 12;

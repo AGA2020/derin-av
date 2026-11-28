@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.0';
-import { hasLineOfSight } from './sim.js?v=12.0';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.0.1';
+import { hasLineOfSight } from './sim.js?v=12.0.1';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -1001,9 +1001,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=12.0'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=12.0'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=12.0'],
+      ['chest', './vendor/models/pirate/chest.glb?v=12.0.1'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=12.0.1'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=12.0.1'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -1439,7 +1439,7 @@ export class SeaRenderer3D {
         new THREE.BoxGeometry(WORLD_W + 500, 14, b.sandY + 300),
         new THREE.MeshStandardMaterial({ color: '#efd397', roughness: 0.88 })
       );
-      sand.position.set(WORLD_W / 2, 5.5, (b.sandY - 300) / 2);
+      sand.position.set(WORLD_W / 2, 2.0, (b.sandY - 300) / 2);
       sand.receiveShadow = true;
       this.mapGroup.add(sand);
 
@@ -1465,7 +1465,7 @@ export class SeaRenderer3D {
       this.mapGroup.add(lag);
 
       for (const palm of b.palms || []) {
-        const pm = this._cloneGLB('palm', 86, 11, (palm.x * 0.03) % 6.28);
+        const pm = this._cloneGLB('palm', 86, 8.2, (palm.x * 0.03) % 6.28);
         if (pm) {
           pm.position.set(palm.x, 0, palm.y);
           this.mapGroup.add(pm);
@@ -3872,7 +3872,7 @@ export class SeaRenderer3D {
       const targetY = p.submerged
         ? -3.2
         : onLand
-          ? (11.5 + runBounce)
+          ? (13.2 + runBounce)
           : (Math.sin(this.time * 3.8 + sp.x * 0.02) * 1.4) + (riding ? 5 : 0) + (lowHp ? -1.6 : 0);
       rig.diveY += (targetY - rig.diveY) * 0.25;
       const spawnK = anim.spawnT / 0.5;
@@ -3884,7 +3884,7 @@ export class SeaRenderer3D {
       const popScale = spawnK > 0 ? 1 + Math.sin((1 - spawnK) * Math.PI) * 0.18 - spawnK * 0.25 : 1;
       rig.root.scale.setScalar(popScale);
       rig.body.rotation.y = -sp.aim;
-      rig.ring.position.y = onLand ? 9.1 : 3.5;
+      rig.ring.position.y = onLand ? 9.6 : 3.5;
       rig.ring.material.opacity = p.submerged ? 0.92 : 0.78;
       rig.ring.material.color.set(p.submerged ? '#38bdf8' : rig.roleHex);
       if (rig.animParts?.swimCollar) {
@@ -5764,6 +5764,16 @@ export class SeaRenderer3D {
     if (map.beach) {
       ctx.fillStyle = 'rgba(226, 190, 121, 0.72)';
       ctx.fillRect(0, 0, mw, map.beach.sandY * sy);
+    }
+    if (map.lands && map.lands.length) {
+      for (const ln of map.lands) {
+        ctx.fillStyle = ln.kind === 'pier' ? 'rgba(161, 108, 56, 0.78)' : 'rgba(168, 162, 152, 0.72)';
+        if (ln.type === 'circle') {
+          ctx.beginPath(); ctx.arc(ln.x * sx, ln.y * sy, Math.max(3, ln.r * sx), 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillRect(ln.x * sx, ln.y * sy, ln.w * sx, ln.h * sy);
+        }
+      }
     }
     ctx.fillStyle = '#475569';
     for (const obs of map.rocks || []) {
