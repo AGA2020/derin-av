@@ -18,7 +18,7 @@ import {
   SKILL_NODE_MAP,
   SEA_MAPS
 } from '../js/data.js';
-import { GameSim } from '../js/sim.js';
+import { GameSim, LAG_COMP } from '../js/sim.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
@@ -1140,6 +1140,121 @@ try {
   window.mqtt = prevMqtt;
 } catch (err) {
   failures.push(`[SEND] Gönderim hızı testi çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 10. LAG TELAFİSİ (v10.4): misafirin isabeti, rakibin MİSAFİR EKRANINDAKİ konumuna göre
+// ============================================================
+console.log('=== 10: Lag Telafisi ===');
+try {
+  const DT = 1 / 60;
+  const makeDuel = () => {
+    const sim = new GameSim(() => {});
+    sim.addHuman('a', 'Atan');
+    sim.addHuman('b', 'Hedef');
+    sim.switchTeam('b');
+    sim.updateSettings({ mode: 'ffa', mapMode: '0', eventMode: 'off', roundEvents: false, storm: false, powerups: false, barrels: false });
+    sim.startMatch();
+    sim.setPlayerItems('a', ['cutlass', 'kelp_trail'], true);
+    sim.setPlayerItems('b', ['electric_net', 'kelp_trail'], true);
+    for (let i = 0; i < 400 && sim.phase !== 'playing'; i++) sim.step(0.05);
+    const a = sim.players.find(p => p.id === 'a');
+    const b = sim.players.find(p => p.id === 'b');
+    for (const p of [a, b]) Object.assign(p, { vx: 0, vy: 0, shield: 0, mirrorTimer: 0, submerged: false });
+    sim.breakables = []; // rastgele çıkan tahta barikat/fıçı test atışını kesmesin
+    sim.barrels = [];
+    return { sim, a, b };
+  };
+  // b'nin geçmişi: hızla doğuya kayıyor (xAt(t))
+  const fakeHistory = (sim, b, xAt, y) => {
+    sim.lagHist = [];
+    for (let k = 18; k >= 1; k--) {
+      const t = sim.matchTime - k * DT;
+      sim.lagHist.push({ t, pos: { b: [xAt(t), y], a: [0, 0] } });
+    }
+    b.x = xAt(sim.matchTime);
+    b.y = y;
+  };
+
+  // (a) Geri sarma süreleri ve tavanlar
+  {
+    const { sim } = makeDuel();
+    sim.setInput('a', { mx: 0, my: 0, aim: 0, seq: 1, vd: 100, rtt: 200 });
+    check(sim._lagRewindMs('a', 'proj') === 100, '[LAGCOMP] Mermi: görüntü gecikmesi kadar geri sarılmalı');
+    check(sim._lagRewindMs('a', 'melee') === LAG_COMP.meleeMaxMs, '[LAGCOMP] Kılıç: gecikme + ping, tavanla sınırlı');
+    sim.setInput('a', { mx: 0, my: 0, aim: 0, seq: 2, vd: 999, rtt: 0 });
+    check(sim._lagRewindMs('a', 'proj') === LAG_COMP.projMaxMs, '[LAGCOMP] Uçuk görüntü gecikmesi tavanla sınırlanmalı (hile koruması)');
+    sim.setInput('a', { mx: 0, my: 0, aim: 0, seq: 3 });
+    check(sim._lagRewindMs('a', 'proj') === 0 && sim._lagRewindMs('nobody', 'melee') === 0, '[LAGCOMP] Kurucu/bot/eski istemci: geri sarma yok');
+  }
+
+  // (b) Geçmiş kaydı adımlarla dolar, sınırlı kalır ve ara değer doğru çıkar
+  {
+    const { sim, b } = makeDuel();
+    const y = b.y;
+    let ok = true;
+    for (let i = 0; i < 30; i++) {
+      b.x = 500 + 600 * sim.matchTime; b.y = y; b.vx = 0; b.vy = 0;
+      sim.step(DT);
+      if (sim.lagHist.length > Math.ceil(LAG_COMP.historySec / DT) + 3) ok = false;
+    }
+    check(ok, `[LAGCOMP] Geçmiş ~${LAG_COMP.historySec * 1000} ms ile sınırlı kalmalı (${sim.lagHist.length} kayıt)`);
+    const want = 500 + 600 * (sim.matchTime - 0.1);
+    const got = sim._rewoundPos(b, 100);
+    check(Math.abs(got.x - want) < 2, `[LAGCOMP] 100 ms önceki konum doğru ara değerlenmeli (${got.x.toFixed(1)} ≈ ${want.toFixed(1)})`);
+    // Işınlanma (yeniden doğma) arasında ara değer uydurulmaz
+    sim.lagHist.push({ t: sim.matchTime - 0.001, pos: { b: [3000, y] } });
+    const tp = sim._rewoundPos(b, 1);
+    check(Math.abs(tp.x - 3000) < 1 || Math.abs(tp.x - b.x) < 1, '[LAGCOMP] Işınlanmada iki konum arası "kayma" uydurulmamalı');
+  }
+
+  // (c) Mermi: misafirin ekranında rakibin TAM ÜSTÜNDE olan mermi isabet eder
+  const projTrial = (vd) => {
+    const { sim, a, b } = makeDuel();
+    sim.setInput('a', { mx: 0, my: 0, aim: 0, seq: 1, vd, rtt: 180 });
+    sim.setInput('b', { mx: 0, my: 0, aim: 0, seq: 1 });
+    const y = 300; // açık su (kaya/fıçı yok)
+    const X0 = 800;
+    const tHit = sim.matchTime + DT - 0.1; // adım sonrası saate göre 100 ms önce
+    fakeHistory(sim, b, (t) => X0 + 600 * (t - tHit), y); // şimdi rakip ~70 px ileride
+    a.x = 500; a.y = y;
+    sim.projectiles.push({ id: 99999, ownerId: 'a', team: a.team, kind: 'ball', itemId: 'flintlock', x: X0, y, vx: 0, vy: 0, r: 6, damage: 20, knockback: 0, traveled: 0, maxDist: 400, bouncesLeft: 0, color: '#fff' });
+    const hp0 = b.hp + (b.breath || 0); // hasar önce nefes barından düşer
+    sim.step(DT);
+    return { hit: b.hp + (b.breath || 0) < hp0, gone: !sim.projectiles.some(pr => pr.id === 99999) };
+  };
+  const withComp = projTrial(100);
+  const noComp = projTrial(0);
+  check(withComp.hit && withComp.gone, '[LAGCOMP] Misafirin ekranında isabet eden mermi kurucuda da isabet etmeli');
+  check(!noComp.hit, '[LAGCOMP] (karşılaştırma) Telafi olmadan aynı mermi ıskalıyordu');
+
+  // (d) Kılıç: misafirin ekranında menzildeki rakibe savuruş isabet eder
+  const meleeTrial = (vd, rtt) => {
+    const { sim, a, b } = makeDuel();
+    sim.setInput('a', { mx: 0, my: 0, aim: 0, seq: 1, vd, rtt });
+    const y = 300; // açık su (kaya/fıçı yok)
+    a.x = 700; a.y = y;
+    const T = sim.matchTime - 0.2; // misafir rakibi 200 ms geriden görüyor (gecikme 90 + ping 110)
+    fakeHistory(sim, b, (t) => 760 + 1200 * (t - T), y); // görülen anda 60 px önünde, şimdi ~300 px uzakta
+    const hp0 = b.hp + (b.breath || 0); // hasar önce nefes barından düşer
+    sim.triggerItem('a', 0, 0);
+    return b.hp + (b.breath || 0) < hp0;
+  };
+  check(meleeTrial(90, 110), '[LAGCOMP] Misafirin ekranında menzildeki rakibe kılıç isabet etmeli');
+  check(!meleeTrial(0, 0), '[LAGCOMP] (karşılaştırma) Telafi olmadan aynı savuruş ıskalıyordu');
+
+  // (e) İstemci, rakipleri ne kadar geriden çizdiğini ölçer (input'la kurucuya gider)
+  {
+    const it = new SnapshotInterpolator();
+    for (let i = 0; i < 90; i++) {
+      const ts = 10000 + i * 33;
+      it.push({ ts, players: [], projectiles: [] }, ts + 80);
+      it.view(ts + 80 + 10, 'me');
+    }
+    check(it.viewLag >= it.minDelay * 0.6 && it.viewLag <= it.maxDelay + 40, `[LAGCOMP] Görüntü gecikmesi akıcılık gecikmesiyle uyumlu olmalı (${it.viewLag.toFixed(0)} ms, gecikme ${it.delay.toFixed(0)})`);
+  }
+} catch (err) {
+  failures.push(`[LAGCOMP] Lag telafisi testi çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

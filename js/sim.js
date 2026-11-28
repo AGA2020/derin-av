@@ -22,7 +22,18 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=10.3';
+} from './data.js?v=10.4';
+
+// 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
+// Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
+// Tavanlar, vurulan oyuncunun "köşeyi döndüm ama yine vuruldum" hissini sınırlar.
+export const LAG_COMP = {
+  projMaxMs: 150, // mermi: yalnız görüntü gecikmesi (kendi mermisi zaten en yeni paketten çizilir)
+  meleeMaxMs: 220, // kılıç/kürek: görüntü gecikmesi + ping (tuşa basış kurucuya ping/2 sonra ulaşır)
+  minMs: 8,
+  historySec: 0.3,
+  teleportDist: 180
+};
 
 const BOT_NAMES = ['Korsan Bot', 'Reis Bot', 'Yunus Bot', 'Martı Bot', 'Tayfa Bot', 'Fırtına Bot'];
 // 2v2 / 1v1 takım modları ilk 4 slotu kullanır; FFA & Altın Taç 6 slotun hepsini açar.
@@ -192,6 +203,7 @@ export class GameSim {
     this.floatTexts = []; // power-up / kalkan / batma metinleri
     this.feed = []; // kill/event feed
     this.inputs = {}; // playerId -> { mx, my, aim }
+    this.lagHist = []; // 🎯 lag telafisi: son ~300 ms'nin tekne konumları [{ t, pos: { id: [x, y] } }]
     this._nextEntityId = 1;
   }
 
@@ -492,6 +504,7 @@ export class GameSim {
     this.mapIndex = 3;
     this.players = [];
     this.projectiles = [];
+    this.lagHist = [];
     this.traps = [];
     this.zones = [];
     this.decoys = [];
@@ -1031,6 +1044,7 @@ export class GameSim {
     this.phase = 'intro';
     this.phaseTimer = this.roundEvent ? 6.0 : 4.0;
     this.projectiles = [];
+    this.lagHist = [];
     this.traps = [];
     this.zones = [];
     this.decoys = [];
@@ -1373,8 +1387,59 @@ export class GameSim {
       aim: Number.isFinite(input.aim) ? input.aim : 0,
       // İstemci tahmini uzlaştırması: hangi input'un ne kadar simüle edildiği snapshot'ta geri yollanır
       seq,
-      age: 0
+      age: 0,
+      // 🎯 Lag telafisi: misafirin rakipleri ne kadar geriden gördüğü (ms) ve ping'i
+      vd: Number.isFinite(input.vd) ? clamp(input.vd, 0, 400) : 0,
+      rtt: Number.isFinite(input.rtt) ? clamp(input.rtt, 0, 600) : 0
     };
+  }
+
+  // ---- 🎯 LAG TELAFİSİ ----
+  // Her oynanan tick'in başında (önceki tick sonundaki) tekne konumları saklanır.
+  _recordLagHistory() {
+    const pos = {};
+    for (const p of this.players) pos[p.id] = [p.x, p.y];
+    this.lagHist.push({ t: this.matchTime, pos });
+    const cut = this.matchTime - LAG_COMP.historySec;
+    while (this.lagHist.length > 2 && this.lagHist[1].t <= cut) this.lagHist.shift();
+  }
+
+  // Sahibin isabetleri ne kadar geriye sarılarak kontrol edilmeli (ms). Botlar ve kurucu: 0.
+  _lagRewindMs(ownerId, kind) {
+    const inp = ownerId ? this.inputs[ownerId] : null;
+    if (!inp || !inp.vd) return 0;
+    const ms = kind === 'melee'
+      ? Math.min(LAG_COMP.meleeMaxMs, inp.vd + (inp.rtt || 0))
+      : Math.min(LAG_COMP.projMaxMs, inp.vd);
+    return ms >= LAG_COMP.minMs ? ms : 0;
+  }
+
+  // Oyuncunun `ms` önceki konumu (geçmiş kayıtlar arasında ara değer). Kayıt yoksa / ışınlandıysa şimdiki ya da en yakın kayıt.
+  _rewoundPos(p, ms) {
+    const cur = { x: p.x, y: p.y };
+    if (!ms || !this.lagHist.length) return cur;
+    const T = this.matchTime - ms / 1000;
+    const H = this.lagHist;
+    let bi = H.length; // T'den sonraki ilk kayıt (yoksa şimdiki konum)
+    for (let i = 0; i < H.length; i++) {
+      if (H[i].t > T) { bi = i; break; }
+    }
+    if (bi === 0) {
+      const o = H[0].pos[p.id];
+      return o ? { x: o[0], y: o[1] } : cur;
+    }
+    const a = H[bi - 1];
+    const ap = a.pos[p.id];
+    if (!ap) return cur;
+    const bt = bi < H.length ? H[bi].t : this.matchTime;
+    const bp = bi < H.length ? H[bi].pos[p.id] : [p.x, p.y];
+    if (!bp) return { x: ap[0], y: ap[1] };
+    const u = bt > a.t ? Math.max(0, Math.min(1, (T - a.t) / (bt - a.t))) : 1;
+    if (Math.hypot(bp[0] - ap[0], bp[1] - ap[1]) > LAG_COMP.teleportDist) {
+      const pick = u < 0.5 ? ap : bp;
+      return { x: pick[0], y: pick[1] };
+    }
+    return { x: ap[0] + (bp[0] - ap[0]) * u, y: ap[1] + (bp[1] - ap[1]) * u };
   }
 
   // Item kullanımından doğan sesler kimin kullandığını (by) taşır: misafir kendi atış sesini
@@ -1847,14 +1912,17 @@ export class GameSim {
     // 2. Hit enemy players within arc & range
     const isAmbush = def.ambushCrit && (p.inFog || p.inInk || (p.diveCd || 0) > 0.45);
     let hitAnyPlayer = false;
+    // 🎯 Lag telafisi: misafir rakibi ekranında nerede gördüyse ona göre (vuran kendi konumunda)
+    const rewindMs = this._lagRewindMs(p.id, 'melee');
     for (const other of this.players) {
       if (!other.alive || other.team === p.team) continue;
       if (other.submerged && !def.hitsSubmerged) continue;
-      const d = dist(p.x, p.y, other.x, other.y);
+      const op = this._rewoundPos(other, rewindMs);
+      const d = dist(p.x, p.y, op.x, op.y);
       if (d > def.range + other.r) continue;
-      const aToOther = angleBetween(p.x, p.y, other.x, other.y);
+      const aToOther = angleBetween(p.x, p.y, op.x, op.y);
       if (d > 24 && normDiff(aToOther - angle) > halfArc) continue;
-      if (!hasLineOfSight(map, p.x, p.y, other.x, other.y)) continue;
+      if (!hasLineOfSight(map, p.x, p.y, op.x, op.y)) continue;
 
       hitAnyPlayer = true;
       let dmg = Math.round(def.damage * dmgMult);
@@ -2310,6 +2378,7 @@ export class GameSim {
   }
 
   step(dt) {
+    if (this.phase === 'playing') this._recordLagHistory();
     this.matchTime += dt;
 
     if (this.phase === 'lobby') {
@@ -3318,9 +3387,12 @@ export class GameSim {
 
       // Player hit (yüzey mermileri su altındakilerin üstünden geçer!)
       if (!dead) {
+        // 🎯 Lag telafisi: misafirin mermisi rakibin misafir ekranındaki konumuna göre isabet eder
+        const rewindMs = this._lagRewindMs(pr.ownerId, 'proj');
         for (const p of this.players) {
           if (!p.alive || p.submerged || p.team === pr.team) continue;
-          if (dist(pr.x, pr.y, p.x, p.y) <= pr.r + p.r) {
+          const tp = rewindMs ? this._rewoundPos(p, rewindMs) : p;
+          if (dist(pr.x, pr.y, tp.x, tp.y) <= pr.r + p.r) {
             // 🪞 AYNA KALKANI: Gelen mermiyi %100 engelleyip aynen GERİ SEKTİRİR!
             if (p.mirrorTimer > 0) {
               p.mirrorTimer = 0;

@@ -18,13 +18,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.3';
-import { sfx } from './audio.js?v=10.3';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.3';
-import { GameSim } from './sim.js?v=10.3';
-import { SeaRenderer } from './render.js?v=10.3';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.3';
-import { SnapshotInterpolator } from './interp.js?v=10.3';
+} from './data.js?v=10.4';
+import { sfx } from './audio.js?v=10.4';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.4';
+import { GameSim } from './sim.js?v=10.4';
+import { SeaRenderer } from './render.js?v=10.4';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.4';
+import { SnapshotInterpolator } from './interp.js?v=10.4';
 import {
   FrameStats,
   PingStats,
@@ -34,7 +34,7 @@ import {
   addGuestSample,
   addHostSample,
   mergeNetAgg
-} from './netstats.js?v=10.3';
+} from './netstats.js?v=10.4';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -2403,7 +2403,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.3');
+        const mod = await import('./render3d.js?v=10.4');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2520,7 +2520,8 @@ function sendClientInputNow(extra = null) {
   const seq = predictor.nextSeq();
   app.net?.send({
     type: 'input',
-    input: { mx: mv.mx, my: mv.my, aim: Number(app.localAim.toFixed(2)), seq },
+    // vd/rtt: host lag telafisi — rakipleri ne kadar geriden gördüğüm (ms) ve ping'im
+    input: { mx: mv.mx, my: mv.my, aim: Number(app.localAim.toFixed(2)), seq, vd: Math.round(interp.viewLag || 0), rtt: app.pingMs || 0 },
     ...(extra || {})
   });
 }

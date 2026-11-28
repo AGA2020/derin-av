@@ -58,6 +58,8 @@ export class SnapshotInterpolator {
     this.lastNow = null;
     // 📊 Ölçüm: kaç karede paket yetişmedi de ileri tahmin yapıldı
     this.stats = { views: 0, extrap: 0 };
+    // 🎯 Rakipler kendi mermilerimize göre ne kadar geriden çiziliyor (ms) → host lag telafisi için
+    this.viewLag = 0;
   }
 
   push(state, recvNow) {
@@ -123,10 +125,14 @@ export class SnapshotInterpolator {
   // teknenin (selfPos) üzerine oturtulur. Böylece ateş tepkisi interpolasyon gecikmesi kadar hızlanır.
   view(now, myId, selfPos = null) {
     const v = this._delayedView(now, myId);
-    if (!v || !myId) return v;
+    if (!v) return v;
     const newest = this.buf[this.buf.length - 1];
+    const ownAheadMs = Math.max(0, Math.min(OWN_EXTRAPOLATE_MS, now - newest.recv));
+    // Kendi mermimiz host zamanında (newest.ts + ownAheadMs) noktasında, rakipler `clock` noktasında çizilir
+    this.viewLag = Math.max(0, newest.ts + ownAheadMs - this.clock);
+    if (!myId) return v;
     const ns = newest.state;
-    const sec = Math.max(0, Math.min(OWN_EXTRAPOLATE_MS, now - newest.recv)) / 1000;
+    const sec = ownAheadMs / 1000;
     const ownProj = (ns.projectiles || []).filter(pr => pr.ownerId === myId).map(pr => extrapolateEntity(pr, sec));
     const ownSwings = (ns.meleeSwings || []).filter(ms => ms.ownerId === myId)
       .map(ms => (selfPos ? { ...ms, x: selfPos.x, y: selfPos.y } : ms));
