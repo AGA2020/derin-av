@@ -22,7 +22,18 @@ import { GameSim } from '../js/sim.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
-import { packMessage, unpackMessage } from '../js/net.js';
+import { packMessage, unpackMessage, NetClient } from '../js/net.js';
+import {
+  RollingRate,
+  FrameStats,
+  PingStats,
+  grade,
+  diagnose,
+  emptyNetAgg,
+  addGuestSample,
+  addHostSample,
+  mergeNetAgg
+} from '../js/netstats.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -910,6 +921,155 @@ try {
   check(viewsDrawn === 40, `[INTERP] Ara değerlenmiş görüntü renderer'a verilemedi (${viewsDrawn}/40)`);
 } catch (err) {
   failures.push(`[INTERP/NET] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 7. ÖLÇÜM EKRANI & AĞ TELEMETRİSİ (v10.2)
+// ============================================================
+console.log('=== 7: Ölçüm Ekranı & Ağ Telemetrisi ===');
+try {
+  const rr = new RollingRate(2000);
+  for (let t = 0; t < 3000; t += 50) rr.add(t, 100); // 20 olay/sn × 100 bayt
+  check(Math.abs(rr.perSec(3000) - 2000) < 120, `[STATS] RollingRate ~2000 B/sn olmalı (${rr.perSec(3000).toFixed(0)})`);
+  check(rr.perSec(10000) === 0, '[STATS] Pencere dışı olaylar düşmeli');
+
+  const fs2 = new FrameStats(2000);
+  let tt = 0;
+  for (let i = 0; i < 120; i++) { const d = i === 60 ? 95 : 1000 / 60; tt += d; fs2.add(tt, d); }
+  check(fs2.fps > 50 && fs2.fps < 61, `[STATS] FPS ~58 olmalı (${fs2.fps.toFixed(1)})`);
+  check(Math.round(fs2.worstMs) === 95, `[STATS] En kötü kare 95ms yakalanmalı (${fs2.worstMs})`);
+
+  const ps = new PingStats(5);
+  [100, 120, 100, 140, 100, 100].forEach(v => ps.add(v));
+  check(Math.round(ps.avg) === 112 && Math.round(ps.jitter) === 25, `[STATS] Ping ort/dalgalanma hatalı (${ps.avg}, ${ps.jitter})`);
+
+  check(grade('ping', 60) === 'good' && grade('ping', 150) === 'warn' && grade('ping', 300) === 'bad', '[STATS] Ping notlaması hatalı');
+  check(grade('fps', 58) === 'good' && grade('fps', 40) === 'warn' && grade('fps', 20) === 'bad', '[STATS] FPS notlaması (büyük iyi) hatalı');
+  check(grade('ping', null) === 'na', '[STATS] Ölçülmemiş değer "na" olmalı');
+
+  // Teşhis: en baskın sorunu söylemeli
+  const ok = diagnose({ role: 'client', ping: 50, jitter: 5, extrapPct: 0.5, stateRate: 28, fps: 60, worstFrame: 20, correction: 1 });
+  check(ok.level === 'good', `[DX] Sağlıklı bağlantı "good" olmalı: ${JSON.stringify(ok)}`);
+  const lowFps = diagnose({ role: 'client', ping: 50, jitter: 5, extrapPct: 0.5, stateRate: 28, fps: 22, worstFrame: 90 });
+  check(lowFps.level === 'bad' && lowFps.text.includes('FPS'), `[DX] Düşük FPS teşhis edilmeli: ${lowFps.text}`);
+  const wifi = diagnose({ role: 'client', ping: 70, jitter: 60, extrapPct: 14, stateRate: 26, fps: 60, worstFrame: 20 });
+  check(wifi.text.includes('dalgalı'), `[DX] Dalgalı bağlantı teşhis edilmeli: ${wifi.text}`);
+  const starve = diagnose({ role: 'client', ping: 300, jitter: 10, extrapPct: 2, stateRate: 6, fps: 60, worstFrame: 20 });
+  check(starve.text.includes('paket az'), `[DX] Paket azlığı yüksek pingden önce gelmeli: ${starve.text}`);
+  const hostBad = diagnose({ role: 'host', fps: 60, worstFrame: 20, tickRate: 30, tickGap: 140 });
+  check(hostBad.level === 'bad' && hostBad.text.includes('kurucusu'), `[DX] Zorlanan kurucu teşhis edilmeli: ${hostBad.text}`);
+
+  // Telemetri toplama + birleştirme
+  const ag = emptyNetAgg();
+  addGuestSample(ag, { ping: 60, jitter: 8, fps: 60, extrapPct: 1 });
+  addGuestSample(ag, { ping: 200, jitter: 30, fps: 25, extrapPct: 9 });
+  addGuestSample(ag, { ping: null }); // ölçülmemiş → sayılmaz
+  addHostSample(ag, { fps: 58, tickGap: 25, tickRate: 60 });
+  addHostSample(ag, { fps: 40, tickGap: 150, tickRate: 35 });
+  check(ag.samples === 2 && ag.pingSum === 260 && ag.ping.lt80 === 1 && ag.ping.lt250 === 1, `[TELEM] Misafir örnekleri hatalı: ${JSON.stringify(ag)}`);
+  check(ag.fps.ge50 === 1 && ag.fps.lt30 === 1 && ag.hostSamples === 2 && ag.hostStruggling === 1, '[TELEM] FPS/kurucu sayımları hatalı');
+  addHostSample(ag, { fps: null, tickGap: 20, tickRate: 60 }); // arka plandaki kurucu: FPS ölçülemez
+  check(ag.hostSamples === 3 && ag.hostFpsCount === 2 && ag.hostFpsSum === 98, '[TELEM] Ölçülemeyen kurucu FPS ortalamayı bozmamalı');
+  const merged = mergeNetAgg(mergeNetAgg(emptyNetAgg(), ag), ag);
+  check(merged.samples === 4 && merged.ping.lt80 === 2 && merged.hostStruggling === 2 && merged.hostFpsCount === 4, '[TELEM] Bulut birleştirme hatalı');
+  check(mergeNetAgg(emptyNetAgg(), undefined).samples === 0, '[TELEM] Eski (net alanı olmayan) kayıtlarla birleştirme çökmemeli');
+
+  // İnterpolatör: paket yetişmeyen kareler sayılmalı
+  const ip5 = new SnapshotInterpolator();
+  ip5.push({ ts: 0, phase: 'playing', players: [] }, 0);
+  ip5.push({ ts: 35, phase: 'playing', players: [] }, 35);
+  ip5.view(40, 'me');
+  ip5.view(40 + 400, 'me'); // çok ileri → ileri tahmin
+  check(ip5.stats.views === 2 && ip5.stats.extrap >= 1, `[STATS] İleri tahmin sayacı hatalı: ${JSON.stringify(ip5.stats)}`);
+} catch (err) {
+  failures.push(`[STATS] Ölçüm testi çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 8. MİSAFİR KURUCUNUN SUNUCUSUNU BULUR (v10.2) — sahte MQTT ile
+// Eski hata: misafirin HiveMQ bağlantısı yavaşsa EMQX'e geçiyor, HiveMQ'daki kurucuyu hiç göremiyordu.
+// ============================================================
+console.log('=== 8: Misafir İki Sunucuda Kurucuyu Arar ===');
+try {
+  class FakeCli {
+    constructor(url) { this.url = url; this.handlers = {}; this.published = []; this.ended = false; this.subs = []; }
+    on(ev, fn) { (this.handlers[ev] ||= []).push(fn); return this; }
+    emit(ev, ...a) { (this.handlers[ev] || []).forEach(f => f(...a)); }
+    subscribe(topic, _opts, cb) { this.subs.push(topic); if (cb) cb(null); }
+    publish(topic, data) { this.published.push({ topic, msg: JSON.parse(String(data)) }); }
+    end() { this.ended = true; }
+  }
+  const made = [];
+  globalThis.window = globalThis.window || {};
+  const prevMqtt = window.mqtt;
+  window.mqtt = { connect: (url) => { const c = new FakeCli(url); made.push(c); return c; } };
+  const flush = () => new Promise(r => setTimeout(r, 0));
+  const hostPacket = (o) => Buffer.from(JSON.stringify({ ...o, from: 'host_x' }));
+
+  const statuses = [];
+  const got = [];
+  const nc = new NetClient({ onStatus: (s) => statuses.push(s), onMessage: (m) => got.push(m) });
+  nc.connect('ab12', false);
+  check(made.length === 2 && made[0].url.includes('hivemq') && made[1].url.includes('emqx'), `[BROKER] Misafir iki sunucuya birden bağlanmalı (${made.map(c => c.url)})`);
+  const [hive, emqx] = made;
+
+  // EMQX hızlı bağlanır → 'connected' bir kez, join EMQX'e gider; HiveMQ hâlâ bağlanıyor
+  emqx.emit('connect');
+  check(statuses.filter(s => s === 'connected').length === 1, '[BROKER] İlk hazır sunucuda "connected" bir kez bildirilmeli');
+  nc.send({ type: 'join', name: 'Misafir' });
+  await flush();
+  check(emqx.published.some(p => p.msg.type === 'join' && p.topic.endsWith('/AB12/c2h')), '[BROKER] join hazır sunucuya (EMQX) gitmeli');
+  check(nc.isStillSearching() === true, '[BROKER] Diğer sunucu bağlanırken arama sürüyor sayılmalı');
+
+  // HiveMQ geç bağlanır → bekleyen join ona da tekrar yollanır (ikinci "connected" yok)
+  hive.emit('connect');
+  check(hive.published.some(p => p.msg.type === 'join'), '[BROKER] Geç bağlanan sunucuya join tekrar yollanmalı');
+  check(statuses.filter(s => s === 'connected').length === 1, '[BROKER] Geç sunucu ikinci kez "connected" bildirmemeli');
+  check(nc.isStillSearching() === false, '[BROKER] İki sunucu da hazırken "hâlâ bağlanıyor" denmemeli');
+
+  // Kurucu HiveMQ'da cevap verir → HiveMQ kazanır, EMQX kapanır
+  hive.emit('message', 'derinav2v2/r/AB12/h2c', hostPacket({ type: 'lobby', phase: 'lobby' }));
+  await flush();
+  check(got.length === 1 && got[0].type === 'lobby', '[BROKER] Kurucunun ilk paketi iletilmeli');
+  check(nc.client === hive && nc.brokerIndex === 0 && emqx.ended && !hive.ended, '[BROKER] Kurucunun sunucusu (HiveMQ) seçilmeli, diğeri kapanmalı');
+
+  // Artık her şey yalnızca kurucunun sunucusuna gider
+  const hiveBefore = hive.published.length;
+  const emqxBefore = emqx.published.length;
+  nc.send({ type: 'input', input: { mx: 1, my: 0 } });
+  await flush();
+  check(hive.published.length === hiveBefore + 1 && emqx.published.length === emqxBefore, '[BROKER] Seçimden sonra mesajlar sadece kurucunun sunucusuna gitmeli');
+
+  // Kapanan sunucudan gelen geç paket yok sayılır; kazanan yeniden bağlanınca tekrar join için "connected"
+  emqx.emit('message', 'derinav2v2/r/AB12/h2c', hostPacket({ type: 'lobby' }));
+  await flush();
+  check(got.length === 1, '[BROKER] Kapatılan sunucudan gelen paket işlenmemeli');
+  hive.emit('connect');
+  check(statuses.filter(s => s === 'connected').length === 2, '[BROKER] Kurucunun sunucusuna yeniden bağlanınca tekrar "connected" (yeniden join) bildirilmeli');
+  nc.disconnect();
+  check(hive.ended, '[BROKER] disconnect tüm bağlantıları kapatmalı');
+
+  // İki sunucu da başarısız → hata
+  made.length = 0;
+  const st2 = [];
+  const nc2 = new NetClient({ onStatus: (s) => st2.push(s), onMessage: () => {} });
+  nc2.connect('CD34', false);
+  made[0].emit('error');
+  check(!st2.includes('error'), '[BROKER] Tek sunucu hatası hemen "bağlanılamadı" dememeli');
+  made[1].emit('error');
+  check(st2.includes('error'), '[BROKER] İki sunucu da başarısızsa hata bildirilmeli');
+  nc2.disconnect();
+
+  // Kurucu yolu değişmedi: tek sunucu, c2h dinler
+  made.length = 0;
+  const nc3 = new NetClient({ onStatus: () => {}, onMessage: () => {} });
+  nc3.connect('EF56', true);
+  made[0].emit('connect');
+  check(made.length === 1 && made[0].subs[0] === 'derinav2v2/r/EF56/c2h', '[BROKER] Kurucu tek sunucuya bağlanıp c2h dinlemeli');
+  nc3.disconnect();
+  window.mqtt = prevMqtt;
+} catch (err) {
+  failures.push(`[BROKER] Sunucu arama testi çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

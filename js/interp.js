@@ -56,6 +56,8 @@ export class SnapshotInterpolator {
     this.delay = 70;
     this.clock = null; // çizim zamanı (host saatinde); asla geri gitmez
     this.lastNow = null;
+    // 📊 Ölçüm: kaç karede paket yetişmedi de ileri tahmin yapıldı
+    this.stats = { views: 0, extrap: 0 };
   }
 
   push(state, recvNow) {
@@ -140,9 +142,11 @@ export class SnapshotInterpolator {
     let i = 0;
     while (i < n && this.buf[i].ts < rt) i++;
 
+    this.stats.views += 1;
     if (i === 0) return { ...this.buf[0].state, __interp: true };
 
     if (i === n) {
+      this.stats.extrap += 1;
       // Yeni paket gecikti: en son durumu kısa süre hızla ileri taşı
       const b = this.buf[n - 1];
       const sec = Math.min(MAX_EXTRAPOLATE_MS, rt - b.ts) / 1000;

@@ -18,13 +18,23 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.1';
-import { sfx } from './audio.js?v=10.1';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=10.1';
-import { GameSim } from './sim.js?v=10.1';
-import { SeaRenderer } from './render.js?v=10.1';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.1';
-import { SnapshotInterpolator } from './interp.js?v=10.1';
+} from './data.js?v=10.2';
+import { sfx } from './audio.js?v=10.2';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=10.2';
+import { GameSim } from './sim.js?v=10.2';
+import { SeaRenderer } from './render.js?v=10.2';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.2';
+import { SnapshotInterpolator } from './interp.js?v=10.2';
+import {
+  FrameStats,
+  PingStats,
+  grade,
+  diagnose,
+  emptyNetAgg,
+  addGuestSample,
+  addHostSample,
+  mergeNetAgg
+} from './netstats.js?v=10.2';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -150,6 +160,7 @@ function mergeTelemetryList(list) {
     for (const [k, v] of Object.entries(t.skills || {})) {
       out.skills[k] = (out.skills[k] || 0) + (v || 0);
     }
+    if (t.net) out.net = mergeNetAgg(out.net || emptyNetAgg(), t.net);
   }
   return out;
 }
@@ -220,6 +231,7 @@ function recordRoundTelemetry(ev) {
       t.skills[skId] = (t.skills[skId] || 0) + 1;
     }
   }
+  recordNetTelemetry(t); // 📡 odadaki herkesin bağlantı kalitesi (ping, FPS, paket yetişmeme)
   try { localStorage.setItem(key, JSON.stringify(t)); } catch (_) {}
   // Cloud retained MQTT sync — SADECE gerçek PvP (host başına ayrı kanal, kimse başkasının verisini ezmez!)
   if (isPvp) app.net?.publishRetained(`${TELEM_PREFIX}/${getHostUid()}`, t);
@@ -283,7 +295,30 @@ function renderTelemetryBody(t, cloudStatus) {
     <div class="telem-list">
       ${charRows.map(r => `<div class="telem-row ${r.picks === 0 ? 'zero' : ''}"><span>${r.name}</span><span>${r.picks} seçim · %${r.wr} WR</span></div>`).join('')}
     </div>
+    ${renderNetTelemetry(t.net)}
   `;
+}
+
+// 📡 Gerçek maçlardaki bağlantı kalitesi (v10.2+ kurucuların tur sonu örnekleri)
+function renderNetTelemetry(net) {
+  if (!net || (!net.samples && !net.hostSamples)) {
+    return `<h4 class="telem-h">📡 Bağlantı Kalitesi</h4><div class="telem-list"><div class="telem-row zero"><span>Henüz veri yok (v10.2+ online maçlarda tur sonunda toplanır)</span><span></span></div></div>`;
+  }
+  const n = net.samples || 0;
+  const pct = (v) => (n > 0 ? Math.round(((v || 0) / n) * 100) : 0);
+  const avg = (sum, cnt) => (cnt > 0 ? Math.round(sum / cnt) : '—');
+  const hn = net.hostSamples || 0;
+  const rows = [
+    ['Misafir örneği (oyuncu × tur)', n],
+    ['Ortalama ping', `${avg(net.pingSum, n)} ms`],
+    ['Ping dağılımı', `<80: %${pct(net.ping?.lt80)} · 80-150: %${pct(net.ping?.lt150)} · 150-250: %${pct(net.ping?.lt250)} · 250+: %${pct(net.ping?.ge250)}`],
+    ['Ortalama dalgalanma', `${avg(net.jitterSum, n)} ms`],
+    ['Paket yetişmedi (ort.)', `%${n > 0 ? (net.extrapSum / n).toFixed(1) : '—'}`],
+    ['Misafir FPS', `ort. ${avg(net.fpsSum, n)} · <30: %${pct(net.fps?.lt30)} · 30-50: %${pct(net.fps?.lt50)}`],
+    ['Kurucu FPS / en uzun simülasyon arası', `${avg(net.hostFpsSum, net.hostFpsCount || 0)} fps · ${avg(net.hostTickGapSum, hn)} ms`],
+    ['Kurucunun zorlandığı tur', `${net.hostStruggling || 0} / ${hn}`]
+  ];
+  return `<h4 class="telem-h">📡 Bağlantı Kalitesi (gerçek maçlar)</h4><div class="telem-list">${rows.map(([k, v]) => `<div class="telem-row"><span>${k}</span><span>${v}</span></div>`).join('')}</div>`;
 }
 
 let lastDisplayedTelem = null;
@@ -445,6 +480,7 @@ function startHostTicker() {
     if (!app.sim) return;
     const rawDt = (now - app.lastSimNow) / 1000;
     app.lastSimNow = now;
+    perf.hostTicks.add(now, rawDt * 1000); // 📊 simülasyon adım hızı ve en uzun ara
     // Clamp step to keep physics rock-solid even after micro-hiccups
     const dt = Math.min(0.05, Math.max(0.004, rawDt));
 
@@ -508,17 +544,28 @@ function initNet(isHost, roomCode) {
       $('net-status').dataset.state = status;
       if (status === 'connected') {
         if (!isHost) {
-          app.net.send({ type: 'join', name: app.myName, skinId: app.mySkin });
+          app.net.send({ type: 'join', name: app.myName, skinId: app.mySkin, uid: getHostUid() });
           // ⏱️ Sunucu bağlandıktan sonra 4.5 sn içinde Host'tan yanıt gelmezse oda kapanmıştır!
+          // (Diğer sunucuya hâlâ bağlanılıyorsa kurucu orada olabilir → biraz daha bekle)
           clearTimeout(app.joinTimeout);
-          app.joinTimeout = setTimeout(() => {
+          const joinDeadline = performance.now() + 14000;
+          let lastSearchingAt = 0;
+          const checkJoin = () => {
+            const now = performance.now();
+            if (app.net?.isStillSearching?.()) lastSearchingAt = now;
+            // Geç bağlanan sunucuya join yeni gitti → kurucunun cevabı için 3 sn daha tanı
+            if (now < joinDeadline && now - lastSearchingAt < 3000) {
+              app.joinTimeout = setTimeout(checkJoin, 500);
+              return;
+            }
             if (app.mode === 'client' && !app.lobbyState && !app.liveState) {
               const deadCode = app.roomCode || '';
               leaveRoom();
               $('input-code').value = '';
               showToast(`⚠️ ${deadCode} odası artık aktif değil veya kurucu çıkmış!`);
             }
-          }, 4500);
+          };
+          app.joinTimeout = setTimeout(checkJoin, 4500);
         } else {
           broadcastLobby();
         }
@@ -548,7 +595,36 @@ function createHostSim() {
   });
   app.sim.addHuman(app.myId, app.myName);
   if (app.mySkin) app.sim.pickSkin(app.myId, app.mySkin);
+  // 🚪 Lobiden atılanlar (bu oda oturumu boyunca). clientId her bağlantıda yenilendiği için
+  // tarayıcının kalıcı uid'si de tutulur; gizli sekme / temizlenmiş depolama ile aşılabilir (yumuşak ban).
+  app.kicked = { ids: new Set(), uids: new Set() };
+  app.peerUids = new Map();
+  app.kickArm = null;
   startHostTicker();
+}
+
+function isKicked(id, uid) {
+  if (!app.kicked) return false;
+  return app.kicked.ids.has(id) || (!!uid && app.kicked.uids.has(uid));
+}
+
+function kickPlayer(id) {
+  if (app.mode !== 'host' || !app.sim || app.sim.phase !== 'lobby') return;
+  if (!id || id === app.myId) return;
+  const slot = app.sim.slots.find(s => s.id === id && !s.isBot);
+  if (!slot) return;
+  const name = slot.name;
+  app.kicked.ids.add(id);
+  const uid = app.peerUids.get(id);
+  if (uid) app.kicked.uids.add(uid);
+  app.peerUids.delete(id);
+  app.sim.removeHuman(id);
+  app.net?.send({ type: 'kicked', to: id });
+  app.kickArm = null;
+  broadcastLobby();
+  renderLobby();
+  sfx.play('ui');
+  showToast(`🚪 ${name} lobiden çıkarıldı.`);
 }
 
 function startHostOnline() {
@@ -653,11 +729,17 @@ function handleHostReceive(msg) {
       break;
     }
     case 'join': {
+      const uid = typeof msg.uid === 'string' ? msg.uid.slice(0, 24) : null;
+      if (isKicked(sender, uid)) {
+        app.net?.send({ type: 'kicked', to: sender });
+        break;
+      }
       if (app.sim.addHuman(sender, msg.name) < 0) {
         const cap = app.sim.isSoloMode() ? 6 : app.sim.settings.mode === '1v1' ? 2 : 4;
         app.net?.send({ type: 'roomFull', to: sender, cap });
         break;
       }
+      if (uid) app.peerUids?.set(sender, uid);
       if (msg.skinId) app.sim.pickSkin(sender, msg.skinId);
       broadcastLobby();
       if (app.sim.phase !== 'lobby') broadcastState();
@@ -732,6 +814,11 @@ function handleHostReceive(msg) {
       app.net?.send({ type: 'pongMs', to: sender, t: msg.t });
       break;
     }
+    case 'netStats': {
+      // 📊 Misafirin kendi ölçtüğü bağlantı kalitesi (ölçüm ekranı + tur sonu bulut telemetrisi)
+      if (msg.s && typeof msg.s === 'object') perf.guestNet.set(sender, { ...msg.s, at: performance.now() });
+      break;
+    }
   }
 }
 
@@ -741,12 +828,21 @@ function handleClientReceive(msg) {
     case 'pongMs': {
       if (msg.to === app.myId && typeof msg.t === 'number') {
         app.pingMs = Math.max(1, Math.min(999, Date.now() - msg.t));
+        perf.ping.add(app.pingMs);
       }
       break;
     }
     case 'hostClosed': {
       leaveRoom();
       showToast('ℹ️ Oda kurucusu odadan ayrıldı.');
+      break;
+    }
+    case 'kicked': {
+      if (msg.to !== app.myId) break;
+      if (app.joinTimeout) { clearTimeout(app.joinTimeout); app.joinTimeout = null; }
+      leaveRoom();
+      $('input-code').value = '';
+      showToast('🚪 Oda kurucusu seni lobiden çıkardı.');
       break;
     }
     case 'roomFull': {
@@ -867,8 +963,11 @@ function updateLobbyRoamHud(st) {
 
 function broadcastState() {
   if (!app.sim) return;
+  const snapT0 = performance.now();
   app.liveState = app.sim.getStateSnapshot();
-  app.liveState.ts = Math.round(performance.now()); // misafir interpolasyonu için host zaman damgası
+  const snapT1 = performance.now();
+  app.liveState.ts = Math.round(snapT1); // misafir interpolasyonu için host zaman damgası
+  perf.snapshotMs = perf.snapshotMs * 0.9 + (snapT1 - snapT0) * 0.1;
   app.hostStateDirty = false;
   if (app.mode === 'host' && app.net?.connected) {
     app.net.send({ type: 'state', data: app.liveState });
@@ -970,6 +1069,10 @@ function renderLobby() {
   });
   renderLobbyRulesSummary(st);
 
+  // 🚪 Sadece online Host, sadece lobi fazında oyuncu atabilir (iki tıklamalı onay)
+  const canKick = app.mode === 'host' && st.phase === 'lobby';
+  const kickArmed = (id) => app.kickArm && app.kickArm.id === id && performance.now() < app.kickArm.until;
+
   const renderSlot = (s) => {
     const ch = CHAR_MAP[s.charId] || CHARACTERS[0];
     const isMe = s.id === app.myId;
@@ -989,6 +1092,7 @@ function renderLobby() {
           <div class="slot-char">${ch.name} · ${ch.roleTag}</div>
         </div>
         ${isHostLike && s.isBot ? `<button class="btn-mini danger" data-del-bot="${s.idx}">Çıkar</button>` : ''}
+        ${canKick && !s.isBot && !isMe ? `<button class="btn-mini danger" data-kick="${s.id}" title="Oyuncuyu lobiden at">${kickArmed(s.id) ? 'Emin misin?' : '🚪 At'}</button>` : ''}
       </div>
     `;
   };
@@ -1012,6 +1116,24 @@ function renderLobby() {
       broadcastLobby();
       renderLobby();
       sfx.play('ui');
+    };
+  });
+  document.querySelectorAll('[data-kick]').forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.kick;
+      if (kickArmed(id)) {
+        kickPlayer(id);
+        return;
+      }
+      app.kickArm = { id, until: performance.now() + 3000 };
+      renderLobby();
+      sfx.play('ui');
+      setTimeout(() => {
+        if (app.kickArm?.id === id && performance.now() >= app.kickArm.until) {
+          app.kickArm = null;
+          if (app.mode === 'host' && app.sim?.phase === 'lobby') renderLobby();
+        }
+      }, 3100);
     };
   });
 
@@ -2275,7 +2397,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.1');
+        const mod = await import('./render3d.js?v=10.2');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2397,11 +2519,199 @@ function sendClientInputNow(extra = null) {
   });
 }
 
+// ============================================================
+// 📊 ÖLÇÜM EKRANI (I tuşu / ping rozetine tıkla) + MİSAFİR AĞ RAPORU
+// "Lag" şikayetinin kaynağını ayırt eder: ping mi, dalgalı bağlantı mı, düşük FPS mi, zorlanan host mu?
+// ============================================================
+
+const NETSTATS_PREF_KEY = 'derinav_netstats_overlay';
+const GUEST_REPORT_MS = 5000;
+
+const perf = {
+  frames: new FrameStats(),
+  hostTicks: new FrameStats(),
+  snapshotMs: 0,
+  ping: new PingStats(),
+  overlayOn: (() => { try { return localStorage.getItem(NETSTATS_PREF_KEY) === '1'; } catch (_) { return false; } })(),
+  lastOverlayAt: 0,
+  lastReportAt: 0,
+  guestNet: new Map(), // host: misafir id → son ağ raporu
+  overlayWin: { at: 0 },
+  reportWin: { at: 0 }
+};
+
+// Birikimli sayaçlardan (net.js / interp.js) son pencere içindeki hızlar
+function windowRates(win, now) {
+  const cur = { net: app.net?.stats ? { ...app.net.stats } : null, interp: { ...interp.stats } };
+  let out = null;
+  if (win.at && now > win.at) {
+    const sec = (now - win.at) / 1000;
+    const d = (k) => (cur.net && win.net ? Math.max(0, cur.net[k] - win.net[k]) : 0);
+    const dv = Math.max(0, cur.interp.views - (win.interp?.views || 0));
+    const de = Math.max(0, cur.interp.extrap - (win.interp?.extrap || 0));
+    out = {
+      rxKBs: d('rxBytes') / 1024 / sec,
+      txKBs: d('txBytes') / 1024 / sec,
+      stateRate: d('rxStates') / sec,
+      txRate: d('txMsgs') / sec,
+      dropped: d('droppedStates'),
+      packMs: d('packCount') > 0 ? d('packMs') / d('packCount') : null,
+      extrapPct: dv > 20 ? (de / dv) * 100 : null
+    };
+  }
+  win.at = now;
+  win.net = cur.net;
+  win.interp = cur.interp;
+  return out;
+}
+
+function collectMetrics(rates) {
+  // Sekme arka plandayken tarayıcı çizim yapmaz → FPS ölçülemez (düşük FPS sanılmasın)
+  const hidden = typeof document !== 'undefined' && document.hidden;
+  const stale = performance.now() - lastFrameTime > 1000;
+  const base = hidden || stale
+    ? { fps: null, worstFrame: null }
+    : { fps: perf.frames.fps, worstFrame: perf.frames.worstMs };
+  if (app.mode === 'host') {
+    return {
+      role: 'host',
+      ...base,
+      tickRate: perf.hostTicks.fps,
+      tickGap: perf.hostTicks.worstMs,
+      snapshotMs: perf.snapshotMs,
+      txRate: rates?.txRate,
+      txKBs: rates?.txKBs,
+      packMs: rates?.packMs,
+      dropped: rates?.dropped
+    };
+  }
+  if (app.mode === 'client') {
+    return {
+      role: 'client',
+      ...base,
+      ping: perf.ping.avg ?? app.pingMs,
+      pingJitter: perf.ping.jitter,
+      jitter: interp.buf.length ? interp.jitter : null,
+      delay: interp.buf.length ? interp.delay : null,
+      extrapPct: rates?.extrapPct,
+      stateRate: rates?.stateRate,
+      rxKBs: rates?.rxKBs,
+      txKBs: rates?.txKBs,
+      correction: app.pred ? (predictor.correctionAvg ?? null) : null
+    };
+  }
+  return { role: 'offline', ...base };
+}
+
+function ensureNetStatsEl() {
+  let el = $('net-stats');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'net-stats';
+    el.className = 'net-stats';
+    el.setAttribute('aria-live', 'off');
+    el.title = 'Ölçüm ekranı — I ile kapat';
+    el.addEventListener('click', () => toggleNetStats(false));
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function toggleNetStats(force) {
+  perf.overlayOn = typeof force === 'boolean' ? force : !perf.overlayOn;
+  try { localStorage.setItem(NETSTATS_PREF_KEY, perf.overlayOn ? '1' : '0'); } catch (_) {}
+  const el = ensureNetStatsEl();
+  el.classList.toggle('show', perf.overlayOn);
+  perf.lastOverlayAt = 0;
+  perf.overlayWin = { at: 0 };
+  // Açıkken ping daha sık ölçülsün
+  app.lastPingSent = 0;
+  // Açılır açılmaz boş kalmasın (sonraki yenilemeler renderLoop'ta 0.5 sn'de bir)
+  if (perf.overlayOn) renderNetStats(performance.now());
+}
+
+function fmt(v, digits = 0, unit = '') {
+  return v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(digits)}${unit}`;
+}
+
+function statRow(label, metric, value, text) {
+  const cls = metric ? grade(metric, value) : 'na';
+  return `<div class="ns-row"><span class="ns-k">${label}</span><span class="ns-v ${cls}">${text}</span></div>`;
+}
+
+function renderNetStats(now) {
+  const el = ensureNetStatsEl();
+  const m = collectMetrics(windowRates(perf.overlayWin, now));
+  const rows = [];
+  if (m.role === 'client') {
+    rows.push(statRow('📡 Ping', 'ping', m.ping, `${fmt(m.ping, 0, ' ms')}${m.pingJitter != null ? ` <small>±${fmt(m.pingJitter)}</small>` : ''}`));
+    rows.push(statRow('📦 Kurucudan paket', 'stateRate', m.stateRate, `${fmt(m.stateRate, 0, '/sn')} <small>${fmt(m.rxKBs, 1, ' KB/sn')}</small>`));
+    rows.push(statRow('〰️ Dalgalanma', 'jitter', m.jitter, fmt(m.jitter, 0, ' ms')));
+    rows.push(statRow('⏳ Akıcılık gecikmesi', null, m.delay, fmt(m.delay, 0, ' ms')));
+    rows.push(statRow('🔮 Paket yetişmedi', 'extrapPct', m.extrapPct, fmt(m.extrapPct, 1, '%')));
+    rows.push(statRow('🎯 Tahmin düzeltme', 'correction', m.correction, fmt(m.correction, 1, ' px')));
+  } else if (m.role === 'host') {
+    rows.push(statRow('⏱️ Simülasyon', 'tickRate', m.tickRate, `${fmt(m.tickRate, 0, '/sn')} <small>en uzun ara ${fmt(m.tickGap, 0, ' ms')}</small>`));
+    rows.push(statRow('📤 Gönderim', null, m.txRate, `${fmt(m.txRate, 0, '/sn')} <small>${fmt(m.txKBs, 1, ' KB/sn')} · sıkıştırma ${fmt(m.packMs, 1, ' ms')}</small>`));
+    rows.push(statRow('🧩 Durum kopyası', null, m.snapshotMs, fmt(m.snapshotMs, 2, ' ms')));
+    const guests = [];
+    for (const [id, g] of perf.guestNet) {
+      if (now - g.at > 15000) continue;
+      const name = (app.liveState?.players || []).find(p => p.id === id)?.name || id.slice(0, 6);
+      guests.push(`<div class="ns-guest"><span>${escapeHtmlLite(name)}</span><span class="${grade('ping', g.ping)}">${fmt(g.ping, 0, 'ms')}</span><span class="${grade('fps', g.fps)}">${fmt(g.fps, 0, 'fps')}</span><span class="${grade('extrapPct', g.extrapPct)}">${fmt(g.extrapPct, 0, '%')}</span></div>`);
+    }
+    if (guests.length) rows.push(`<div class="ns-sub">Misafirler <small>(ping · fps · paket yetişmedi)</small></div>${guests.join('')}`);
+  }
+  rows.push(statRow('🖥️ FPS', 'fps', m.fps, `${fmt(m.fps, 0)} <small>en kötü kare ${fmt(m.worstFrame, 0, ' ms')}</small>`));
+  const dx = m.role === 'offline' ? { level: 'na', text: 'Çevrimdışı — ağ ölçümü yok' } : diagnose(m);
+  el.innerHTML = `
+    <div class="ns-title">📊 Ölçüm <small>${m.role === 'host' ? 'KURUCU' : m.role === 'client' ? 'MİSAFİR' : ''} · ${GAME_VERSION} · I ile kapat</small></div>
+    ${rows.join('')}
+    <div class="ns-dx ${dx.level}">${dx.text}</div>
+  `;
+}
+
+function escapeHtmlLite(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Misafir 5 sn'de bir kendi ölçümünü kurucuya yollar (kurucunun ölçüm ekranı + tur sonu telemetri)
+function maybeSendGuestReport(now) {
+  if (app.mode !== 'client' || !app.net?.connected || !app.liveState) return;
+  if (now - perf.lastReportAt < GUEST_REPORT_MS) return;
+  perf.lastReportAt = now;
+  const m = collectMetrics(windowRates(perf.reportWin, now));
+  const r = (v, d = 0) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
+  app.net.send({
+    type: 'netStats',
+    s: { ping: r(m.ping), jitter: r(m.jitter), fps: r(m.fps), worstFrame: r(m.worstFrame), extrapPct: r(m.extrapPct, 1), stateRate: r(m.stateRate, 1) }
+  });
+}
+
+// Tur sonu: odadaki herkesin bağlantı kalitesini telemetriye ekle
+function recordNetTelemetry(t) {
+  if (app.mode !== 'host') return;
+  t.net = mergeNetAgg(emptyNetAgg(), t.net);
+  const now = performance.now();
+  for (const g of perf.guestNet.values()) {
+    if (now - g.at <= 20000) addGuestSample(t.net, g);
+  }
+  const hostFps = collectMetrics(null).fps; // arka plandaysa null → FPS ortalamasına girmez
+  addHostSample(t.net, { fps: hostFps, tickGap: perf.hostTicks.worstMs, tickRate: perf.hostTicks.fps });
+}
+
 let lastFrameTime = performance.now();
 
 function renderLoop(now) {
+  perf.frames.add(now, now - lastFrameTime);
   const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
   lastFrameTime = now;
+
+  if (perf.overlayOn && now - perf.lastOverlayAt >= 500) {
+    perf.lastOverlayAt = now;
+    renderNetStats(now);
+  }
+  maybeSendGuestReport(now);
 
   // Host: simülasyon arka planda adım attıysa ekran durumunu karede bir kez al
   // (her 16ms tick'te tam snapshot kurmak yerine → daha az çöp toplama takılması)
@@ -2416,8 +2726,9 @@ function renderLoop(now) {
     showToast('⚠️ Oda kurucusuyla bağlantı kesildi!');
   }
 
-  // 🟢 Client canlı ms ping ölçümü (3.5 sn'de bir)
-  if (app.mode === 'client' && app.net?.connected && $('screen-game').classList.contains('active') && now - app.lastPingSent >= 3500) {
+  // 🟢 Client canlı ms ping ölçümü (3.5 sn'de bir; ölçüm ekranı açıksa 1 sn'de bir, lobide de)
+  const inRoomScreen = $('screen-game').classList.contains('active') || $('screen-lobby').classList.contains('active');
+  if (app.mode === 'client' && app.net?.connected && inRoomScreen && now - app.lastPingSent >= (perf.overlayOn ? 1000 : 3500)) {
     app.lastPingSent = now;
     app.net.send({ type: 'pingMs', t: Date.now() });
   }
@@ -3065,6 +3376,9 @@ function init() {
     if (e.code === 'KeyT' && !e.repeat) {
       triggerTeamPing(false);
     }
+    if (e.code === 'KeyI' && !e.repeat) {
+      toggleNetStats();
+    }
     if (e.code === 'KeyC' && !e.repeat && app.viewMode === '3d' && app.renderer3d && $('screen-game').classList.contains('active')) {
       const cm = app.renderer3d.toggleCameraMode();
       sfx.play('ui');
@@ -3082,6 +3396,14 @@ function init() {
     app.keys.clear();
     if (app.mode === 'client') sendClientInputNow();
   });
+
+  // 📊 Ölçüm ekranı: ping rozetine tıklayınca da açılır/kapanır; son tercih hatırlanır
+  if ($('hud-ping')) {
+    $('hud-ping').style.cursor = 'pointer';
+    $('hud-ping').title = 'Bağlantı Gecikmesi — tıkla: ölçüm ekranı (I)';
+    $('hud-ping').addEventListener('click', () => toggleNetStats());
+  }
+  if (perf.overlayOn) toggleNetStats(true);
 
   // 🎨 2D ↔ 🧊 3D Görünüm Anahtarları (Ana Menü, Lobi & Maç İçi — anında geçiş!)
   updateViewToggleButtons();

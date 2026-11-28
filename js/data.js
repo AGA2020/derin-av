@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.1';
+export const GAME_VERSION = 'v10.2';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,15 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v10.2',
+    notes: [
+      '📊 ÖLÇÜM EKRANI: Maçta veya lobide I tuşuna bas (ya da sağ üstteki ping rozetine tıkla) — ping, kurucudan gelen paket sayısı, bağlantı dalgalanması, FPS ve takılmalar canlı görünür.',
+      '🩺 Ekranın altındaki tek satır teşhis "lag"ın asıl kaynağını söyler: yüksek ping mi, dalgalı Wi-Fi mı, düşük FPS mi, yoksa zorlanan oda kurucusu mu.',
+      '👥 Oda kurucusu ölçüm ekranında her misafirin ping/FPS değerini de görür.',
+      '🚪 "Oda aktif değil" hatası düzeltildi: Misafir artık iki sunucuya birden bağlanıp kurucuyu hangisinde bulursa orada kalıyor. Eskiden sunucu yavaş cevap verdiğinde misafir başka sunucuya geçip kurucuyu hiç göremiyordu.'
+    ]
+  },
   {
     ver: 'v10.1',
     notes: [

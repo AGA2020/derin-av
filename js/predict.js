@@ -9,7 +9,7 @@
 // Böylece gecikmeli sunucu konumu oyuncuyu "geçmişe" çekmez; kalan küçük
 // model farkı görsel ofsetle yumuşakça erir.
 
-import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=10.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=10.2';
 
 const SHIP_R = 20;
 const HISTORY_MAX_SEC = 2;
@@ -263,12 +263,19 @@ export class Predictor {
     const dispX = this.s.x + this.offX;
     const dispY = this.s.y + this.offY;
     this.s = base;
+    const prevOffX = this.offX;
+    const prevOffY = this.offY;
     this.offX = dispX - base.x;
     this.offY = dispY - base.y;
     if (Math.hypot(this.offX, this.offY) > SNAP_DIST) {
       // Büyük knockback / kanca / ışınlanma: anında hizala
       this.offX = 0;
       this.offY = 0;
+    } else {
+      // 📊 Ölçüm: bu paketin getirdiği küçük düzeltme (px); ölçüm ekranında ortalaması gösterilir.
+      // Anında hizalamalar (knockback) tahmin hatası sayılmaz.
+      const corr = Math.hypot(this.offX - prevOffX, this.offY - prevOffY);
+      this.correctionAvg = (this.correctionAvg ?? corr) * 0.9 + corr * 0.1;
     }
   }
 }

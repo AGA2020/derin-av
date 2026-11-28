@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=10.1';
+} from './data.js?v=10.2';
 
 const BOT_NAMES = ['Korsan Bot', 'Reis Bot', 'Yunus Bot', 'Martı Bot', 'Tayfa Bot', 'Fırtına Bot'];
 // 2v2 / 1v1 takım modları ilk 4 slotu kullanır; FFA & Altın Taç 6 slotun hepsini açar.

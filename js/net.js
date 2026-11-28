@@ -64,6 +64,8 @@ export class NetClient {
     this._sendQ = Promise.resolve();
     this._recvQ = Promise.resolve();
     this._stateGen = 0;
+    // 📊 Ölçüm ekranı için birikimli sayaçlar (hızlar main.js'te farklarından hesaplanır)
+    this.stats = { rxBytes: 0, rxMsgs: 0, rxStates: 0, txBytes: 0, txMsgs: 0, droppedStates: 0, packMs: 0, packCount: 0 };
   }
 
   get c2hTopic() {
@@ -80,7 +82,132 @@ export class NetClient {
     this.roomCode = roomCode.toUpperCase().trim();
     this.isHost = isHost;
     this.brokerIndex = 0;
-    this._tryConnect();
+    if (isHost) this._tryConnect();
+    else this._connectGuest();
+  }
+
+  // 🔎 Misafir: iki sunucuya AYNI ANDA bağlanır, 'join'i ikisine de yollar ve kurucunun cevap
+  // verdiği sunucuda kalır (diğeri kapatılır). Eskiden misafir HiveMQ 5.5 sn'de cevap vermezse
+  // tek başına EMQX'e geçiyordu; kurucu HiveMQ'da kalınca birbirlerini hiç göremiyorlardı
+  // ("oda aktif değil" hatası).
+  _connectGuest() {
+    if (typeof window.mqtt === 'undefined') {
+      this.onStatus('error', 'MQTT kütüphanesi yüklenemedi.');
+      return;
+    }
+    this.onStatus('connecting', 'Oda aranıyor (iki sunucuda birden)...');
+    this._winner = null;
+    this._outbox = [];
+    this._candidates = BROKERS.map((url, idx) => {
+      const cli = window.mqtt.connect(url, {
+        clientId: `derinav_${this.clientId}_${Math.floor(Math.random() * 9999)}`,
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 2500,
+        keepalive: 25
+      });
+      const cand = { cli, idx, ready: false, failed: false };
+      const fail = () => {
+        if (cand.ready || cand.failed || this._winner) return;
+        cand.failed = true;
+        try { cli.end(true); } catch (_) {}
+        if (this._candidates.every(c => c.failed)) {
+          this.onStatus('error', 'Online sunucuya bağlanılamadı. Tekrar deneyin.');
+        }
+      };
+      cand.failTimer = setTimeout(fail, 12000);
+
+      cli.on('connect', () => {
+        if (this._closing || (this._winner && this._winner !== cli)) {
+          try { cli.end(true); } catch (_) {}
+          return;
+        }
+        clearTimeout(cand.failTimer);
+        cli.subscribe(this.h2cTopic, { qos: 0 }, (err) => {
+          if (err || this._closing || (this._winner && this._winner !== cli)) return;
+          const wasReady = cand.ready;
+          cand.ready = true;
+          if (!this._winner && !wasReady) {
+            // Geç bağlanan sunucuya da daha önce yollananları (join vb.) ilet
+            for (const p of this._outbox) this._publishRaw(cli, this.c2hTopic, p);
+          }
+          if (!this.client) this.client = cli; // kurucu bulunana kadar geçici
+          const firstReady = this._candidates.filter(c => c.ready).length === 1;
+          // İlk hazır sunucuda ve kurucunun sunucusu yeniden bağlandığında (tekrar join) haber ver
+          if ((!this._winner && firstReady && !wasReady) || this._winner === cli) {
+            this.connected = true;
+            this.onStatus('connected', `Oda ${this.roomCode} bağlı`);
+          }
+        });
+      });
+      cli.on('error', fail);
+      cli.on('reconnect', () => {
+        if (!this._closing && this._winner === cli) this.onStatus('reconnecting', 'Yeniden bağlanılıyor...');
+      });
+      this._attachMessageHandler(cli);
+      return cand;
+    });
+  }
+
+  // Kurucudan ilk paket hangi sunucudan geldiyse orada kal, diğerini kapat
+  _promote(cli) {
+    this._winner = cli;
+    this.client = cli;
+    this.connected = true;
+    this._outbox = [];
+    for (const c of this._candidates || []) {
+      clearTimeout(c.failTimer);
+      if (c.cli === cli) {
+        this.brokerIndex = c.idx;
+      } else {
+        try { c.cli.end(true); } catch (_) {}
+      }
+    }
+  }
+
+  _isSearching() {
+    return !this.isHost && !this._winner && Array.isArray(this._candidates);
+  }
+
+  // Kurucu henüz bulunamadı ama bir sunucuya hâlâ bağlanılıyor → "oda kapalı" demek için erken
+  isStillSearching() {
+    return this._isSearching() && this._candidates.some(c => !c.ready && !c.failed);
+  }
+
+  _publishRaw(cli, topic, data) {
+    try {
+      cli.publish(topic, data, { qos: 0 });
+      this.stats.txBytes += data.length || 0;
+      this.stats.txMsgs += 1;
+    } catch (_) {}
+  }
+
+  _attachMessageHandler(cli) {
+    cli.on('message', (_topic, payload) => {
+      this.stats.rxBytes += payload?.length || 0;
+      this.stats.rxMsgs += 1;
+      const deliver = (text) => {
+        try {
+          const msg = JSON.parse(text);
+          if (!msg || msg.from === this.clientId) return;
+          if (this._isSearching() && this._candidates.some(c => c.cli === cli)) this._promote(cli);
+          if (this.client !== cli) return;
+          if (msg.type === 'state') this.stats.rxStates += 1;
+          this.onMessage(msg);
+        } catch (_) {}
+      };
+      const compressed = payload && payload.length && payload[0] === COMPRESSED_MARK;
+      if (!compressed) {
+        // Düz JSON: sırayı korumak için kuyruk boşsa anında, değilse kuyruğun arkasında
+        this._recvQ = this._recvQ.then(() => deliver(payload.toString()));
+        return;
+      }
+      if (!hasCompression) return;
+      this._recvQ = this._recvQ
+        .then(() => unpackMessage(payload))
+        .then(deliver)
+        .catch(() => {});
+    });
   }
 
   _tryConnect() {
@@ -134,27 +261,7 @@ export class NetClient {
       });
     });
 
-    cli.on('message', (_topic, payload) => {
-      const deliver = (text) => {
-        try {
-          const msg = JSON.parse(text);
-          if (msg && msg.from !== this.clientId && this.client === cli) {
-            this.onMessage(msg);
-          }
-        } catch (_) {}
-      };
-      const compressed = payload && payload.length && payload[0] === COMPRESSED_MARK;
-      if (!compressed) {
-        // Düz JSON: sırayı korumak için kuyruk boşsa anında, değilse kuyruğun arkasında
-        this._recvQ = this._recvQ.then(() => deliver(payload.toString()));
-        return;
-      }
-      if (!hasCompression) return;
-      this._recvQ = this._recvQ
-        .then(() => unpackMessage(payload))
-        .then(deliver)
-        .catch(() => {});
-    });
+    this._attachMessageHandler(cli);
 
     cli.on('reconnect', () => {
       if (!this._closing) {
@@ -179,14 +286,19 @@ export class NetClient {
 
   send(msg) {
     if (!this.client || !this.connected) return;
-    const cli = this.client;
     const topic = this.isHost ? this.h2cTopic : this.c2hTopic;
     const packet = JSON.stringify({ ...msg, from: this.clientId });
+    if (this._isSearching()) {
+      // Kurucu aranırken: hazır olan TÜM sunuculara yolla, geç bağlanan için de sakla
+      this._outbox.push(packet);
+      if (this._outbox.length > 8) this._outbox.shift();
+      for (const c of this._candidates) if (c.ready) this._publishRaw(c.cli, topic, packet);
+      return;
+    }
+    const cli = this.client;
     const publish = (data) => {
       if (this.client !== cli || !this.connected) return;
-      try {
-        cli.publish(topic, data, { qos: 0 });
-      } catch (_) {}
+      this._publishRaw(cli, topic, data);
     };
     if (!hasCompression || !COMPRESS_TYPES.has(msg.type)) {
       this._sendQ = this._sendQ.then(() => publish(packet));
@@ -196,8 +308,10 @@ export class NetClient {
     const gen = ++this._stateGen;
     this._sendQ = this._sendQ
       .then(async () => {
-        if (gen !== this._stateGen) return;
+        if (gen !== this._stateGen) { this.stats.droppedStates += 1; return; }
+        const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
         const bytes = await packMessage(packet);
+        if (t0) { this.stats.packMs += performance.now() - t0; this.stats.packCount += 1; }
         publish(window.mqtt?.Buffer ? window.mqtt.Buffer.from(bytes) : bytes);
       })
       .catch(() => publish(packet));
@@ -213,6 +327,15 @@ export class NetClient {
   disconnect() {
     this._closing = true;
     this.connected = false;
+    for (const c of this._candidates || []) {
+      clearTimeout(c.failTimer);
+      if (c.cli !== this.client) {
+        try { c.cli.end(true); } catch (_) {}
+      }
+    }
+    this._candidates = null;
+    this._winner = null;
+    this._outbox = [];
     if (this.client) {
       try { this.client.end(true); } catch (_) {}
       this.client = null;
