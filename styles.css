@@ -3579,6 +3579,7 @@ kbd {
 }
 #screen-lobby.roam-mode .lobby-item-picker.open {
   display: flex;
+  pointer-events: auto;
 }
 .lip-head {
   display: flex;
