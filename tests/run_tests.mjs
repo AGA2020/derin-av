@@ -21,6 +21,8 @@ import {
 import { GameSim } from '../js/sim.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
+import { SnapshotInterpolator } from '../js/interp.js';
+import { packMessage, unpackMessage } from '../js/net.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -46,7 +48,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -764,6 +766,108 @@ try {
   check(so.inputs.c.seq === 10 && so.inputs.c.mx === 1, '[LAG] Sıra dışı eski input (seq 9) yeni input\'u (seq 10) ezdi!');
 } catch (err) {
   failures.push(`[LAG] Tahmin testi çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 6. ONLINE LAG: RAKİP İNTERPOLASYONU + PAKET SIKIŞTIRMA (v10.0)
+// ============================================================
+console.log('=== 6: Rakip İnterpolasyonu & Paket Sıkıştırma ===');
+try {
+  // Rakip 200 px/s sabit hızla gidiyor; host 35ms'de bir snapshot yolluyor, ağ 60-160ms arası
+  // düzensiz ve bazen TOPLU teslim ediyor. Ekranda (144Hz) hız sabit kalmalı.
+  const runInterp = (useInterp) => {
+    let s = 99;
+    const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const ip = new SnapshotInterpolator();
+    const arrivals = [];
+    let lastAt = 0;
+    for (let ts = 0; ts <= 6000; ts += 35) {
+      // %10 ihtimalle 150ms'lik tıkanma → arkasından toplu teslim
+      const lag = 60 + rand() * 40 + (rand() < 0.1 ? 150 : 0);
+      lastAt = Math.max(lastAt, ts + lag);
+      arrivals.push({
+        at: lastAt,
+        st: { ts, phase: 'playing', round: 1, players: [{ id: 'e', x: 100 + ts * 0.2, y: 300, vx: 200, vy: 0, aim: 0, alive: true }], projectiles: [] }
+      });
+    }
+    let latest = null;
+    let prevX = null;
+    const speeds = [];
+    for (let now = 0; now < 6000; now += 1000 / 144) {
+      while (arrivals.length && arrivals[0].at <= now) {
+        latest = arrivals.shift().st;
+        ip.push(latest, now);
+      }
+      if (!latest || now < 1000) continue;
+      const v = useInterp ? ip.view(now, 'me') : latest;
+      const x = v.players[0].x;
+      if (prevX !== null) speeds.push((x - prevX) / ((1000 / 144) / 1000));
+      prevX = x;
+    }
+    const rms = Math.sqrt(speeds.reduce((a, sp) => a + (sp - 200) ** 2, 0) / speeds.length);
+    return { rms, maxSpeed: Math.max(...speeds), minSpeed: Math.min(...speeds), delay: ip.delay };
+  };
+  const naive = runInterp(false);
+  const smooth = runInterp(true);
+  check(smooth.rms < 40, `[INTERP] Rakip hızı ekranda dalgalanıyor (rms ${smooth.rms.toFixed(0)} px/s, sınır 40)`);
+  check(smooth.rms < naive.rms * 0.25, `[INTERP] İnterpolasyon ham görüntüden belirgin akıcı olmalı (${smooth.rms.toFixed(0)} vs ${naive.rms.toFixed(0)})`);
+  check(smooth.minSpeed >= 0, `[INTERP] Rakip geriye zıpladı (min hız ${smooth.minSpeed.toFixed(0)} px/s)`);
+  check(smooth.delay >= 45 && smooth.delay <= 140, `[INTERP] Gecikme sınır dışı: ${smooth.delay.toFixed(0)}ms`);
+
+  // Mermi yalnızca iki snapshot'ta da varsa çizilir; kendi teknemize dokunulmaz
+  const ip2 = new SnapshotInterpolator();
+  ip2.push({ ts: 0, phase: 'playing', players: [{ id: 'me', x: 0, y: 0, alive: true }, { id: 'o', x: 0, y: 0, alive: true }], projectiles: [{ id: 1, x: 0, y: 0, vx: 700, vy: 0 }] }, 1000);
+  ip2.push({ ts: 35, phase: 'playing', players: [{ id: 'me', x: 50, y: 0, alive: true }, { id: 'o', x: 10, y: 0, alive: true }], projectiles: [{ id: 1, x: 24, y: 0, vx: 700, vy: 0 }, { id: 2, x: 5, y: 5, vx: 0, vy: 0 }] }, 1035);
+  const v2 = ip2.view(1035 + ip2.delay - 17.5, 'me');
+  check(Math.abs(v2.players.find(p => p.id === 'o').x - 5) < 0.6, `[INTERP] Orta noktada rakip x≈5 olmalı (${v2.players.find(p => p.id === 'o').x})`);
+  check(v2.players.find(p => p.id === 'me').x === 50, '[INTERP] Kendi teknemiz interpolasyona girmemeli');
+  check(v2.projectiles.length === 1 && Math.abs(v2.projectiles[0].x - 12) < 0.6, '[INTERP] Mermi ara değerlenmeli, henüz doğmamış mermi gizlenmeli');
+
+  // Sıkıştırma: gerçek bir maç snapshot'ı birebir geri açılmalı ve belirgin küçülmeli
+  const zs = new GameSim();
+  zs.updateSettings({ mode: 'ffa' });
+  ['h1', 'h2', 'h3', 'h4'].forEach((id, i) => zs.addHuman(id, ['Şahin', 'Çağrı', 'Gülşen', 'Ömer'][i]));
+  zs.startMatch();
+  for (const sl of zs.slots) if (sl.id) zs.setPlayerItems(sl.id, zs._botPickItems('ffa'), true);
+  for (let i = 0; i < 400 && zs.phase !== 'playing'; i++) zs.step(0.05);
+  check(zs.phase === 'playing' && zs.players.length === 4, `[NET] Sıkıştırma testi maçı başlamadı (faz: ${zs.phase})`);
+  for (let i = 0; i < 120; i++) zs.step(1 / 60);
+  const json = JSON.stringify({ type: 'state', data: zs.getStateSnapshot(), from: 'p_test' });
+  const packed = await packMessage(json);
+  const unpacked = await unpackMessage(packed);
+  check(packed[0] === 0, '[NET] Sıkıştırılmış paket 0x00 işaretiyle başlamalı');
+  check(unpacked === json, '[NET] Sıkıştırılmış state birebir geri açılmalı (Türkçe karakterler dahil)');
+  check(packed.length < json.length / 2.5, `[NET] Sıkıştırma yetersiz: ${json.length} → ${packed.length} bayt`);
+  check((await unpackMessage(new TextEncoder().encode('{"type":"lobby"}'))) === '{"type":"lobby"}', '[NET] Düz JSON paket aynen okunmalı');
+
+  // Ara değerlenmiş gerçek maç görüntüsü 2D renderer'da çökmeden çizilmeli (misafir render yolu)
+  const noop = () => {};
+  const fctx = new Proxy({}, {
+    get(_, prop) {
+      if (prop === 'createRadialGradient' || prop === 'createLinearGradient') return () => ({ addColorStop: noop });
+      if (prop === 'globalAlpha') return 1;
+      return noop;
+    },
+    set() { return true; }
+  });
+  const fcanvas = { getContext: () => fctx, clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 };
+  const r2 = new SeaRenderer(fcanvas);
+  const ip3 = new SnapshotInterpolator();
+  let viewsDrawn = 0;
+  for (let k = 0; k < 40; k++) {
+    for (let j = 0; j < 2; j++) zs.step(1 / 60);
+    const snap = JSON.parse(JSON.stringify({ ...zs.getStateSnapshot(), ts: k * 35 }));
+    ip3.push(snap, 500 + k * 35);
+    const v = ip3.view(500 + k * 35 + 10, 'h1');
+    if (v) {
+      const me = v.players.find(p => p.id === 'h1');
+      r2.render(v, 'h1', 1 / 60, 0.3, me ? { x: me.x, y: me.y } : null);
+      viewsDrawn++;
+    }
+  }
+  check(viewsDrawn === 40, `[INTERP] Ara değerlenmiş görüntü renderer'a verilemedi (${viewsDrawn}/40)`);
+} catch (err) {
+  failures.push(`[INTERP/NET] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

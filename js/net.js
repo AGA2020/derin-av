@@ -7,6 +7,36 @@ const BROKERS = [
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+// 🗜️ Sıkıştırma: yalnızca sık ve büyük 'state' paketleri deflate-raw ile ~3-4 kat küçültülür.
+// Paket biçimi: [0x00][deflate baytları]. Düz JSON '{' ile başlar → eski/küçük mesajlar aynen okunur.
+// 'lobby' gibi mesajlar bilerek düz kalır: eski sürüm istemci "sürüm uyuşmazlığı" uyarısını görebilsin.
+const COMPRESSED_MARK = 0x00;
+const COMPRESS_TYPES = new Set(['state']);
+const hasCompression = typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
+const textEnc = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+const textDec = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+
+async function pipeBytes(bytes, transform) {
+  const stream = new Blob([bytes]).stream().pipeThrough(transform);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+export async function packMessage(json) {
+  const z = await pipeBytes(textEnc.encode(json), new CompressionStream('deflate-raw'));
+  const out = new Uint8Array(z.length + 1);
+  out[0] = COMPRESSED_MARK;
+  out.set(z, 1);
+  return out;
+}
+
+export async function unpackMessage(payload) {
+  const bytes = payload instanceof Uint8Array ? payload : new Uint8Array(payload);
+  if (bytes.length && bytes[0] === COMPRESSED_MARK) {
+    return textDec.decode(await pipeBytes(bytes.subarray(1), new DecompressionStream('deflate-raw')));
+  }
+  return textDec.decode(bytes);
+}
+
 export function generateRoomCode() {
   let code = '';
   for (let i = 0; i < 4; i++) {
@@ -30,6 +60,10 @@ export class NetClient {
     this.connected = false;
     this.brokerIndex = 0;
     this._closing = false;
+    // Gönderim/alım sırası korunur (sıkıştırma asenkron olsa da paketler yer değiştirmez)
+    this._sendQ = Promise.resolve();
+    this._recvQ = Promise.resolve();
+    this._stateGen = 0;
   }
 
   get c2hTopic() {
@@ -101,12 +135,25 @@ export class NetClient {
     });
 
     cli.on('message', (_topic, payload) => {
-      try {
-        const msg = JSON.parse(payload.toString());
-        if (msg && msg.from !== this.clientId) {
-          this.onMessage(msg);
-        }
-      } catch (_) {}
+      const deliver = (text) => {
+        try {
+          const msg = JSON.parse(text);
+          if (msg && msg.from !== this.clientId && this.client === cli) {
+            this.onMessage(msg);
+          }
+        } catch (_) {}
+      };
+      const compressed = payload && payload.length && payload[0] === COMPRESSED_MARK;
+      if (!compressed) {
+        // Düz JSON: sırayı korumak için kuyruk boşsa anında, değilse kuyruğun arkasında
+        this._recvQ = this._recvQ.then(() => deliver(payload.toString()));
+        return;
+      }
+      if (!hasCompression) return;
+      this._recvQ = this._recvQ
+        .then(() => unpackMessage(payload))
+        .then(deliver)
+        .catch(() => {});
     });
 
     cli.on('reconnect', () => {
@@ -132,11 +179,28 @@ export class NetClient {
 
   send(msg) {
     if (!this.client || !this.connected) return;
+    const cli = this.client;
     const topic = this.isHost ? this.h2cTopic : this.c2hTopic;
     const packet = JSON.stringify({ ...msg, from: this.clientId });
-    try {
-      this.client.publish(topic, packet, { qos: 0 });
-    } catch (_) {}
+    const publish = (data) => {
+      if (this.client !== cli || !this.connected) return;
+      try {
+        cli.publish(topic, data, { qos: 0 });
+      } catch (_) {}
+    };
+    if (!hasCompression || !COMPRESS_TYPES.has(msg.type)) {
+      this._sendQ = this._sendQ.then(() => publish(packet));
+      return;
+    }
+    // Sıkıştırma kuyrukta beklerken daha yeni bir state geldiyse eskisini hiç gönderme
+    const gen = ++this._stateGen;
+    this._sendQ = this._sendQ
+      .then(async () => {
+        if (gen !== this._stateGen) return;
+        const bytes = await packMessage(packet);
+        publish(window.mqtt?.Buffer ? window.mqtt.Buffer.from(bytes) : bytes);
+      })
+      .catch(() => publish(packet));
   }
 
   publishRetained(topic, data) {

@@ -18,15 +18,18 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=9.9';
-import { sfx } from './audio.js?v=9.9';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.9';
-import { GameSim } from './sim.js?v=9.9';
-import { SeaRenderer } from './render.js?v=9.9';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=9.9';
+} from './data.js?v=10.0';
+import { sfx } from './audio.js?v=10.0';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=10.0';
+import { GameSim } from './sim.js?v=10.0';
+import { SeaRenderer } from './render.js?v=10.0';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.0';
+import { SnapshotInterpolator } from './interp.js?v=10.0';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
+// Misafir: diğer oyuncular / mermiler host zamanında biraz geriden, ara değerlenerek çizilir.
+const interp = new SnapshotInterpolator();
 
 const $ = (id) => document.getElementById(id);
 
@@ -462,7 +465,7 @@ function startHostTicker() {
         app.lastBroadcast = now;
         broadcastState();
       } else {
-        app.liveState = app.sim.getStateSnapshot();
+        app.hostStateDirty = true; // Ekran görüntüsü renderLoop'ta karede bir kez alınır
       }
     } else if (app.sim.phase === 'draft') {
       if (now - app.lastBroadcast >= 450) {
@@ -476,7 +479,7 @@ function startHostTicker() {
         app.lastBroadcast = now;
         broadcastState();
       } else {
-        app.liveState = app.sim.getStateSnapshot();
+        app.hostStateDirty = true; // Ekran görüntüsü renderLoop'ta karede bir kez alınır
       }
       if (app.mode === 'host' && now - app.lastLobbyPing >= 1500) {
         app.lastLobbyPing = now;
@@ -600,6 +603,7 @@ function joinOnlineRoom(rawCode) {
   app.sim = null;
   app.pred = null;
   predictor.reset();
+  interp.reset();
   app.pingMs = null;
   app.lastPingSent = 0;
   app.lobbyState = null;
@@ -629,6 +633,7 @@ function leaveRoom() {
   app.sim = null;
   app.pred = null;
   predictor.reset();
+  interp.reset();
   app.lobbyState = null;
   app.liveState = null;
   app.roomCode = null;
@@ -767,6 +772,7 @@ function handleClientReceive(msg) {
     case 'state': {
       if (app.joinTimeout) { clearTimeout(app.joinTimeout); app.joinTimeout = null; }
       app.liveState = msg.data;
+      interp.push(msg.data, performance.now());
       if (app.liveState.phase === 'lobby') {
         reconcileClientPrediction(app.liveState);
         updateLobbyRoamHud(app.liveState);
@@ -860,6 +866,8 @@ function updateLobbyRoamHud(st) {
 function broadcastState() {
   if (!app.sim) return;
   app.liveState = app.sim.getStateSnapshot();
+  app.liveState.ts = Math.round(performance.now()); // misafir interpolasyonu için host zaman damgası
+  app.hostStateDirty = false;
   if (app.mode === 'host' && app.net?.connected) {
     app.net.send({ type: 'state', data: app.liveState });
   }
@@ -2222,7 +2230,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=9.9');
+        const mod = await import('./render3d.js?v=10.0');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2350,6 +2358,13 @@ function renderLoop(now) {
   const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
   lastFrameTime = now;
 
+  // Host: simülasyon arka planda adım attıysa ekran durumunu karede bir kez al
+  // (her 16ms tick'te tam snapshot kurmak yerine → daha az çöp toplama takılması)
+  if (app.sim && app.hostStateDirty) {
+    app.hostStateDirty = false;
+    app.liveState = app.sim.getStateSnapshot();
+  }
+
   // 🔌 Host bağlantı kopması kontrolü (9.5 sn hiç paket gelmezse bekletmeden çık!)
   if (app.mode === 'client' && (app.lobbyState || app.liveState) && app.lastHostPacketAt > 0 && now - app.lastHostPacketAt > 9500) {
     leaveRoom();
@@ -2383,6 +2398,13 @@ function renderLoop(now) {
     }
   }
 
+  // Misafir: ara değerlenmiş (biraz gecikmeli ama akıcı) görüntü; faz geçişlerinde en güncel durum
+  let viewState = app.liveState;
+  if (app.mode === 'client' && app.liveState) {
+    const v = interp.view(now, app.myId);
+    if (v && v.phase === app.liveState.phase && v.round === app.liveState.round) viewState = v;
+  }
+
   // Render canvas & HUD when tab is visible
   if ($('screen-home').classList.contains('active')) {
     if (app.viewMode === '3d' && app.renderer3d) {
@@ -2395,7 +2417,7 @@ function renderLoop(now) {
   } else if ($('screen-lobby').classList.contains('active')) {
     if (activeR && app.liveState && app.liveState.phase === 'lobby') {
       updateLobbyRoamHud(app.liveState);
-      activeR.render(app.liveState, app.myId, dt, app.localAim, app.lobbyRoam ? app.pred : null, app.lobbyRoam ? app.touchJoy : null);
+      activeR.render(viewState, app.myId, dt, app.localAim, app.lobbyRoam ? app.pred : null, app.lobbyRoam ? app.touchJoy : null);
     } else if (app.renderer) {
       app.renderer.renderHomeBg($('lobby-canvas'), dt);
     }
@@ -2403,7 +2425,7 @@ function renderLoop(now) {
     if (app.sim) {
       updateHudFromState(app.liveState);
     }
-    activeR.render(app.liveState, app.myId, dt, app.localAim, app.pred, app.touchJoy);
+    activeR.render(viewState, app.myId, dt, app.localAim, app.pred, app.touchJoy);
   }
 
   requestAnimationFrame(renderLoop);

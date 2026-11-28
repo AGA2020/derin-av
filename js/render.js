@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=9.9';
-import { hasLineOfSight } from './sim.js?v=9.9';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.0';
+import { hasLineOfSight } from './sim.js?v=10.0';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -177,6 +177,11 @@ export class SeaRenderer {
         sp.x = localPred.x;
         sp.y = localPred.y;
         sp.aim = Number.isFinite(localAim) ? localAim : p.aim;
+      } else if (state.__interp) {
+        // Misafir: konum zaten snapshot interpolasyonuyla akıcı (interp.js) → doğrudan kullan
+        sp.x = p.x;
+        sp.y = p.y;
+        sp.aim = p.id === myId && Number.isFinite(localAim) ? localAim : p.aim;
       } else {
         // Dead-reckoning + smooth error correction (lag hissini sıfırlar!)
         const err = Math.hypot(p.x - sp.x, p.y - sp.y);
@@ -303,7 +308,7 @@ export class SeaRenderer {
     this._drawSinkEffects(ctx, state.sinkEffects || []);
     this._drawDecoys(ctx, state.decoys || [], me, map);
     this._drawPlayers(ctx, players, me, map, state.roundEvent);
-    this._drawProjectiles(ctx, state.projectiles || [], dt);
+    this._drawProjectiles(ctx, state.projectiles || [], dt, Boolean(state.__interp));
     this._drawMeleeSwings(ctx, state.meleeSwings || []);
     this._drawZones(ctx, state.zones || []);
     this._drawFogs(ctx, map, me);
@@ -1884,7 +1889,7 @@ export class SeaRenderer {
     }
   }
 
-  _drawProjectiles(ctx, projectiles, dt) {
+  _drawProjectiles(ctx, projectiles, dt, interpolated = false) {
     const aliveIds = new Set();
     for (const pr of projectiles) {
       aliveIds.add(pr.id);
@@ -1892,6 +1897,9 @@ export class SeaRenderer {
       if (!sp) {
         sp = { x: pr.x, y: pr.y };
         this.smoothProj.set(pr.id, sp);
+      } else if (interpolated) {
+        sp.x = pr.x;
+        sp.y = pr.y;
       } else {
         sp.x += (pr.vx || 0) * dt;
         sp.y += (pr.vy || 0) * dt;
