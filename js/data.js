@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.5';
+export const GAME_VERSION = 'v10.6';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,14 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v10.6',
+    notes: [
+      '🎚️ OTOMATİK GRAFİK KALİTESİ: Maçta ya da lobide FPS birkaç saniye 40\'ın altında kalırsa 3D grafik kalitesi kendiliğinden bir kademe düşer (Ultra → Orta → Düşük), ekranda kısa bir uyarı çıkar. Zayıf bilgisayarda oyun akıcılaşır; kurucunun bilgisayarı rahatlarsa misafirlere giden güncellemeler de düzene girer.',
+      '✋ Grafik kalitesini düğmeden kendin seçtiysen bu özellik hiç devreye girmez. Otomatik düşürme kayıtlı ayarını değiştirmez, yalnızca o oturum için geçerlidir.',
+      '⚽ Lobi topu: Gol artık sadece top kaleye önden girerse sayılıyor; arka ve yan fileler ile direkler topu durduruyor.'
+    ]
+  },
   {
     ver: 'v10.5',
     notes: [

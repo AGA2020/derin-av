@@ -33,7 +33,8 @@ import {
   emptyNetAgg,
   addGuestSample,
   addHostSample,
-  mergeNetAgg
+  mergeNetAgg,
+  AutoQuality
 } from '../js/netstats.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -996,6 +997,65 @@ try {
   check(ip5.stats.views === 2 && ip5.stats.extrap >= 1, `[STATS] İleri tahmin sayacı hatalı: ${JSON.stringify(ip5.stats)}`);
 } catch (err) {
   failures.push(`[STATS] Ölçüm testi çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 7b. OTOMATİK GRAFİK KALİTESİ (v10.6)
+// ============================================================
+console.log('=== 7b: Otomatik Grafik Kalitesi ===');
+try {
+  // Her 100ms bir kare raporu varmış gibi sürer; değişim olursa [zaman, yeni kalite] kaydeder
+  const drive = (aq, q, fromMs, toMs, fpsAt, activeAt = () => true) => {
+    const changes = [];
+    for (let t = fromMs; t <= toMs; t += 100) {
+      const n = aq.update(t, fpsAt(t), q, activeAt(t));
+      if (n) { changes.push([t, n]); q = n; }
+    }
+    return { q, changes };
+  };
+
+  // Sağlıklı FPS → hiç dokunma
+  let r = drive(new AutoQuality(), 'ultra', 0, 30000, () => 60);
+  check(r.changes.length === 0, `[AUTOQ] 60 FPS'te kalite düşmemeli (${JSON.stringify(r.changes)})`);
+
+  // Isınma süresindeki yükleme takılması sayılmaz
+  r = drive(new AutoQuality(), 'ultra', 0, 12000, t => (t < 3000 ? 12 : 60));
+  check(r.changes.length === 0, `[AUTOQ] İlk 3 sn'deki takılma sayılmamalı (${JSON.stringify(r.changes)})`);
+
+  // Kısa düşüşler (holdMs'den kısa) sayılmaz
+  r = drive(new AutoQuality(), 'ultra', 0, 30000, t => ((t % 5000) < 2500 ? 25 : 60));
+  check(r.changes.length === 0, `[AUTOQ] 2.5 sn'lik kısa düşüşler kaliteyi düşürmemeli (${JSON.stringify(r.changes)})`);
+
+  // Sürekli düşük FPS → önce Orta, bekleme sonrası Düşük, sonra durur
+  r = drive(new AutoQuality(), 'ultra', 0, 60000, () => 25);
+  check(r.changes.length === 2 && r.changes[0][1] === 'medium' && r.changes[1][1] === 'low',
+    `[AUTOQ] Sürekli düşük FPS: ultra → medium → low olmalı (${JSON.stringify(r.changes)})`);
+  check(r.changes[0][0] >= 7000 && r.changes[0][0] <= 7200, `[AUTOQ] İlk düşüş ısınma+bekleme sonrası (~7 sn) olmalı (${r.changes[0]?.[0]})`);
+  check(r.changes[1][0] - r.changes[0][0] >= 8000, `[AUTOQ] İki düşüş arasında en az 8 sn olmalı (${JSON.stringify(r.changes)})`);
+
+  // En düşükte hiçbir şey yapmaz; bilinmeyen kalite de yok sayılır
+  r = drive(new AutoQuality(), 'low', 0, 30000, () => 10);
+  check(r.changes.length === 0, '[AUTOQ] Zaten Düşük kalitede değişiklik olmamalı');
+  r = drive(new AutoQuality(), 'xyz', 0, 30000, () => 10);
+  check(r.changes.length === 0, '[AUTOQ] Bilinmeyen kalite adı yok sayılmalı');
+
+  // Ölçülemeyen FPS (0) düşük sayılmaz
+  r = drive(new AutoQuality(), 'ultra', 0, 30000, () => 0);
+  check(r.changes.length === 0, '[AUTOQ] FPS ölçülemiyorsa (0) kalite düşmemeli');
+
+  // Pasifken (menü, 2D, elle seçilmiş kalite) sayaç ilerlemez; aktif olunca ısınma baştan
+  r = drive(new AutoQuality(), 'ultra', 0, 20000, () => 20, t => t >= 15000);
+  check(r.changes.length === 0, `[AUTOQ] Pasif dönem sayılmamalı, aktif olunca ısınma baştan başlamalı (${JSON.stringify(r.changes)})`);
+
+  // reset() (ekran değişimi / arka plan sekmesi) düşük FPS sayacını sıfırlar
+  const aq = new AutoQuality();
+  drive(aq, 'ultra', 0, 6000, () => 20); // ısınma bitti, 3 sn düşük birikti
+  aq.reset(6100);
+  r = drive(aq, 'ultra', 6100, 10000, () => 20);
+  check(r.changes.length === 0, `[AUTOQ] reset sonrası birikmiş düşük süre silinmeli (${JSON.stringify(r.changes)})`);
+  check(aq.downgrades === 0, '[AUTOQ] Düşürme sayacı 0 olmalı');
+} catch (err) {
+  failures.push(`[AUTOQ] Otomatik kalite testi çöktü: ${err.stack || err.message}`);
 }
 
 // ============================================================

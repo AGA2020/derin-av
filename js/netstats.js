@@ -85,6 +85,53 @@ export class PingStats {
   }
 }
 
+// 🎚️ Otomatik grafik kalitesi: FPS bir süre düşük kalırsa kaliteyi bir kademe düşürür.
+// Yalnızca düşürür (geri yükseltmez → kalite gidip gelmez). Oyuncu kaliteyi kendisi
+// seçtiyse main.js bunu hiç çalıştırmaz.
+export const QUALITY_ORDER = ['ultra', 'medium', 'low'];
+
+export class AutoQuality {
+  constructor({ lowFps = 40, holdMs = 4000, warmupMs = 3000, cooldownMs = 8000 } = {}) {
+    this.lowFps = lowFps;
+    this.holdMs = holdMs; // FPS bu kadar süre üst üste düşük kalmalı
+    this.warmupMs = warmupMs; // ekrana girince / sekme dönünce yükleme takılmalarını sayma
+    this.cooldownMs = cooldownMs; // iki düşürme arasında yeni kalitenin oturmasını bekle
+    this.activeSince = 0;
+    this.lowSince = 0;
+    this.lastChangeAt = -Infinity;
+    this.downgrades = 0;
+  }
+
+  // Ekran değişince ya da uzun kare boşluğundan (arka plan sekmesi) sonra baştan say
+  reset(now) {
+    this.activeSince = now;
+    this.lowSince = 0;
+  }
+
+  // Düşürülmesi gerekiyorsa yeni kaliteyi, gerekmiyorsa null döndürür
+  update(now, fps, quality, active) {
+    if (!active) {
+      this.activeSince = 0;
+      this.lowSince = 0;
+      return null;
+    }
+    if (!this.activeSince) this.activeSince = now;
+    if (now - this.activeSince < this.warmupMs) return null;
+    const idx = QUALITY_ORDER.indexOf(quality);
+    if (idx < 0 || idx >= QUALITY_ORDER.length - 1) return null; // zaten en düşük
+    if (!(fps > 0) || fps >= this.lowFps) {
+      this.lowSince = 0;
+      return null;
+    }
+    if (!this.lowSince) this.lowSince = now;
+    if (now - this.lowSince < this.holdMs || now - this.lastChangeAt < this.cooldownMs) return null;
+    this.lowSince = 0;
+    this.lastChangeAt = now;
+    this.downgrades += 1;
+    return QUALITY_ORDER[idx + 1];
+  }
+}
+
 // Eşikler: [iyi sınırı, idare eder sınırı]. higherIsBetter → büyük değer iyi (FPS, paket/s).
 export const THRESHOLDS = {
   ping: { good: 90, warn: 180 },

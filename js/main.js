@@ -18,13 +18,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.5';
-import { sfx } from './audio.js?v=10.5';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.5';
-import { GameSim } from './sim.js?v=10.5';
-import { SeaRenderer } from './render.js?v=10.5';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.5';
-import { SnapshotInterpolator } from './interp.js?v=10.5';
+} from './data.js?v=10.6';
+import { sfx } from './audio.js?v=10.6';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.6';
+import { GameSim } from './sim.js?v=10.6';
+import { SeaRenderer } from './render.js?v=10.6';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.6';
+import { SnapshotInterpolator } from './interp.js?v=10.6';
 import {
   FrameStats,
   PingStats,
@@ -33,8 +33,9 @@ import {
   emptyNetAgg,
   addGuestSample,
   addHostSample,
-  mergeNetAgg
-} from './netstats.js?v=10.5';
+  mergeNetAgg,
+  AutoQuality
+} from './netstats.js?v=10.6';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -2406,7 +2407,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.5');
+        const mod = await import('./render3d.js?v=10.6');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2737,10 +2738,43 @@ function recordNetTelemetry(t) {
 
 let lastFrameTime = performance.now();
 
+// 🎚️ OTOMATİK GRAFİK KALİTESİ: maçta/lobide FPS ~4 sn 40'ın altında kalırsa 3D kalite bir kademe düşer.
+// Oyuncu kaliteyi grafik düğmesiyle kendisi seçtiyse (kayıtlı ayar varsa) hiç dokunulmaz.
+// Düşürme yalnızca bu oturum içindir, kayıtlı ayar değişmez.
+const autoQuality = new AutoQuality();
+let autoQualityScreen = '';
+
+function userPickedGfxQuality() {
+  try { return localStorage.getItem('derinav_gfx_quality') !== null; } catch (_) { return true; }
+}
+
+function maybeAutoLowerQuality(now, frameGapMs) {
+  const r3 = app.renderer3d;
+  const inGame = $('screen-game').classList.contains('active') && !$('screen-home').classList.contains('active');
+  const inLobbyRoam = $('screen-lobby').classList.contains('active') && app.liveState?.phase === 'lobby';
+  const screen = inGame ? 'game' : (inLobbyRoam ? 'lobby' : '');
+  const active = Boolean(screen) && app.viewMode === '3d' && Boolean(r3) && !document.hidden && !userPickedGfxQuality();
+  // Ekran değişti ya da kare uzun süre gelmedi (sekme arka plandaydı) → yükleme takılmalarını sayma.
+  // Eşik bilerek yüksek: çok yavaş bir bilgisayarda kareler 0.5 sn'yi aşabilir, onları da yakalamak isteriz.
+  if (screen !== autoQualityScreen || frameGapMs > 1500) {
+    autoQualityScreen = screen;
+    autoQuality.reset(now);
+  }
+  const next = autoQuality.update(now, perf.frames.fps, app.gfxQuality, active);
+  if (!next) return;
+  app.gfxQuality = next;
+  r3.setQuality(next, true); // silent → kayıtlı ayar değişmez
+  updateGfxQualityButtons();
+  const label = next === 'low' ? "Düşük'e" : "Orta'ya";
+  showToast(`⚡ FPS düşük: grafik kalitesi ${label} düşürüldü (grafik düğmesinden değiştirebilirsin)`);
+}
+
 function renderLoop(now) {
-  perf.frames.add(now, now - lastFrameTime);
-  const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+  const frameGapMs = now - lastFrameTime;
+  perf.frames.add(now, frameGapMs);
+  const dt = Math.min(0.05, frameGapMs / 1000);
   lastFrameTime = now;
+  maybeAutoLowerQuality(now, frameGapMs);
 
   if (perf.overlayOn && now - perf.lastOverlayAt >= 500) {
     perf.lastOverlayAt = now;
