@@ -20,13 +20,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.9.2';
-import { sfx } from './audio.js?v=10.9.2';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.9.2';
-import { GameSim } from './sim.js?v=10.9.2';
-import { SeaRenderer } from './render.js?v=10.9.2';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.9.2';
-import { SnapshotInterpolator } from './interp.js?v=10.9.2';
+} from './data.js?v=11.0';
+import { sfx } from './audio.js?v=11.0';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=11.0';
+import { GameSim } from './sim.js?v=11.0';
+import { SeaRenderer } from './render.js?v=11.0';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=11.0';
+import { SnapshotInterpolator } from './interp.js?v=11.0';
 import {
   FrameStats,
   PingStats,
@@ -37,7 +37,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=10.9.2';
+} from './netstats.js?v=11.0';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -86,7 +86,10 @@ const app = {
   renderer: null,
   renderer3d: null,
   loading3d: false,
-  viewMode: localStorage.getItem('derinav_view_mode') === '2d' ? '2d' : '3d',
+  viewMode: '3d', // 2D yalnızca WebGL açılmayan cihazlarda otomatik yedektir
+  camStyle: localStorage.getItem('derinav_cam_style') === 'tps' ? 'tps' : '2.5d', // '2.5d' | 'tps' (Gerçek 3D)
+  tpsYaw: 0,
+  tpsPitch: 0.18,
   gfxQuality: ['low', 'medium', 'ultra'].includes(localStorage.getItem('derinav_gfx_quality'))
     ? localStorage.getItem('derinav_gfx_quality')
     : (window.innerWidth < 760 ? 'medium' : 'ultra'),
@@ -2550,35 +2553,80 @@ function consumeLocalFireSfx(name) {
   return true;
 }
 
+function isTpsForced() {
+  return Boolean(app.liveState?.forceTps && app.liveState?.phase === 'playing');
+}
+
+function isTpsActive() {
+  return Boolean(app.viewMode === '3d' && app.renderer3d && (app.camStyle === 'tps' || isTpsForced()));
+}
+
+function isPointerLocked() {
+  const c3 = $('game-canvas-3d');
+  return Boolean(c3 && document.pointerLockElement === c3);
+}
+
+function exitPointerLockSafe() {
+  if (document.pointerLockElement) {
+    try { document.exitPointerLock(); } catch (_) {}
+  }
+}
+
 function getActiveRenderer() {
   return (app.viewMode === '3d' && app.renderer3d) ? app.renderer3d : app.renderer;
 }
 
 function updateViewToggleButtons() {
-  const is3d = app.viewMode === '3d';
+  const is3dEngine = app.viewMode === '3d' && Boolean(app.renderer3d);
+  const tps = app.camStyle === 'tps' || isTpsForced();
   const pairs = [
-    ['btn-view-home', is3d ? '🧊 3D Açık' : '🎨 2D'],
-    ['btn-view-lobby', is3d ? '🧊 3D Açık' : '🎨 2D'],
-    ['btn-view-game', is3d ? '🧊 3D' : '2D']
+    ['btn-view-home', tps ? '🎥 Gerçek 3D' : '📐 2.5D'],
+    ['btn-view-lobby', tps ? '🎥 Gerçek 3D' : '📐 2.5D'],
+    ['btn-view-game', tps ? '🎥 3D' : '📐 2.5D']
   ];
   for (const [id, label] of pairs) {
     const el = $(id);
     if (!el) continue;
     el.textContent = label;
-    el.classList.toggle('is-3d', is3d);
+    el.classList.toggle('is-3d', tps);
   }
   const c2 = $('game-canvas');
   const c3 = $('game-canvas-3d');
   const ov = $('game-overlay-2d');
   const camBtn = $('btn-cam-3d');
   const gfxGameBtn = $('btn-gfx-game');
-  const use3dCanvas = is3d && Boolean(app.renderer3d);
-  if (c2) c2.style.display = use3dCanvas ? 'none' : 'block';
-  if (c3) c3.style.display = use3dCanvas ? 'block' : 'none';
-  if (ov) ov.style.display = use3dCanvas ? 'block' : 'none';
-  if (camBtn) camBtn.style.display = use3dCanvas ? '' : 'none';
-  if (gfxGameBtn) gfxGameBtn.style.display = use3dCanvas ? '' : 'none';
+  if (c2) c2.style.display = is3dEngine ? 'none' : 'block';
+  if (c3) c3.style.display = is3dEngine ? 'block' : 'none';
+  if (ov) ov.style.display = is3dEngine ? 'block' : 'none';
+  if (camBtn) camBtn.style.display = (is3dEngine && !tps) ? '' : 'none';
+  if (gfxGameBtn) gfxGameBtn.style.display = is3dEngine ? '' : 'none';
   updateGfxQualityButtons();
+}
+
+function setCamStyle(style, silent = false) {
+  const target = style === 'tps' ? 'tps' : '2.5d';
+  if (target === '2.5d' && isTpsForced()) {
+    sfx.play('empty');
+    showToast('🎥 Bu maçta "Sadece Gerçek 3D (Eşit TPS)" kuralı aktif!');
+    return;
+  }
+  if (target === 'tps' && app.viewMode !== '3d') {
+    setViewMode('3d', true);
+  }
+  app.camStyle = target;
+  try { localStorage.setItem('derinav_cam_style', target); } catch (_) {}
+  if (target === 'tps') {
+    app.tpsYaw = Number.isFinite(app.localAim) ? app.localAim : 0;
+    app.tpsPitch = 0.18;
+  } else {
+    exitPointerLockSafe();
+  }
+  updateViewToggleButtons();
+  if (!silent) {
+    showToast(target === 'tps'
+      ? '🎥 Gerçek 3D (Omuz Üstü TPS) açıldı! Ekrana tıkla: fareyi kilitle · [V] 2.5D'
+      : '📐 2.5D (Taktiksel Kuş Bakışı) açıldı! · [V] Gerçek 3D');
+  }
 }
 
 function updateGfxQualityButtons() {
@@ -2626,7 +2674,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.9.2');
+        const mod = await import('./render3d.js?v=11.0');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2707,7 +2755,11 @@ function triggerTeamPing(usePlayerPos = false) {
   const activeR = getActiveRenderer();
   let wx = me?.x ?? WORLD_W * 0.5;
   let wy = me?.y ?? WORLD_H * 0.5;
-  if (!usePlayerPos && !app.touchAimMode && activeR) {
+  if (!usePlayerPos && isTpsActive()) {
+    const sp = app.pred || me;
+    wx = (sp?.x ?? WORLD_W * 0.5) + Math.cos(app.tpsYaw) * 260;
+    wy = (sp?.y ?? WORLD_H * 0.5) + Math.sin(app.tpsYaw) * 260;
+  } else if (!usePlayerPos && !app.touchAimMode && activeR) {
     const wm = activeR.screenToWorld(app.mouseX, app.mouseY);
     if (Number.isFinite(wm?.x) && Number.isFinite(wm?.y)) {
       wx = wm.x;
@@ -2725,6 +2777,20 @@ function triggerTeamPing(usePlayerPos = false) {
 }
 
 function getMoveVector() {
+  if (isTpsActive() && isControllablePhase(app.liveState)) {
+    let fwd = -app.touchMove.my;
+    let strafe = app.touchMove.mx;
+    if (app.keys.has('KeyW') || app.keys.has('ArrowUp')) fwd += 1;
+    if (app.keys.has('KeyS') || app.keys.has('ArrowDown')) fwd -= 1;
+    if (app.keys.has('KeyD') || app.keys.has('ArrowRight')) strafe += 1;
+    if (app.keys.has('KeyA') || app.keys.has('ArrowLeft')) strafe -= 1;
+    const cy = Math.cos(app.tpsYaw);
+    const sy = Math.sin(app.tpsYaw);
+    return {
+      mx: cy * fwd - sy * strafe,
+      my: sy * fwd + cy * strafe
+    };
+  }
   let mx = app.touchMove.mx;
   let my = app.touchMove.my;
   if (app.keys.has('KeyW') || app.keys.has('ArrowUp')) my -= 1;
@@ -3028,12 +3094,30 @@ function renderLoop(now) {
   }
 
   const activeR = getActiveRenderer();
+  const tpsOn = isTpsActive();
+  const tpsCfg = tpsOn
+    ? { active: true, yaw: app.tpsYaw, pitch: app.tpsPitch, locked: isPointerLocked(), activeSlot: app.activeSlot ?? 0 }
+    : null;
+  if (tpsOn && (!isControllablePhase(app.liveState) || app.lobbyPickerOpen)) {
+    exitPointerLockSafe();
+  }
+  if (!tpsOn && isPointerLocked()) {
+    exitPointerLockSafe();
+  }
+  if (app.hudCache._lastTps !== tpsOn) {
+    app.hudCache._lastTps = tpsOn;
+    updateViewToggleButtons();
+  }
   if (activeR && isControllablePhase(app.liveState)) {
     const me = app.liveState.players?.find(p => p.id === app.myId);
-    if (me && (!app.touchAimMode || app.touchAimActive)) {
-      const worldMouse = activeR.screenToWorld(app.mouseX, app.mouseY);
-      const sp = app.pred || activeR.smoothPos.get(me.id) || me;
-      app.localAim = Math.atan2(worldMouse.y - sp.y, worldMouse.x - sp.x);
+    if (me) {
+      if (tpsOn) {
+        app.localAim = app.tpsYaw;
+      } else if (!app.touchAimMode || app.touchAimActive) {
+        const worldMouse = activeR.screenToWorld(app.mouseX, app.mouseY);
+        const sp = app.pred || activeR.smoothPos.get(me.id) || me;
+        app.localAim = Math.atan2(worldMouse.y - sp.y, worldMouse.x - sp.x);
+      }
     }
 
     if (app.mode === 'client') {
@@ -3067,7 +3151,7 @@ function renderLoop(now) {
   } else if ($('screen-lobby').classList.contains('active')) {
     if (activeR && app.liveState && app.liveState.phase === 'lobby') {
       updateLobbyRoamHud(app.liveState);
-      activeR.render(viewState, app.myId, dt, app.localAim, app.lobbyRoam ? app.pred : null, app.lobbyRoam ? app.touchJoy : null);
+      activeR.render(viewState, app.myId, dt, app.localAim, app.lobbyRoam ? app.pred : null, app.lobbyRoam ? app.touchJoy : null, app.lobbyRoam ? tpsCfg : null);
     } else if (app.renderer) {
       app.renderer.renderHomeBg($('lobby-canvas'), dt);
     }
@@ -3075,7 +3159,7 @@ function renderLoop(now) {
     if (app.sim) {
       updateHudFromState(app.liveState);
     }
-    activeR.render(viewState, app.myId, dt, app.localAim, app.pred, app.touchJoy);
+    activeR.render(viewState, app.myId, dt, app.localAim, app.pred, app.touchJoy, tpsCfg);
   }
 
   requestAnimationFrame(renderLoop);
@@ -3125,6 +3209,7 @@ function renderLobbyRulesSummary(st) {
     eventLabel,
     gunLabel,
     ...(s.randomItems ? ['🎲 Sürpriz İtem'] : []),
+    ...(s.forceTps ? ['🎥 Sadece 3D TPS'] : []),
     ...(hasBots ? [botLabel] : []),
     ...(s.skillTree === false ? ['🌿 Ağaç Kapalı'] : []),
     ...(s.powerups === false ? ['📦 Sandık Kapalı'] : []),
@@ -3349,7 +3434,7 @@ function init() {
   $('btn-preset-std').onclick = () => {
     if (!app.sim) return;
     app.sim.updateSettings({
-      mode: app.sim.settings.mode, totalRounds: 4, roundDuration: 85, hpMult: 1, lives: 1, skillTree: true, randomItems: false,
+      mode: app.sim.settings.mode, totalRounds: 4, roundDuration: 85, hpMult: 1, lives: 1, skillTree: true, randomItems: false, forceTps: false,
       mapMode: 'rotate', eventMode: 'random', firearmMode: 'long_cd', botLevel: 'normal', powerups: true, barrels: true, storm: true, rescue: true
     });
     broadcastLobby();
@@ -3361,7 +3446,7 @@ function init() {
   $('btn-preset-chaos').onclick = () => {
     if (!app.sim) return;
     app.sim.updateSettings({
-      mode: 'ffa', totalRounds: 4, roundDuration: 85, hpMult: 1, lives: 3, skillTree: true, randomItems: false,
+      mode: 'ffa', totalRounds: 4, roundDuration: 85, hpMult: 1, lives: 3, skillTree: true, randomItems: false, forceTps: false,
       mapMode: '4', eventMode: 'random', firearmMode: 'long_cd', powerups: true, barrels: true, storm: true, rescue: true
     });
     broadcastLobby();
@@ -3676,7 +3761,11 @@ function init() {
     if (e.code === 'KeyI' && !e.repeat) {
       toggleNetStats();
     }
-    if (e.code === 'KeyC' && !e.repeat && app.viewMode === '3d' && app.renderer3d && $('screen-game').classList.contains('active')) {
+    if (e.code === 'KeyV' && !e.repeat) {
+      sfx.play('ui');
+      setCamStyle(app.camStyle === 'tps' ? '2.5d' : 'tps');
+    }
+    if (e.code === 'KeyC' && !e.repeat && app.viewMode === '3d' && app.renderer3d && !isTpsActive() && $('screen-game').classList.contains('active')) {
       const cm = app.renderer3d.toggleCameraMode();
       sfx.play('ui');
       showToast(cm === 'sinematik' ? '🎥 Sinematik Alçak 3D Kamera' : '🎥 Taktiksel Yüksek 3D Kamera');
@@ -3702,19 +3791,28 @@ function init() {
   }
   if (perf.overlayOn) toggleNetStats(true);
 
-  // 🎨 2D ↔ 🧊 3D Görünüm Anahtarları (Ana Menü, Lobi & Maç İçi — anında geçiş!)
+  // 📐 2.5D ↔ 🎥 Gerçek 3D (TPS) Kamera Anahtarları (Ana Menü, Lobi & Maç İçi — 2D yalnızca WebGL yedeği!)
   updateViewToggleButtons();
-  if (app.viewMode === '3d') {
-    setViewMode('3d', true);
-  }
+  setViewMode('3d', true);
   ['btn-view-home', 'btn-view-lobby', 'btn-view-game'].forEach(id => {
     const el = $(id);
     if (el) {
       el.onclick = () => {
         sfx.play('ui');
-        setViewMode(app.viewMode === '3d' ? '2d' : '3d');
+        setCamStyle(app.camStyle === 'tps' ? '2.5d' : 'tps');
       };
     }
+  });
+
+  // 🎥 Gerçek 3D (TPS) Pointer Lock Fare Bakışı (360° yatay + yumuşak dikey açı!)
+  document.addEventListener('mousemove', (e) => {
+    if (!isTpsActive() || !isPointerLocked()) return;
+    if (!isControllablePhase(app.liveState) || isInfoModalOpen() || app.lobbyPickerOpen) return;
+    app.tpsYaw += (e.movementX || 0) * 0.0032;
+    while (app.tpsYaw > Math.PI) app.tpsYaw -= Math.PI * 2;
+    while (app.tpsYaw < -Math.PI) app.tpsYaw += Math.PI * 2;
+    app.tpsPitch = clamp(app.tpsPitch + (e.movementY || 0) * 0.0024, -0.22, 0.52);
+    app.localAim = app.tpsYaw;
   });
   ['btn-gfx-home', 'btn-gfx-lobby', 'btn-gfx-game'].forEach(id => {
     const el = $(id);
@@ -3749,6 +3847,14 @@ function init() {
       if (performance.now() - app.lastTouchAt < 700) return;
       if (isInfoModalOpen()) return;
       if (app.lobbyPickerOpen) { toggleLobbyItemPicker(false); return; }
+      // 🎥 Gerçek 3D (TPS): ilk sol tık fareyi kilitler (yanlışlıkla silah harcamaz!), kilitliyken ateş eder!
+      if (isTpsActive() && isControllablePhase(app.liveState) && !isPointerLocked() && window.innerWidth >= 760) {
+        if (e.button === 0) {
+          sfx.unlock();
+          canvas.requestPointerLock?.();
+          return;
+        }
+      }
       if (e.button === 0) useSlot(app.activeSlot ?? 0);
       if (e.button === 1) { e.preventDefault(); triggerTeamPing(false); }
       if (e.button === 2) useSlot(1);

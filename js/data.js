@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.9.2';
+export const GAME_VERSION = 'v11.0';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -85,6 +85,16 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v11.0',
+    notes: [
+      '🎥 GERÇEK 3D (OMUZ ÜSTÜ TPS) & 📐 2.5D KAMERA DEVRİMİ:',
+      '  • Mevcut kuş bakışı 3D görünüm artık "📐 2.5D (Taktik)" oldu — 2D arayüzden kaldırıldı (yalnızca WebGL açılmayan cihazlarda otomatik yedek kalır).',
+      '  • YENİ "🎥 Gerçek 3D (TPS)" modu: Omuz üstü kamera, fare kilidi (Pointer Lock), ekran ortası nişangâh + dolum halkası ve baktığın yöne WASD yüzme!',
+      '  • 🤿 Gerçek Su Altı Dalış Kamerası: Gerçek 3D modunda SHIFT ile dalınca kamera suyun altına iner, derin mavi denizden rakipleri izleyip Sürpriz Çıkış yaparsın!',
+      '  • ⚖️ Yeni Host Ayarı — "🎥 Sadece Gerçek 3D (Eşit TPS)": Açıldığında maçtaki herkes adil biçimde Gerçek 3D (TPS) kamerasıyla oynar! (V tuşu veya üst butonla serbest geçiş yapılabilir.)'
+    ]
+  },
   {
     ver: 'v10.9.2',
     notes: [

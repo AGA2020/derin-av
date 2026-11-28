@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=10.9.2';
-import { hasLineOfSight } from './sim.js?v=10.9.2';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=11.0';
+import { hasLineOfSight } from './sim.js?v=11.0';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -564,6 +564,11 @@ export class SeaRenderer3D {
     this.maxParticles = 200;
     this._curCamH = this.camMode === 'sinematik' ? 305 : 465;
     this._curCamB = this.camMode === 'sinematik' ? 405 : 335;
+    this._tpsCamPos = new THREE.Vector3();
+    this._tpsLookAt = new THREE.Vector3();
+    this._tpsReady = false;
+    this._tpsSubBlend = 0;
+    this._tpsCfg = null;
     this.viewW = 0;
     this.viewH = 0;
     this.time = 0;
@@ -614,7 +619,7 @@ export class SeaRenderer3D {
       pmrem.dispose();
     } catch (_) {}
 
-    this.camera = new THREE.PerspectiveCamera(42, 16 / 9, 15, 4200);
+    this.camera = new THREE.PerspectiveCamera(42, 16 / 9, 6, 4200);
     this._raycaster = new THREE.Raycaster();
     this._waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this._tmpVec = new THREE.Vector3();
@@ -827,9 +832,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=10.9.2'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=10.9.2'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=10.9.2'],
+      ['chest', './vendor/models/pirate/chest.glb?v=11.0'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=11.0'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=11.0'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -3073,10 +3078,11 @@ export class SeaRenderer3D {
   // ============================================================
   // 🎬 MAIN RENDER LOOP
   // ============================================================
-  render(state, myId, dt, localAim, localPred, touchJoy = null) {
+  render(state, myId, dt, localAim, localPred, touchJoy = null, tpsCfg = null) {
     this.resize();
     this.time += dt;
     if (!state) return;
+    this._tpsCfg = tpsCfg;
 
     const map = SEA_MAPS[(state.mapIndex || 0) % SEA_MAPS.length];
     if (this.currentMapId !== map.id || this._needsMapRebuild) {
@@ -3378,18 +3384,92 @@ export class SeaRenderer3D {
     this._curCamH += (wantH - this._curCamH) * Math.min(1, dt * 6);
     this._curCamB += (wantB - this._curCamB) * Math.min(1, dt * 6);
 
-    // 💨 Dynamic Speed FOV Kick (widens gently during boost / turbo current / dash!)
+    // 💨 Dynamic Speed FOV Kick + 🎥 True 3D Over-the-Shoulder (TPS) vs 📐 2.5D Isometric Camera!
     const meSpd = (me && me.alive) ? Math.hypot(me.vx || 0, me.vy || 0) : 0;
-    const isFast = this.quality !== 'low' && me && me.alive && ((me.speedBoostSec || 0) > 0 || me.inCurrent || meSpd > 285);
-    const wantFov = isFast ? 47.0 : 42.0;
-    if (Math.abs(wantFov - this._curFov) > 0.05) {
-      this._curFov += (wantFov - this._curFov) * Math.min(1, dt * 6.5);
-      this.camera.fov = this._curFov;
-      this.camera.updateProjectionMatrix();
-    }
+    const isFast = this.quality !== 'low' && me && me.alive && ((me.speedBoostSec || 0) > 0 || me.inCurrent || me.onIce || meSpd > 285);
+    const tpsActive = Boolean(tpsCfg && tpsCfg.active);
 
-    this.camera.position.set(this.camX + sxOff, this._curCamH, this.camY + this._curCamB + szOff);
-    this.camera.lookAt(this.camX + sxOff * 0.4, 8, this.camY + 10 + szOff * 0.4);
+    if (tpsActive) {
+      const yaw = Number.isFinite(tpsCfg.yaw) ? tpsCfg.yaw : (localAim || 0);
+      const pitch = Number.isFinite(tpsCfg.pitch) ? tpsCfg.pitch : 0.18;
+      const isSub = Boolean(me && me.alive && me.submerged);
+      this._tpsSubBlend += ((isSub ? 1 : 0) - this._tpsSubBlend) * Math.min(1, dt * 6.0);
+      const subB = this._tpsSubBlend;
+
+      const wantFov = (isFast ? 71.0 : 64.0) - subB * 4.0;
+      if (Math.abs(wantFov - this._curFov) > 0.05) {
+        this._curFov += (wantFov - this._curFov) * Math.min(1, dt * 7.5);
+        this.camera.fov = this._curFov;
+        this.camera.updateProjectionMatrix();
+      }
+
+      // Underwater deep-sea fog when submerged in true 3D TPS!
+      if (subB > 0.05) {
+        const baseFog = state.roundEvent === 'gece_sisi' ? 0.00088 : (this._baseFogDens || 0.00032);
+        const uwFog = baseFog + (0.00145 - baseFog) * subB;
+        this.scene.fog.density = uwFog;
+        this.oceanUniforms.uFogDensity.value = uwFog;
+      }
+
+      const fwdX = Math.cos(yaw);
+      const fwdZ = Math.sin(yaw);
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+      const distBack = (isFast ? 132 : 118) * slowZoom * (1 - subB * 0.14);
+      const shoulderR = 20 * (1 - subB * 0.45);
+      const surfCamY = Math.max(18, Math.min(130, 44 + Math.sin(pitch) * 68));
+      const subCamY = -11 + Math.sin(pitch) * 14;
+      let wantCamY = surfCamY * (1 - subB) + subCamY * subB;
+
+      let wantCamX = Math.max(26, Math.min(WORLD_W - 26, targetX - fwdX * distBack + rightX * shoulderR));
+      let wantCamZ = Math.max(26, Math.min(WORLD_H - 26, targetZ - fwdZ * distBack + rightZ * shoulderR));
+
+      // Gently lift camera if an obstacle/rock sits right behind the player
+      if (subB < 0.5) {
+        for (const obs of map.rocks || []) {
+          if (obs.type === 'rock') {
+            if (Math.hypot(wantCamX - obs.x, wantCamZ - obs.y) < obs.r + 22) {
+              wantCamY = Math.max(wantCamY, 72);
+            }
+          } else if (wantCamX > obs.x - 18 && wantCamX < obs.x + obs.w + 18 && wantCamZ > obs.y - 18 && wantCamZ < obs.y + obs.h + 18) {
+            wantCamY = Math.max(wantCamY, 72);
+          }
+        }
+      }
+
+      const lookDist = 380;
+      const wantLookX = targetX + fwdX * lookDist + rightX * (shoulderR * 0.3);
+      const wantLookZ = targetZ + fwdZ * lookDist + rightZ * (shoulderR * 0.3);
+      const wantLookY = (18 - Math.sin(pitch) * 145) * (1 - subB) + (8 - Math.sin(pitch) * 58) * subB;
+
+      if (!this._tpsReady) {
+        this._tpsCamPos.set(wantCamX, wantCamY, wantCamZ);
+        this._tpsLookAt.set(wantLookX, wantLookY, wantLookZ);
+        this._tpsReady = true;
+      } else {
+        const k = 1 - Math.exp(-dt * 15);
+        this._tpsCamPos.x += (wantCamX - this._tpsCamPos.x) * k;
+        this._tpsCamPos.y += (wantCamY - this._tpsCamPos.y) * k;
+        this._tpsCamPos.z += (wantCamZ - this._tpsCamPos.z) * k;
+        this._tpsLookAt.x += (wantLookX - this._tpsLookAt.x) * k;
+        this._tpsLookAt.y += (wantLookY - this._tpsLookAt.y) * k;
+        this._tpsLookAt.z += (wantLookZ - this._tpsLookAt.z) * k;
+      }
+
+      this.camera.position.set(this._tpsCamPos.x + sxOff * 0.45, this._tpsCamPos.y, this._tpsCamPos.z + szOff * 0.45);
+      this.camera.lookAt(this._tpsLookAt.x + sxOff * 0.2, this._tpsLookAt.y, this._tpsLookAt.z + szOff * 0.2);
+    } else {
+      this._tpsReady = false;
+      this._tpsSubBlend = 0;
+      const wantFov = isFast ? 47.0 : 42.0;
+      if (Math.abs(wantFov - this._curFov) > 0.05) {
+        this._curFov += (wantFov - this._curFov) * Math.min(1, dt * 6.5);
+        this.camera.fov = this._curFov;
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.position.set(this.camX + sxOff, this._curCamH, this.camY + this._curCamB + szOff);
+      this.camera.lookAt(this.camX + sxOff * 0.4, 8, this.camY + 10 + szOff * 0.4);
+    }
 
     this.sunLight.position.set(this.camX + 360, 740, this.camY + 260);
     this.sunLight.target.position.set(this.camX, 0, this.camY);
@@ -5153,6 +5233,76 @@ export class SeaRenderer3D {
       ctx.fillStyle = ft.color || '#ffffff';
       ctx.fillText(ft.text, scr.x, scr.y);
       ctx.restore();
+    }
+
+    // 5b. 🎯 True 3D TPS Center Crosshair & Pointer Lock Hint
+    if (this._tpsCfg?.active && me && me.alive && (state.phase === 'playing' || state.phase === 'lobby')) {
+      const cx = this.viewW / 2;
+      const cy = this.viewH / 2;
+      const activeSlot = this._tpsCfg.activeSlot === 1 ? 1 : 0;
+      const curItem = me.items?.[activeSlot];
+      const onCd = Boolean(curItem && curItem.cd > 0);
+      const depleted = Boolean(curItem && curItem.usesLeft <= 0);
+      const col = depleted ? '#94a3b8' : onCd ? '#fb923c' : (me.role === 'prey' ? '#5eead4' : '#ffd166');
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      // Outer dark halo + crisp 4-tick tactical reticle
+      ctx.strokeStyle = 'rgba(2, 10, 20, 0.85)';
+      ctx.lineWidth = 4;
+      const gap = 6;
+      const len = 13;
+      ctx.beginPath();
+      ctx.moveTo(-len, 0); ctx.lineTo(-gap, 0);
+      ctx.moveTo(gap, 0); ctx.lineTo(len, 0);
+      ctx.moveTo(0, -len); ctx.lineTo(0, -gap);
+      ctx.moveTo(0, gap); ctx.lineTo(0, len);
+      ctx.stroke();
+
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Center precision dot
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cooldown radial ring around crosshair
+      if (onCd && curItem.maxCd > 0) {
+        const pct = Math.max(0, Math.min(1, curItem.cd / curItem.maxCd));
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.88)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 19, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - pct));
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Non-blocking Pointer Lock hint when unlocked on desktop
+      if (!this._tpsCfg.locked && this.viewW >= 760) {
+        ctx.save();
+        const hint = state.forceTps
+          ? '🎥 GERÇEK 3D (TPS) · Ekrana Tıkla: Fareyi Kilitle · [ESC] İmleci Aç'
+          : '🎥 GERÇEK 3D (TPS) · Ekrana Tıkla: Fareyi Kilitle · [V] 2.5D · [ESC] İmleci Aç';
+        ctx.font = '800 12.5px system-ui, sans-serif';
+        const tw = ctx.measureText(hint).width + 26;
+        const hx = this.viewW / 2 - tw / 2;
+        const hy = state.phase === 'lobby' ? 66 : 92;
+        ctx.fillStyle = 'rgba(4, 16, 32, 0.84)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(hx, hy, tw, 28, 999);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(hint, this.viewW / 2, hy + 14.5);
+        ctx.restore();
+      }
     }
 
     // 5. Screen-edge Flashbang, Underwater & Storm Overlays

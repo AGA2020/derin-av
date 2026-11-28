@@ -411,6 +411,12 @@ for (const itemDef of FFA_ITEMS) {
     bSim._damageBreakable(iceBr, 100);
     check(bp.slowTimer > 1.0 && (bp.hp + bp.breath) < beforeTotal, '[V10.9] Patlayan kristal buzdağı yakındaki oyuncuyu dondurup hasar vermeli!');
   }
+
+  // 🎥 v11.0: Sadece Gerçek 3D (forceTps) ayarı snapshot'a aktarılmalı
+  const tpsSim = new GameSim();
+  tpsSim.addHuman('t1', 'Tps1');
+  tpsSim.updateSettings({ forceTps: true });
+  check(tpsSim.settings.forceTps === true && tpsSim.getStateSnapshot().forceTps === true, '[V11.0] forceTps ayarı sim ve snapshot içinde korunmalı!');
 }
 
 // 🪙 Uzatma turu adaleti: avcı takımı yazı-tura ile seçilmeli (eskiden 5. tur hep Takım A'ya avcılık veriyordu)

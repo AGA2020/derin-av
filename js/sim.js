@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=10.9.2';
+} from './data.js?v=11.0';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -133,6 +133,7 @@ export class GameSim {
       mapMode: 'rotate', // 'rotate' | '0'..'6'
       firearmMode: 'long_cd', // 'long_cd' (20s varsayılan) | 'single' (Hardcore Tek Atım)
       randomItems: false, // 🎲 Sürpriz 2 İtem (her tur rastgele dağıtılır)
+      forceTps: false, // 🎥 Sadece Gerçek 3D (Eşit Omuz Üstü TPS Modu)
       botLevel: 'normal', // 🤖 Bot zorluğu: 'easy' | 'normal' | 'hard'
       powerups: true,
       barrels: true,
@@ -422,7 +423,7 @@ export class GameSim {
     if (['easy', 'normal', 'hard'].includes(String(patch.botLevel))) {
       this.settings.botLevel = String(patch.botLevel);
     }
-    for (const k of ['powerups', 'barrels', 'storm', 'rescue', 'skillTree', 'roundEvents', 'randomItems']) {
+    for (const k of ['powerups', 'barrels', 'storm', 'rescue', 'skillTree', 'roundEvents', 'randomItems', 'forceTps']) {
       if (typeof patch[k] === 'boolean') this.settings[k] = patch[k];
     }
     if (typeof patch.roundEvents === 'boolean' && patch.eventMode === undefined) {
@@ -5029,6 +5030,7 @@ export class GameSim {
       totalRounds: this.totalRounds,
       mapIndex: this.mapIndex,
       roundEvent: this.roundEvent,
+      forceTps: Boolean(this.settings.forceTps),
       banner: this.banner ? { id: this.banner.id, text: this.banner.text, sub: this.banner.sub, color: this.banner.color } : null,
       scores: { ...this.scores },
       lobbyGoals: this.phase === 'lobby' ? { ...this.lobbyGoals } : null,
