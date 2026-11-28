@@ -835,6 +835,7 @@ export class GameSim {
 
     // 🏐 Step Beach Ball Water-Polo Physics!
     if (ball) {
+      const ballPrevX = ball.x;
       ball.x += ball.vx * dt;
       ball.y += ball.vy * dt;
       const drag = Math.pow(0.984, dt * 60);
@@ -886,10 +887,37 @@ export class GameSim {
         }
       }
 
-      // ⚽ Goal Check! West Goal (x <= 155, y ≈ 465) = Team B scores! East Goal (x >= 1445) = Team A scores!
+      // 🥅 Goal frame is solid: back net + side nets (posts = segment ends). Ball can't slip in from behind/sides.
+      // West box x∈[87,145], East box x∈[1455,1513], y∈[377,553] (matches render.js / render3d.js).
+      const GOAL_WALLS = [
+        [87, 377, 87, 553], [87, 377, 145, 377], [87, 553, 145, 553],
+        [1513, 377, 1513, 553], [1455, 377, 1513, 377], [1455, 553, 1513, 553]
+      ];
+      for (const [x1, y1, x2, y2] of GOAL_WALLS) {
+        const sx = x2 - x1; const sy = y2 - y1;
+        const t = clamp(((ball.x - x1) * sx + (ball.y - y1) * sy) / (sx * sx + sy * sy), 0, 1);
+        const cx = x1 + sx * t; const cy = y1 + sy * t;
+        const dx = ball.x - cx; const dy = ball.y - cy;
+        const d = Math.hypot(dx, dy);
+        if (d < ball.r && d > 0.01) {
+          const ux = dx / d; const uy = dy / d;
+          ball.x = cx + ux * ball.r;
+          ball.y = cy + uy * ball.r;
+          const dot = ball.vx * ux + ball.vy * uy;
+          if (dot < 0) {
+            ball.vx -= 1.75 * dot * ux;
+            ball.vy -= 1.75 * dot * uy;
+          }
+        }
+      }
+
+      // ⚽ Goal Check! Only counts when the ball crosses the goal line from the pitch side (not from behind).
+      // West Goal (x <= 155) = Team B scores! East Goal (x >= 1445) = Team A scores!
       const inGoalY = Math.abs(ball.y - 465) <= 88;
-      if (inGoalY && (ball.x <= 155 || ball.x >= 1445)) {
-        const scoringTeam = ball.x >= 1445 ? 'A' : 'B';
+      const westGoal = ballPrevX > 155 && ball.x <= 155;
+      const eastGoal = ballPrevX < 1445 && ball.x >= 1445;
+      if (inGoalY && (westGoal || eastGoal)) {
+        const scoringTeam = eastGoal ? 'A' : 'B';
         this.lobbyGoals[scoringTeam] = (this.lobbyGoals[scoringTeam] || 0) + 1;
         const teamName = scoringTeam === 'A' ? 'TAKIM A (ALTIN)' : 'TAKIM B (TURKUAZ)';
         const col = scoringTeam === 'A' ? '#ffd166' : '#38bdf8';

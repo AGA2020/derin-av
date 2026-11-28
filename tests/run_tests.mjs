@@ -334,6 +334,18 @@ for (const itemDef of FFA_ITEMS) {
   lSim.lobbyBall.x = 1430; lSim.lobbyBall.y = 465; lSim.lobbyBall.vx = 400; lSim.lobbyBall.vy = 0;
   lSim.step(0.08);
   check(lSim.lobbyGoals.A === 1 && Math.abs(lSim.lobbyBall.x - 800) < 5, '[LOBBY_ROAM] Plaj topu Doğu kalesine girince Takım A golü sayılmalı ve top merkeze dönmeli!');
+
+  // Kalenin arkasından / yanından gol olmamalı!
+  for (const p of lSim.players) { p.x = 800; p.y = 200; }
+  lSim.lobbyBall.x = 50; lSim.lobbyBall.y = 465; lSim.lobbyBall.vx = 500; lSim.lobbyBall.vy = 0;
+  for (let i = 0; i < 30; i++) lSim.step(1 / 60);
+  check(lSim.lobbyGoals.B === 0 && lSim.lobbyBall.x < 87, '[LOBBY_ROAM] Batı kalesinin arkasından gelen top ağdan sekmeli, gol sayılmamalı!');
+  lSim.lobbyBall.x = 1480; lSim.lobbyBall.y = 300; lSim.lobbyBall.vx = 0; lSim.lobbyBall.vy = 500;
+  for (let i = 0; i < 30; i++) lSim.step(1 / 60);
+  check(lSim.lobbyGoals.A === 1 && lSim.lobbyBall.y < 377, '[LOBBY_ROAM] Doğu kalesinin yanından gelen top yan ağdan sekmeli, gol sayılmamalı!');
+  lSim.lobbyBall.x = 300; lSim.lobbyBall.y = 465; lSim.lobbyBall.vx = -500; lSim.lobbyBall.vy = 0;
+  for (let i = 0; i < 30; i++) lSim.step(1 / 60);
+  check(lSim.lobbyGoals.B === 1, '[LOBBY_ROAM] Batı kalesine önden giren top Takım B golü sayılmalı!');
 }
 
 // 🪙 Uzatma turu adaleti: avcı takımı yazı-tura ile seçilmeli (eskiden 5. tur hep Takım A'ya avcılık veriyordu)
