@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.0.1';
+export const GAME_VERSION = 'v12.1';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -85,6 +85,15 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.1',
+    notes: [
+      '🗺️ HARİTA KİMLİĞİ & CANLI 3D ÖNİZLEME:',
+      '  • Draft (İtem Seçimi) ve VS ekranına seçilen haritanın mini krokisini, ikonunu ve 1 satırlık mekanik özetini gösteren renkli Harita Kartı eklendi!',
+      '  • 🎥 Canlı 3D Harita Uçuşu (Flyover): İtem seçerken ve VS ekranında arka planda gireceğin haritanın 3D sahnesi canlı olarak üstten süzülür!',
+      '  • 🎯 Tur başlangıcındaki büyük rol açılış anonsunun üstüne parlak harita adı rozeti eklendi.'
+    ]
+  },
   {
     ver: 'v12.0.1',
     notes: [
@@ -1423,6 +1432,8 @@ export const SEA_MAPS = [
   {
     id: 'firtina_bogazi',
     name: 'Fırtına Boğazı',
+    icon: '⛈️',
+    accent: '#38bdf8',
     subtitle: 'Merkezde batık gemi, iki yanda hızlı deniz akıntıları ve sis cepleri',
     theme: { deep: '#051624', mid: '#09273d', foam: 'rgba(165, 228, 255, 0.14)' },
     hunterSpawns: [
@@ -1486,6 +1497,8 @@ export const SEA_MAPS = [
   {
     id: 'korsan_enkazi',
     name: 'Korsan Enkazı',
+    icon: '🗼',
+    accent: '#fbbf24',
     subtitle: 'Parçalanmış gemi gövdeleri, dönen deniz feneri ve dikey kaçış akıntıları',
     lighthouse: { x: 800, y: 500, range: 580, halfAngle: 0.24, speed: 0.56 },
     theme: { deep: '#061922', mid: '#0c2f3b', foam: 'rgba(145, 240, 220, 0.13)' },
@@ -1540,6 +1553,8 @@ export const SEA_MAPS = [
   {
     id: 'akinti_koyu',
     name: 'Akıntı Koyu',
+    icon: '🌊',
+    accent: '#22d3ee',
     subtitle: 'Açık deniz kovalamacası ve üç süper hızlı turbo deniz akıntısı!',
     theme: { deep: '#041226', mid: '#0a2246', foam: 'rgba(160, 210, 255, 0.15)' },
     hunterSpawns: [
@@ -1600,6 +1615,8 @@ export const SEA_MAPS = [
   {
     id: 'mercan_plaji',
     name: 'Mercan Plajı',
+    icon: '🏝️',
+    accent: '#34d399',
     subtitle: 'Üst kıyıda altın kumsal, koşulabilir ahşap iskeleler ve dalış yapılamayan sığ su!',
     theme: { deep: '#072a40', mid: '#0d4a66', foam: 'rgba(186, 245, 255, 0.18)' },
     lands: [
@@ -1677,6 +1694,8 @@ export const SEA_MAPS = [
   {
     id: 'volkanik_resif',
     name: 'Volkanik Resif',
+    icon: '🌋',
+    accent: '#fb7185',
     subtitle: 'Su altı lav gayzerleri, bol barut fıçısı ve çapraz turbo akıntılar!',
     geysers: true,
     theme: { deep: '#17080d', mid: '#2d111a', foam: 'rgba(255, 160, 110, 0.14)' },
@@ -1731,6 +1750,8 @@ export const SEA_MAPS = [
   {
     id: 'hayalet_sis',
     name: 'Hayalet Sis Denizi',
+    icon: '🌫️',
+    accent: '#a78bfa',
     subtitle: 'Dev sis labirenti ve dönen deniz feneri — gizlilik, sonar ve pusu cenneti!',
     lighthouse: { x: 800, y: 500, range: 600, halfAngle: 0.24, speed: 0.62 },
     theme: { deep: '#041414', mid: '#092929', foam: 'rgba(130, 245, 225, 0.13)' },
@@ -1786,6 +1807,8 @@ export const SEA_MAPS = [
   {
     id: 'buzul_bogazi',
     name: 'Buzul Boğazı',
+    icon: '🧊',
+    accent: '#7dd3fc',
     arctic: true,
     subtitle: 'Kuzey Işıkları, kaygan drift buz tabakaları, dondurucu kutup suyu ve patlayınca donduran 6 kristal buzdağı!',
     theme: { deep: '#05152b', mid: '#0c2f54', foam: 'rgba(224, 247, 255, 0.24)' },
@@ -1851,6 +1874,8 @@ export const SEA_MAPS = [
   {
     id: 'korsan_limani',
     name: 'Korsan Limanı',
+    icon: '🏘️',
+    accent: '#f59e0b',
     subtitle: 'Koşulabilir taş rıhtımlar, ahşap iskele köprüleri, merkez pazar meydanı ve su altı pusu kanalları!',
     theme: { deep: '#0b2538', mid: '#14445c', foam: 'rgba(255, 224, 178, 0.2)' },
     lands: [

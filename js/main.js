@@ -20,13 +20,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=12.0.1';
-import { sfx } from './audio.js?v=12.0.1';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.0.1';
-import { GameSim } from './sim.js?v=12.0.1';
-import { SeaRenderer } from './render.js?v=12.0.1';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=12.0.1';
-import { SnapshotInterpolator } from './interp.js?v=12.0.1';
+} from './data.js?v=12.1';
+import { sfx } from './audio.js?v=12.1';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.1';
+import { GameSim } from './sim.js?v=12.1';
+import { SeaRenderer } from './render.js?v=12.1';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=12.1';
+import { SnapshotInterpolator } from './interp.js?v=12.1';
 import {
   FrameStats,
   PingStats,
@@ -37,7 +37,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=12.0.1';
+} from './netstats.js?v=12.1';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -1404,6 +1404,56 @@ function renderLobby() {
   });
 }
 
+function buildMapPreviewHtml(map, round, totalRounds) {
+  if (!map) return '';
+  const sx = 160 / WORLD_W;
+  const sy = 100 / WORLD_H;
+  const parts = [];
+  parts.push(`<rect width="160" height="100" fill="${map.theme?.deep || '#07223a'}"/>`);
+  parts.push(`<rect x="8" y="8" width="144" height="84" rx="6" fill="${map.theme?.mid || '#0d3b5c'}" opacity="0.55"/>`);
+  if (map.beach) {
+    parts.push(`<rect x="0" y="0" width="160" height="${(map.beach.sandY * sy).toFixed(1)}" fill="#e9cc8a"/>`);
+  }
+  for (const ln of map.lands || []) {
+    const col = ln.kind === 'pier' ? '#a16228' : '#a8a29e';
+    if (ln.type === 'circle') {
+      parts.push(`<circle cx="${(ln.x * sx).toFixed(1)}" cy="${(ln.y * sy).toFixed(1)}" r="${Math.max(3, ln.r * sx).toFixed(1)}" fill="${col}"/>`);
+    } else {
+      parts.push(`<rect x="${(ln.x * sx).toFixed(1)}" y="${(ln.y * sy).toFixed(1)}" width="${(ln.w * sx).toFixed(1)}" height="${(ln.h * sy).toFixed(1)}" rx="2" fill="${col}"/>`);
+    }
+  }
+  for (const sh of map.iceSheets || []) {
+    parts.push(`<circle cx="${(sh.x * sx).toFixed(1)}" cy="${(sh.y * sy).toFixed(1)}" r="${(sh.r * sx).toFixed(1)}" fill="#bae6fd" opacity="0.55" stroke="#ffffff" stroke-width="1"/>`);
+  }
+  for (const c of map.currents || []) {
+    parts.push(`<rect x="${(c.x * sx).toFixed(1)}" y="${(c.y * sy).toFixed(1)}" width="${(c.w * sx).toFixed(1)}" height="${(c.h * sy).toFixed(1)}" rx="3" fill="#38bdf8" opacity="0.45"/>`);
+  }
+  for (const f of map.fogs || []) {
+    parts.push(`<circle cx="${(f.x * sx).toFixed(1)}" cy="${(f.y * sy).toFixed(1)}" r="${(f.r * sx).toFixed(1)}" fill="#94a3b8" opacity="0.28"/>`);
+  }
+  for (const r of map.rocks || []) {
+    if (r.type === 'rock') {
+      const col = r.lava ? '#f97316' : r.ice ? '#e0f2fe' : '#475569';
+      parts.push(`<circle cx="${(r.x * sx).toFixed(1)}" cy="${(r.y * sy).toFixed(1)}" r="${Math.max(2.5, r.r * sx).toFixed(1)}" fill="${col}"/>`);
+    } else {
+      const col = r.kind === 'harbor_house' ? '#b45309' : '#78350f';
+      parts.push(`<rect x="${(r.x * sx).toFixed(1)}" y="${(r.y * sy).toFixed(1)}" width="${(r.w * sx).toFixed(1)}" height="${(r.h * sy).toFixed(1)}" rx="1.5" fill="${col}"/>`);
+    }
+  }
+  for (const br of map.breakables || []) {
+    parts.push(`<circle cx="${(br.x * sx).toFixed(1)}" cy="${(br.y * sy).toFixed(1)}" r="2.8" fill="${br.ice ? '#22d3ee' : '#fbbf24'}"/>`);
+  }
+  const svg = `<svg class="mp-mini-svg" viewBox="0 0 160 100" xmlns="http://www.w3.org/2000/svg">${parts.join('')}</svg>`;
+  return `
+    ${svg}
+    <div class="mp-copy">
+      <div class="mp-kicker">🗺️ BU TURUN HARİTASI · TUR ${round}/${totalRounds}</div>
+      <div class="mp-title">${map.icon || '🗺️'} ${map.name}</div>
+      <div class="mp-sub">${map.subtitle || ''}</div>
+    </div>
+  `;
+}
+
 // ============================================================
 // PRE-ROUND 2-ITEM DRAFT UI
 // ============================================================
@@ -1427,6 +1477,12 @@ function renderDraftUI() {
 
   $('draft-round-badge').textContent = `TUR ${st.round} / ${st.totalRounds} · ${map.name.toUpperCase()}`;
   $('draft-timer').textContent = `${Math.max(0, st.phaseTimer)}s`;
+  setIfChanged('draftMapCard', `${st.round}_${map.id}`, () => {
+    const mc = $('draft-map-card');
+    if (!mc) return;
+    mc.style.setProperty('--mp-acc', map.accent || '#38bdf8');
+    mc.innerHTML = buildMapPreviewHtml(map, st.round, st.totalRounds);
+  });
 
   const bannerKey = `${st.round}_${st.settings?.mode}_${myRole}_${st.roundEvent || ''}`;
   setIfChanged('draftBanner', bannerKey, () => {
@@ -1714,7 +1770,7 @@ function updateHudFromState(st) {
           const title = isCrown ? '👑 ALTIN TAÇ!' : me.role === 'ffa' ? '💀 HERKES TEK!' : me.role === 'hunter' ? '🎯 AVCISIN!' : '🌊 AVSIN!';
           const sub = isCrown ? 'Tacı kap ve 100 puana ulaş!' : me.role === 'ffa' ? 'Son ayakta kalan kazanır!' : me.role === 'hunter' ? 'Avları yakala ve suya göm!' : 'Kaç, saklan ve süre bitene kadar hayatta kal!';
           spEl.className = `role-start-splash ${isH ? 'hunter' : 'prey'} show`;
-          spEl.innerHTML = `<div class="rss-title">${title}</div><div class="rss-sub">${sub}</div>`;
+          spEl.innerHTML = `<div class="rss-map">${map.icon || '🗺️'} ${map.name.toUpperCase()}</div><div class="rss-title">${title}</div><div class="rss-sub">${sub}</div>`;
           clearTimeout(spEl._t);
           spEl._t = setTimeout(() => spEl.classList.remove('show'), 2200);
         }
@@ -2259,7 +2315,12 @@ function renderIntroVS(st) {
 
   const rosterKey = `${st.round}_${st.mode}_${st.roundEvent || ''}_${(st.players || []).map(p => p.id + ':' + (p.items || []).map(i => i.id).join(',')).join('|')}`;
   setIfChanged('introRoster', rosterKey, () => {
-    $('intro-map-title').textContent = `TUR ${st.round}/${st.totalRounds} · ${map.name.toUpperCase()}`;
+    $('intro-map-title').textContent = `TUR ${st.round}/${st.totalRounds} · ${map.icon || '🗺️'} ${map.name.toUpperCase()}`;
+    const imc = $('intro-map-card');
+    if (imc) {
+      imc.style.setProperty('--mp-acc', map.accent || '#38bdf8');
+      imc.innerHTML = buildMapPreviewHtml(map, st.round, st.totalRounds);
+    }
 
     // Sade VS ekranı: Olay artık 2.2 sn tam ekran sinematik sahneyle duyurulacağı için VS kutusu kalabalıklaşmaz!
     const evBox = $('intro-event-showcase');
@@ -2677,7 +2738,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=12.0.1');
+        const mod = await import('./render3d.js?v=12.1');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3158,11 +3219,19 @@ function renderLoop(now) {
     } else if (app.renderer) {
       app.renderer.renderHomeBg($('lobby-canvas'), dt);
     }
-  } else if (activeR && app.liveState && $('screen-game').classList.contains('active')) {
-    if (app.sim) {
-      updateHudFromState(app.liveState);
+  } else if ($('screen-game').classList.contains('active')) {
+    const gamePhase = app.lobbyState?.phase === 'draft' ? 'draft' : (app.liveState?.phase || app.lobbyState?.phase);
+    if ((gamePhase === 'draft' || gamePhase === 'intro') && app.viewMode === '3d' && app.renderer3d) {
+      const flyMapIdx = gamePhase === 'draft'
+        ? (app.lobbyState?.mapIndex ?? app.liveState?.mapIndex ?? 0)
+        : (app.liveState?.mapIndex ?? app.lobbyState?.mapIndex ?? 0);
+      app.renderer3d.renderMapFlyover(flyMapIdx, dt);
+    } else if (activeR && app.liveState) {
+      if (app.sim) {
+        updateHudFromState(app.liveState);
+      }
+      activeR.render(viewState, app.myId, dt, app.localAim, app.pred, app.touchJoy, tpsCfg);
     }
-    activeR.render(viewState, app.myId, dt, app.localAim, app.pred, app.touchJoy, tpsCfg);
   }
 
   requestAnimationFrame(renderLoop);

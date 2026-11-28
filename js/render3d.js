@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.0.1';
-import { hasLineOfSight } from './sim.js?v=12.0.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.1';
+import { hasLineOfSight } from './sim.js?v=12.1';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -1001,9 +1001,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=12.0.1'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=12.0.1'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=12.0.1'],
+      ['chest', './vendor/models/pirate/chest.glb?v=12.1'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=12.1'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=12.1'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -5206,16 +5206,20 @@ export class SeaRenderer3D {
     }
   }
 
-  // 🌅 Live 3D Home Screen Ocean Diorama (sunlit Mercan Plajı gentle cinematic orbit!)
-  renderHomeDiorama(dt = 0.016) {
+  // 🌅 Live 3D Map Cinematic Flyover (Home Diorama + Draft / VS Upcoming Map Preview!)
+  renderMapFlyover(mapIndex = 3, dt = 0.016) {
+    this.resize();
     this.time += dt;
-    if (this.currentMapIndex !== 3 || this._needsMapRebuild) {
-      this._buildMap(3);
+    const map = SEA_MAPS[(mapIndex || 0) % SEA_MAPS.length] || SEA_MAPS[3];
+    if (this.currentMapId !== map.id || this._needsMapRebuild) {
+      this._buildMap(map);
       this._needsMapRebuild = false;
     }
     this.dynamicGroup.visible = false;
+    if (this.underwaterCeiling) this.underwaterCeiling.visible = false;
     if (this.oceanUniforms) this.oceanUniforms.uTime.value = this.time;
     if (this.skyUniforms) this.skyUniforms.uTime.value = this.time;
+    if (this.skyDome) this.skyDome.position.set(WORLD_W * 0.5, 0, WORLD_H * 0.5);
     if (this.beachSurfMesh) {
       this.beachSurfMesh.mesh.position.z = this.beachSurfMesh.baseZ + Math.sin(this.time * 1.7) * 5;
     }
@@ -5234,17 +5238,25 @@ export class SeaRenderer3D {
         sp.mesh.position.x = nx;
         sp.mesh.position.z = nz;
         if (Math.hypot(dx, dz) > 0.05) sp.mesh.rotation.y = Math.atan2(dx, dz);
+      } else if (sp.kind === 'snow') {
+        sp.mesh.position.y -= dt * 38;
+        if (sp.mesh.position.y < 3) sp.mesh.position.y = 210;
+        sp.mesh.position.x = sp.bx + Math.sin(this.time * 1.4 + sp.phase) * 26;
       }
     }
-    const lookX = WORLD_W * 0.5 + Math.sin(this.time * 0.16) * 210;
-    const lookZ = 390 + Math.cos(this.time * 0.13) * 85;
-    this.camera.fov = 44;
+    const lookX = WORLD_W * 0.5 + Math.sin(this.time * 0.22) * 240;
+    const lookZ = WORLD_H * 0.46 + Math.cos(this.time * 0.17) * 110;
+    this.camera.fov = 46;
     this.camera.updateProjectionMatrix();
-    this.camera.position.set(lookX + Math.sin(this.time * 0.11) * 140, 290, lookZ + 380);
-    this.camera.lookAt(lookX, 16, lookZ - 40);
-    if (this.ovCtx) this.ovCtx.clearRect(0, 0, this.viewW, this.viewH);
+    this.camera.position.set(lookX + Math.sin(this.time * 0.14) * 190, 295, lookZ + 410);
+    this.camera.lookAt(lookX, 18, lookZ - 50);
+    if (this.octx) this.octx.clearRect(0, 0, this.viewW, this.viewH);
     this.renderer.render(this.scene, this.camera);
     this.dynamicGroup.visible = true;
+  }
+
+  renderHomeDiorama(dt = 0.016) {
+    this.renderMapFlyover(3, dt);
   }
 
   _syncCrown(crown) {
