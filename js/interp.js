@@ -9,6 +9,7 @@
 
 const BUFFER_MS = 1500;
 const MAX_EXTRAPOLATE_MS = 120;
+const OWN_EXTRAPOLATE_MS = 150;
 const TELEPORT_DIST = 180;
 
 function lerp(a, b, t) {
@@ -86,6 +87,7 @@ export class SnapshotInterpolator {
 
     this.buf.push({
       ts: state.ts,
+      recv: recvNow,
       state,
       players: byId(state.players),
       projectiles: byId(state.projectiles),
@@ -114,7 +116,24 @@ export class SnapshotInterpolator {
 
   // Ekrana çizilecek durum: host zamanında `delay` kadar geriden, ara değerlenmiş.
   // myId'nin konumu değiştirilmez (tahmin edilen tekne renderer'a ayrıca verilir).
-  view(now, myId) {
+  // KENDİ mermilerimiz ve kılıç/kürek savuruşlarımız bu gecikmeye girmez: en yeni paketten
+  // alınır (mermi, paketin gelişinden bu yana hızıyla ileri taşınır), savuruş da tahmin edilen
+  // teknenin (selfPos) üzerine oturtulur. Böylece ateş tepkisi interpolasyon gecikmesi kadar hızlanır.
+  view(now, myId, selfPos = null) {
+    const v = this._delayedView(now, myId);
+    if (!v || !myId) return v;
+    const newest = this.buf[this.buf.length - 1];
+    const ns = newest.state;
+    const sec = Math.max(0, Math.min(OWN_EXTRAPOLATE_MS, now - newest.recv)) / 1000;
+    const ownProj = (ns.projectiles || []).filter(pr => pr.ownerId === myId).map(pr => extrapolateEntity(pr, sec));
+    const ownSwings = (ns.meleeSwings || []).filter(ms => ms.ownerId === myId)
+      .map(ms => (selfPos ? { ...ms, x: selfPos.x, y: selfPos.y } : ms));
+    v.projectiles = (v.projectiles || []).filter(pr => pr.ownerId !== myId).concat(ownProj);
+    v.meleeSwings = (v.meleeSwings || []).filter(ms => ms.ownerId !== myId).concat(ownSwings);
+    return v;
+  }
+
+  _delayedView(now, myId) {
     const n = this.buf.length;
     if (!n) return null;
     const rt = this.renderTime(now);

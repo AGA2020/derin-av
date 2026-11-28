@@ -823,6 +823,48 @@ try {
   check(v2.players.find(p => p.id === 'me').x === 50, '[INTERP] Kendi teknemiz interpolasyona girmemeli');
   check(v2.projectiles.length === 1 && Math.abs(v2.projectiles[0].x - 12) < 0.6, '[INTERP] Mermi ara değerlenmeli, henüz doğmamış mermi gizlenmeli');
 
+  // Kendi atışımız gecikmeye girmez: yeni doğmuş kendi mermimiz en son paketten, gelişinden bu yana
+  // hızıyla ileri taşınarak hemen çizilir; kendi savuruşumuz tahmin edilen teknenin üstüne oturur.
+  const ip4 = new SnapshotInterpolator();
+  ip4.push({ ts: 0, phase: 'playing', players: [{ id: 'me', x: 0, y: 0, alive: true }], projectiles: [], meleeSwings: [] }, 1000);
+  ip4.push({
+    ts: 35,
+    phase: 'playing',
+    players: [{ id: 'me', x: 50, y: 0, alive: true }],
+    projectiles: [{ id: 7, ownerId: 'me', x: 100, y: 0, vx: 600, vy: 0 }, { id: 8, ownerId: 'o', x: 300, y: 0, vx: 0, vy: 0 }],
+    meleeSwings: [{ id: 9, ownerId: 'me', x: 50, y: 0, angle: 0, pct: 0.2 }, { id: 10, ownerId: 'o', x: 300, y: 0, angle: 0, pct: 0.2 }]
+  }, 1035);
+  const v4 = ip4.view(1035 + 50, 'me', { x: 80, y: 5 });
+  const own = v4.projectiles.find(pr => pr.id === 7);
+  check(own && Math.abs(own.x - 130) < 0.6, `[OWN] Kendi mermimiz gecikmesiz + 50ms ileri çizilmeli (x=${own?.x}, beklenen 130)`);
+  check(!v4.projectiles.some(pr => pr.id === 8), '[OWN] Rakibin yeni mermisi hâlâ interpolasyon gecikmesine uymalı');
+  const ownSw = v4.meleeSwings.find(ms => ms.id === 9);
+  check(ownSw && ownSw.x === 80 && ownSw.y === 5, '[OWN] Kendi savuruşumuz tahmin edilen teknenin konumunda çizilmeli');
+  const v4far = ip4.view(1035 + 900, 'me', null);
+  check(Math.abs(v4far.projectiles.find(pr => pr.id === 7).x - 190) < 0.6, '[OWN] Kendi mermimizin ileri tahmini 150ms ile sınırlı olmalı');
+
+  // Item sesleri kullananı (by) taşımalı → misafir kendi yerel çaldığı atış sesinin kopyasını atlar
+  const sfxEvents = [];
+  const bs = new GameSim((ev) => { if (ev.type === 'sfx') sfxEvents.push(ev); });
+  bs.addHuman('p1', 'P1');
+  bs.addHuman('p2', 'P2');
+  bs.switchTeam('p2');
+  bs.updateSettings({ mode: 'ffa', mapMode: '0', eventMode: 'off', roundEvents: false });
+  bs.startMatch();
+  bs.setPlayerItems('p1', ['flintlock', 'cutlass'], true);
+  bs.setPlayerItems('p2', ['electric_net', 'kelp_trail'], true);
+  for (let i = 0; i < 400 && bs.phase !== 'playing'; i++) bs.step(0.05);
+  sfxEvents.length = 0;
+  bs.triggerItem('p1', 0, 0);
+  bs.triggerItem('p1', 1, 0);
+  check(sfxEvents.some(e => e.name === 'shot_pistol' && e.by === 'p1'), `[OWN] Tabanca sesi by=p1 taşımalı: ${JSON.stringify(sfxEvents)}`);
+  check(sfxEvents.some(e => e.name === 'slash' && e.by === 'p1'), '[OWN] Pala sesi by=p1 taşımalı');
+  const bsSnap = bs.getStateSnapshot();
+  check(bsSnap.projectiles.some(pr => pr.ownerId === 'p1') && bsSnap.meleeSwings.some(ms => ms.ownerId === 'p1'), '[OWN] Snapshot mermi/savuruş ownerId taşımalı');
+  sfxEvents.length = 0;
+  bs.step(1 / 60);
+  check(!sfxEvents.some(e => e.by), '[OWN] triggerItem dışındaki sesler by taşımamalı (onEvent geri yüklenmeli)');
+
   // Sıkıştırma: gerçek bir maç snapshot'ı birebir geri açılmalı ve belirgin küçülmeli
   const zs = new GameSim();
   zs.updateSettings({ mode: 'ffa' });

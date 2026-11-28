@@ -18,13 +18,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.0';
-import { sfx } from './audio.js?v=10.0';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=10.0';
-import { GameSim } from './sim.js?v=10.0';
-import { SeaRenderer } from './render.js?v=10.0';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.0';
-import { SnapshotInterpolator } from './interp.js?v=10.0';
+} from './data.js?v=10.1';
+import { sfx } from './audio.js?v=10.1';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=10.1';
+import { GameSim } from './sim.js?v=10.1';
+import { SeaRenderer } from './render.js?v=10.1';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.1';
+import { SnapshotInterpolator } from './interp.js?v=10.1';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -538,7 +538,7 @@ function createHostSim() {
   app.sim = new GameSim((ev) => {
     if (ev.type === 'sfx') {
       if (!ev.targetId || ev.targetId === app.myId) sfx.play(ev.name);
-      if (app.mode === 'host') app.net?.send({ type: 'sfx', name: ev.name, targetId: ev.targetId || null });
+      if (app.mode === 'host') app.net?.send({ type: 'sfx', name: ev.name, targetId: ev.targetId || null, by: ev.by || null });
     } else if (ev.type === 'round_telemetry') {
       recordRoundTelemetry(ev);
     } else if (ev.type === 'phase') {
@@ -784,6 +784,8 @@ function handleClientReceive(msg) {
       break;
     }
     case 'sfx': {
+      // Kendi atış sesimizi zaten basar basmaz çaldık → host'tan dönen kopyayı atla
+      if (msg.by === app.myId && consumeLocalFireSfx(msg.name)) break;
       if (!msg.targetId || msg.targetId === app.myId) {
         sfx.play(msg.name);
       }
@@ -2146,12 +2148,55 @@ function useSlot(slotIdx) {
     app.sim.triggerItem(app.myId, slotIdx, app.localAim);
   } else {
     app.net?.send({ type: 'useItem', slot: slotIdx, aim: Number(app.localAim.toFixed(2)) });
+    playLocalFireSfx(st, slotIdx);
   }
   const me = st.players?.find(p => p.id === app.myId);
   const it = me?.items?.[slotIdx];
   if (it?.firearm && it.usesLeft > 0) {
     getActiveRenderer()?.triggerShake(9);
   }
+}
+
+// 🔊 Misafir: atış/savuruş sesini host'u beklemeden (ping kadar erken) çal.
+// Sadece sesi her kullanımda koşulsuz çıkan item'lar (sim.js triggerItem ile aynı eşleme).
+const ITEM_FIRE_SFX = {
+  harpoon_cannon: 'shot_heavy',
+  blunderbuss: 'shot_heavy',
+  hand_mortar: 'shot_heavy',
+  flare_gun: 'shot_pistol',
+  flintlock: 'shot_pistol',
+  capture_net: 'splash',
+  ink_cloud: 'splash',
+  decoy_buoy: 'splash',
+  kelp_trail: 'splash',
+  cutlass: 'slash',
+  trident: 'slash',
+  coral_dagger: 'slash',
+  heavy_oar: 'oar_whack'
+};
+const localFire = { slotLockUntil: [0, 0], pending: [] };
+
+function playLocalFireSfx(st, slotIdx) {
+  if (!st || (st.phase !== 'playing' && st.phase !== 'lobby')) return;
+  const me = st.players?.find(p => p.id === app.myId);
+  const it = me?.items?.[slotIdx];
+  const name = it && ITEM_FIRE_SFX[it.id];
+  if (!name || !me.alive || me.stunTimer || it.usesLeft <= 0 || it.cd > 0) return;
+  const now = performance.now();
+  // Host henüz bekleme süresini bildirmediyse aynı slotu tekrar tekrar "ateşlemiş" gibi çalma
+  if (now < localFire.slotLockUntil[slotIdx]) return;
+  localFire.slotLockUntil[slotIdx] = now + Math.min(600, (app.pingMs || 150) + 150);
+  sfx.play(name);
+  localFire.pending = localFire.pending.filter(e => e.until > now);
+  localFire.pending.push({ name, until: now + 1500 });
+}
+
+function consumeLocalFireSfx(name) {
+  const now = performance.now();
+  const i = localFire.pending.findIndex(e => e.name === name && e.until > now);
+  if (i < 0) return false;
+  localFire.pending.splice(i, 1);
+  return true;
 }
 
 function getActiveRenderer() {
@@ -2230,7 +2275,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.0');
+        const mod = await import('./render3d.js?v=10.1');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2401,7 +2446,7 @@ function renderLoop(now) {
   // Misafir: ara değerlenmiş (biraz gecikmeli ama akıcı) görüntü; faz geçişlerinde en güncel durum
   let viewState = app.liveState;
   if (app.mode === 'client' && app.liveState) {
-    const v = interp.view(now, app.myId);
+    const v = interp.view(now, app.myId, app.pred ? { x: app.pred.x, y: app.pred.y } : null);
     if (v && v.phase === app.liveState.phase && v.round === app.liveState.round) viewState = v;
   }
 

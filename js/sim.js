@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=10.0';
+} from './data.js?v=10.1';
 
 const BOT_NAMES = ['Korsan Bot', 'Reis Bot', 'Yunus Bot', 'Martı Bot', 'Tayfa Bot', 'Fırtına Bot'];
 // 2v2 / 1v1 takım modları ilk 4 slotu kullanır; FFA & Altın Taç 6 slotun hepsini açar.
@@ -1377,7 +1377,19 @@ export class GameSim {
     };
   }
 
+  // Item kullanımından doğan sesler kimin kullandığını (by) taşır: misafir kendi atış sesini
+  // anında yerelde çaldığı için host'tan dönen kopyasını atlayabilir.
   triggerItem(playerId, slotIndex, aimAngle) {
+    const baseOnEvent = this.onEvent;
+    this.onEvent = (ev) => baseOnEvent(ev && ev.type === 'sfx' && !ev.by ? { ...ev, by: playerId } : ev);
+    try {
+      this._triggerItem(playerId, slotIndex, aimAngle);
+    } finally {
+      this.onEvent = baseOnEvent;
+    }
+  }
+
+  _triggerItem(playerId, slotIndex, aimAngle) {
     if (this.phase !== 'playing' && this.phase !== 'lobby') return;
     const p = this.players.find(pl => pl.id === playerId);
     if (!p || !p.alive || p.stunTimer > 0) return;
@@ -4880,6 +4892,7 @@ export class GameSim {
       })),
       projectiles: this.projectiles.map(pr => ({
         id: pr.id,
+        ownerId: pr.ownerId ?? null, // misafir kendi mermisini gecikmesiz çizer
         kind: pr.kind,
         team: pr.team,
         x: Math.round(pr.x),
@@ -4969,6 +4982,7 @@ export class GameSim {
       })),
       meleeSwings: this.meleeSwings.map(ms => ({
         id: ms.id,
+        ownerId: ms.ownerId ?? null,
         kind: ms.kind,
         team: ms.team,
         x: Math.round(ms.x),
