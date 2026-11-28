@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v11.0.1';
+export const GAME_VERSION = 'v11.1';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -85,6 +85,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v11.1',
+    notes: [
+      '🌊 YENİ NESİL 3D OKYANUS SU SHADERI (SEA OF THIEVES KALİTESİ):',
+      '  • 4 katmanlı gerçek 3D Gerstner dalgaları (kabaran sivri dalga sırtları & yüksek detaylı su yüzeyi)!',
+      '  • 3 katmanlı akan su normal haritası (yakından keskin rüzgar kırışıklıkları ve kristal yakamoz parıltıları)!',
+      '  • Gerçek gökyüzü, bulut, güneş ve Buzul Boğazında yeşil-mor Kuzey Işığı su yansıması!',
+      '  • Dalga tepelerinden sızan zümrüt-turkuaz ışık kırılması (Subsurface Scattering), kıyı/dalga dantel köpüğü ve su altı parıltılı dalga tavanı!',
+      '  • Performans korumalı: Düşük / Orta / Ultra grafik kademelerine göre otomatik ölçeklenir.'
+    ]
+  },
   {
     ver: 'v11.0.1',
     notes: [
