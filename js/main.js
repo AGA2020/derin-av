@@ -18,11 +18,11 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=9.4';
-import { sfx } from './audio.js?v=9.4';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.4';
-import { GameSim } from './sim.js?v=9.4';
-import { SeaRenderer } from './render.js?v=9.4';
+} from './data.js?v=9.5';
+import { sfx } from './audio.js?v=9.5';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.5';
+import { GameSim } from './sim.js?v=9.5';
+import { SeaRenderer } from './render.js?v=9.5';
 
 const $ = (id) => document.getElementById(id);
 
@@ -940,6 +940,7 @@ function syncPhaseScreens(phase) {
         }
         app.draftRoundSeen = roundNum;
         app.draftPicks = [];
+        app.activeSlot = 0;
       }
       renderDraftUI();
     } else if (phase === 'intro' && app.liveState) {
@@ -1285,7 +1286,7 @@ function renderDraftUI() {
           </div>
           <div class="item-name">${it.name}</div>
           <p class="item-desc">${it.desc}</p>
-          ${isPicked ? `<div class="slot-badge">SLOT ${idx + 1} (${idx === 0 ? 'Sol Tık / 1' : 'Sağ Tık / 2'})</div>` : ''}
+          ${isPicked ? `<div class="slot-badge">SLOT ${idx + 1} (${idx === 0 ? '[1] Seç · Sol Tık' : '[2] Seç · Sol/Sağ Tık'})</div>` : ''}
         </button>
       `;
     }).join('');
@@ -1479,17 +1480,18 @@ function updateHudFromState(st) {
     for (let i = 0; i < 2; i++) {
       const it = me.items[i];
       if (!it) continue;
-      const slotKey = `${it.id}_${it.usesLeft}_${it.cd.toFixed(1)}`;
+      const isSelected = (app.activeSlot ?? 0) === i;
+      const slotKey = `${it.id}_${it.usesLeft}_${it.cd.toFixed(1)}_${isSelected ? 1 : 0}`;
       setIfChanged(`slot_${i}`, slotKey, () => {
         const slotEl = $(`hud-slot-${i}`);
         const def = ALL_ITEMS[it.id];
         const depleted = it.usesLeft <= 0;
         const onCd = it.cd > 0 && !depleted;
         const cdPct = onCd ? Math.min(100, Math.round((it.cd / (it.maxCd || 1)) * 100)) : 0;
-        slotEl.className = `hud-item-slot ${depleted ? 'depleted' : ''} ${it.firearm ? 'firearm' : ''} ${it.melee ? 'melee' : ''} ${onCd ? 'cooldown' : ''}`;
+        slotEl.className = `hud-item-slot ${isSelected ? 'selected' : ''} ${depleted ? 'depleted' : ''} ${it.firearm ? 'firearm' : ''} ${it.melee ? 'melee' : ''} ${onCd ? 'cooldown' : ''}`;
         slotEl.innerHTML = `
           ${onCd ? `<div class="cd-sweep" style="height:${cdPct}%"></div>` : ''}
-          <div class="slot-key">${i === 0 ? '1·SOL' : '2·SAĞ'}</div>
+          <div class="slot-key">${isSelected ? `${i + 1}·SEÇİLİ` : `${i + 1}`}</div>
           <div class="slot-ico">${def.icon}</div>
           <div class="slot-meta">
             <div class="slot-title">${def.name}</div>
@@ -2020,6 +2022,20 @@ function renderMatchEnd(st) {
 // INPUT & RENDER LOOP
 // ============================================================
 
+function selectSlot(slotIdx) {
+  const idx = slotIdx === 1 ? 1 : 0;
+  if ((app.activeSlot ?? 0) === idx) return;
+  app.activeSlot = idx;
+  sfx.unlock();
+  sfx.play('ui');
+  document.querySelectorAll('[data-roam-slot]').forEach(b => {
+    b.classList.toggle('selected', Number(b.dataset.roamSlot) === idx);
+  });
+  if (app.liveState && app.liveState.phase === 'playing') {
+    updateHudFromState(app.liveState);
+  }
+}
+
 function useSlot(slotIdx) {
   const st = app.liveState;
   if (!isControllablePhase(st)) return;
@@ -2112,7 +2128,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=9.4');
+        const mod = await import('./render3d.js?v=9.5');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2755,8 +2771,8 @@ function init() {
     };
   });
 
-  $('hud-slot-0').onclick = () => useSlot(0);
-  $('hud-slot-1').onclick = () => useSlot(1);
+  $('hud-slot-0').onclick = () => { selectSlot(0); useSlot(0); };
+  $('hud-slot-1').onclick = () => { selectSlot(1); useSlot(1); };
   $('hud-slot-space').onclick = () => useSpace();
   $('hud-slot-dive').onclick = () => useDive();
   document.querySelectorAll('[data-emote]').forEach(btn => {
@@ -2793,7 +2809,11 @@ function init() {
     }
   });
   document.querySelectorAll('[data-roam-slot]').forEach(btn => {
-    btn.onclick = () => useSlot(Number(btn.dataset.roamSlot));
+    btn.onclick = () => {
+      const idx = Number(btn.dataset.roamSlot);
+      selectSlot(idx);
+      useSlot(idx);
+    };
   });
   if ($('btn-roam-space')) $('btn-roam-space').onclick = () => useSpace();
   if ($('btn-roam-dive')) $('btn-roam-dive').onclick = () => useDive();
@@ -2830,8 +2850,8 @@ function init() {
     const had = app.keys.has(e.code);
     app.keys.add(e.code);
     if (!had && app.mode === 'client') sendClientInputNow();
-    if (e.code === 'Digit1') useSlot(0);
-    if (e.code === 'Digit2') useSlot(1);
+    if (e.code === 'Digit1' && !e.repeat) selectSlot(0);
+    if (e.code === 'Digit2' && !e.repeat) selectSlot(1);
     if (e.code === 'Digit3' && !e.repeat) useEmote(0);
     if (e.code === 'Digit4' && !e.repeat) useEmote(1);
     if (e.code === 'Digit5' && !e.repeat) useEmote(2);
@@ -2911,10 +2931,16 @@ function init() {
       // Mobilde dokunma sonrası gelen sentetik mousedown tek atımlık silahı yanlışlıkla harcamasın!
       if (performance.now() - app.lastTouchAt < 700) return;
       if (isInfoModalOpen()) return;
-      if (e.button === 0) useSlot(0);
+      if (e.button === 0) useSlot(app.activeSlot ?? 0);
       if (e.button === 1) { e.preventDefault(); triggerTeamPing(false); }
       if (e.button === 2) useSlot(1);
     });
+
+    canvas.addEventListener('wheel', (e) => {
+      if (!isControllablePhase(app.liveState) || isInfoModalOpen()) return;
+      e.preventDefault();
+      selectSlot((app.activeSlot ?? 0) === 0 ? 1 : 0);
+    }, { passive: false });
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 

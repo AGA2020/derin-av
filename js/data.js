@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v9.4';
+export const GAME_VERSION = 'v9.5';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,13 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v9.5',
+    notes: [
+      '🖱️ Yeni Silah Seçme Kontrolü (Oyuncu isteği!): 1 ve 2 tuşları (veya fare tekerleği) artık itemi yanlışlıkla sıkmaz — sadece seçer! Sol Tık seçili olan itemi kullanır/sıkar; Sağ Tık yine 2. item için hızlı kullanım sunar.',
+      '✨ Seçili item alt HUD’da parlak çerçeve ve yukarı kalkış efektiyle anında vurgulanır.'
+    ]
+  },
   {
     ver: 'v9.4',
     notes: [

@@ -998,6 +998,21 @@ input:focus { border-color: var(--aqua); }
   color: #5eead4;
 }
 .hud-item-slot.melee { border-color: rgba(45, 212, 191, 0.55); }
+.hud-item-slot.selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.72), 0 8px 22px rgba(14, 165, 233, 0.42);
+  transform: translateY(-4px);
+}
+.hud-item-slot.selected .slot-key {
+  background: #38bdf8;
+  color: #03111f;
+  font-weight: 950;
+}
+.roam-act-btn.selected {
+  border-color: #ffffff;
+  background: rgba(14, 165, 233, 0.36);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
+}
 .txt-melee { color: #5eead4; font-weight: 900; }
 .item-name { font-size: 15px; font-weight: 800; margin-bottom: 4px; }
 .item-desc { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
