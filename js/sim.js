@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=9.8';
+} from './data.js?v=9.9';
 
 const BOT_NAMES = ['Korsan Bot', 'Reis Bot', 'Yunus Bot', 'Martı Bot', 'Tayfa Bot', 'Fırtına Bot'];
 // 2v2 / 1v1 takım modları ilk 4 slotu kullanır; FFA & Altın Taç 6 slotun hepsini açar.
@@ -717,6 +717,7 @@ export class GameSim {
           mx = inp.mx || 0;
           my = inp.my || 0;
           if (Number.isFinite(inp.aim)) p.aim = inp.aim;
+          inp.age += dt;
         }
       }
 
@@ -725,6 +726,7 @@ export class GameSim {
 
       let maxSpd = ch.speed * (p.speedBoost > 0 ? Math.max(1.25, p.speedMult) : 1.08);
       if (p.submerged) maxSpd *= 0.72;
+      p.moveSpd = maxSpd;
       const accel = ch.turnBonus ? 11.5 : 8.8;
       if (p.ramActive <= 0 && p.dashTimer <= 0) {
         p.vx += (mx * maxSpd - p.vx) * Math.min(1, accel * dt);
@@ -1361,10 +1363,17 @@ export class GameSim {
   }
 
   setInput(playerId, input) {
+    const prev = this.inputs[playerId];
+    const seq = Number.isFinite(input.seq) ? input.seq : null;
+    // Sıra dışı (eski) paketi yok say; istemci yeniden başlarsa (seq küçülür) büyük farkta kabul et
+    if (seq !== null && prev && prev.seq !== null && seq < prev.seq && prev.seq - seq < 1000) return;
     this.inputs[playerId] = {
       mx: clamp(Number(input.mx) || 0, -1, 1),
       my: clamp(Number(input.my) || 0, -1, 1),
-      aim: Number.isFinite(input.aim) ? input.aim : 0
+      aim: Number.isFinite(input.aim) ? input.aim : 0,
+      // İstemci tahmini uzlaştırması: hangi input'un ne kadar simüle edildiği snapshot'ta geri yollanır
+      seq,
+      age: 0
     };
   }
 
@@ -2942,6 +2951,7 @@ export class GameSim {
       }
 
       const inp = this.inputs[p.id] || { mx: 0, my: 0, aim: p.aim };
+      if (this.inputs[p.id]) inp.age += dt;
       const ch = CHAR_MAP[p.charId] || CHARACTERS[0];
 
       if (p.stunTimer <= 0 && !p.isBot) {
@@ -2965,6 +2975,7 @@ export class GameSim {
       // Üst üste binen hız bonusları tekneyi kontrolsüz roket yapmasın (maks baz hızın %162'si)
       maxSpd = Math.min(maxSpd, ch.speed * 1.62);
       if (p.rootTimer > 0 || p.stunTimer > 0) maxSpd = 0;
+      p.moveSpd = maxSpd;
 
       // Smooth sea-gliding physics (su üstünde akıcı kayma + çarpışma/itme koruma)
       if (p.ramActive <= 0 && p.dashTimer <= 0) {
@@ -4806,10 +4817,16 @@ export class GameSim {
         isBot: p.isBot,
         charId: p.charId,
         skinId: p.skinId || 'auto',
-        x: Math.round(p.x),
-        y: Math.round(p.y),
+        x: Number(p.x.toFixed(1)),
+        y: Number(p.y.toFixed(1)),
         vx: Math.round(p.vx),
         vy: Math.round(p.vy),
+        // İstemci tahmini için: son işlenen input sırası + ne kadar süredir uygulandığı,
+        // efektif azami hız ve dash/ram kayma süresi
+        seq: this.inputs[p.id]?.seq ?? undefined,
+        seqAge: this.inputs[p.id]?.seq != null ? Number(this.inputs[p.id].age.toFixed(3)) : undefined,
+        ms: Math.round(p.moveSpd ?? 0),
+        glide: Number(Math.max(p.ramActive || 0, p.dashTimer || 0).toFixed(3)),
         aim: Number(p.aim.toFixed(2)),
         hp: Math.round(p.hp),
         maxHp: p.maxHp,

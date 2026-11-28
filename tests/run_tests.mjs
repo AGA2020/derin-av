@@ -20,6 +20,7 @@ import {
 } from '../js/data.js';
 import { GameSim } from '../js/sim.js';
 import { SeaRenderer } from '../js/render.js';
+import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -45,7 +46,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -637,6 +638,132 @@ try {
   checksPassed++;
 } catch (err) {
   failures.push(`[RENDERER] Çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 5. ONLINE LAG: İSTEMCİ TAHMİNİ + SUNUCU UZLAŞTIRMASI (v9.9)
+// ============================================================
+console.log('=== 5: Gecikmeli Ağda İstemci Tahmini (seq/ack replay) ===');
+try {
+  // Host ↔ misafir arası ~190ms ping (tek yön 80ms + 0-30ms sıralı jitter), 144Hz istemci, 60Hz host, 28Hz snapshot.
+  const runLagScenario = (mapIdx, seed) => {
+    let s = seed >>> 0;
+    const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const sim = new GameSim(() => {});
+    sim.addHuman('c', 'C');
+    sim.addHuman('h', 'H');
+    sim.switchTeam('h');
+    sim.updateSettings({ mode: 'ffa', mapMode: String(mapIdx), eventMode: 'off', roundEvents: false, storm: false, powerups: false, barrels: false });
+    sim.startMatch();
+    sim.setPlayerItems('c', ['electric_net', 'kelp_trail'], true);
+    sim.setPlayerItems('h', ['electric_net', 'kelp_trail'], true);
+    for (let i = 0; i < 400 && sim.phase !== 'playing'; i++) sim.step(0.05);
+    const pc = sim.players.find(p => p.id === 'c');
+    Object.assign(pc, { x: 800, y: 560, vx: 0, vy: 0 });
+    Object.assign(sim.players.find(p => p.id === 'h'), { x: 150, y: 860 });
+
+    const ctxFor = (st, me) => ({
+      map: SEA_MAPS[(st.mapIndex || 0) % SEA_MAPS.length],
+      ch: CHARACTERS.find(c => c.id === me.charId) || CHARACTERS[0],
+      lobby: false,
+      breakables: st.breakables || [],
+      fallbackMs: estimateMaxSpeed(me, st)
+    });
+    const input = (t) => t < 0.2 ? [0, 0] : t < 1.6 ? [1, 0] : t < 2.4 ? [0, 1] : t < 2.9 ? [0, 0] : t < 3.9 ? [-1, -1] : [0, 0];
+    const deliverAt = (t, last) => Math.max(last, t + (80 + rand() * 30) / 1000);
+    const pred = new Predictor();
+    const toHost = [];
+    const toClient = [];
+    const hostHist = [];
+    const disp = [];
+    let lastH = 0, lastC = 0, st = null, lastSendT = -1, lastKey = '', dashDone = false;
+    let tHost = 0, tSnap = 0, tCli = 0;
+    const T = 5.5;
+    let snapOk = true;
+    for (let t = 0; t < T; t += 0.0005) {
+      while (toHost.length && toHost[0].at <= t) {
+        const m = toHost.shift().msg;
+        sim.setInput('c', m.input);
+        if (Number.isFinite(m.dash)) sim.triggerSpace('c', m.dash);
+      }
+      while (toClient.length && toClient[0].at <= t) {
+        st = toClient.shift().snap;
+        const me = st.players.find(p => p.id === 'c');
+        pred.reconcile(me, st.round, ctxFor(st, me));
+      }
+      if (t >= tHost) {
+        tHost += 1 / 60;
+        sim.step(1 / 60);
+        hostHist.push({ t, x: pc.x, y: pc.y });
+        if (t >= tSnap) {
+          tSnap += 0.035;
+          const snap = JSON.parse(JSON.stringify(sim.getStateSnapshot()));
+          const me = snap.players.find(p => p.id === 'c');
+          if (tSnap > 0.5 && !(isNum(me.seq) && isNum(me.seqAge) && isNum(me.ms) && isNum(me.glide))) snapOk = false;
+          lastC = deliverAt(t, lastC);
+          toClient.push({ at: lastC, snap });
+        }
+      }
+      if (t >= tCli) {
+        tCli += 1 / 144;
+        const [mx, my] = input(t);
+        let dash = null;
+        if (!dashDone && t >= 3.3 && st) { dashDone = true; dash = Math.atan2(-1, -1); }
+        const key = `${mx}_${my}`;
+        if (key !== lastKey || t - lastSendT >= 0.038 || dash !== null) {
+          lastKey = key;
+          lastSendT = t;
+          const msg = { input: { mx, my, aim: 0, seq: pred.nextSeq() } };
+          if (dash !== null) msg.dash = dash;
+          lastH = deliverAt(t, lastH);
+          toHost.push({ at: lastH, msg });
+          if (dash !== null) {
+            const me = st.players.find(p => p.id === 'c');
+            pred.predictDash(dash, me, ctxFor(st, me));
+          }
+        }
+        if (st && pred.active) {
+          const me = st.players.find(p => p.id === 'c');
+          pred.step(1 / 144, mx, my, ctxFor(st, me));
+          disp.push({ t, x: pred.x, y: pred.y, mx, my });
+        }
+      }
+    }
+    // İdeal ekran konumu: bu karenin input'u host'a vardığında host'un konumu
+    const L = 0.095;
+    let se = 0, n = 0, back = 0;
+    for (let i = 1; i < disp.length; i++) {
+      const d = disp[i];
+      if (d.t + L > T - 0.05) break;
+      const h = hostHist.find(hh => hh.t >= d.t + L) || hostHist[hostHist.length - 1];
+      const e = Math.hypot(d.x - h.x, d.y - h.y);
+      se += e * e;
+      n++;
+      const len = Math.hypot(d.mx, d.my);
+      if (len > 0 && disp[i - 1].mx === d.mx && disp[i - 1].my === d.my) {
+        const proj = ((d.x - disp[i - 1].x) * d.mx + (d.y - disp[i - 1].y) * d.my) / len;
+        if (proj < -0.05) back += -proj;
+      }
+    }
+    return { rms: Math.sqrt(se / Math.max(1, n)), back, snapOk, frames: disp.length };
+  };
+
+  for (const mapIdx of [0, 3]) {
+    const r = runLagScenario(mapIdx, 7 + mapIdx);
+    check(r.frames > 600, `[LAG] map${mapIdx}: tahmin hiç aktifleşmedi (${r.frames} kare)`);
+    check(r.snapOk, `[LAG] map${mapIdx}: snapshot'ta seq/seqAge/ms/glide eksik`);
+    check(r.rms < 6, `[LAG] map${mapIdx}: ~190ms pingde tahmin hatası çok yüksek (rms ${r.rms.toFixed(1)}px, sınır 6px)`);
+    check(r.back < 2, `[LAG] map${mapIdx}: tuş basılıyken tekne geriye çekildi (${r.back.toFixed(1)}px rubber-band)`);
+  }
+
+  // Eski/sıra dışı input paketi yeni input'u ezmemeli
+  const so = new GameSim();
+  so.addHuman('c', 'C');
+  so.setInput('c', { mx: 1, my: 0, aim: 0, seq: 10 });
+  so.setInput('c', { mx: -1, my: 0, aim: 0, seq: 9 });
+  check(so.inputs.c.seq === 10 && so.inputs.c.mx === 1, '[LAG] Sıra dışı eski input (seq 9) yeni input\'u (seq 10) ezdi!');
+} catch (err) {
+  failures.push(`[LAG] Tahmin testi çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

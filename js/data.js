@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v9.8';
+export const GAME_VERSION = 'v9.9';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,13 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v9.9',
+    notes: [
+      '🛰️ ONLINE LAG DÜZELTMESİ: Misafir oyuncularda kendi teknen artık gecikmeli sunucu konumuna doğru geri çekilmiyor ("lastik / ağır" his bitti) — host her input\'u sıra numarasıyla onaylıyor, istemci onaylanmamış hareketlerini yeniden oynatıyor.',
+      '💨 SPACE hamlesi misafirde de anında hissedilir ve sunucuyla tutarlı kalır; küçük farklar zıplamadan ~0.25 sn içinde yumuşakça düzelir.'
+    ]
+  },
   {
     ver: 'v9.8',
     notes: [

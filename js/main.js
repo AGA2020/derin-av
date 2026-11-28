@@ -18,11 +18,15 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=9.8';
-import { sfx } from './audio.js?v=9.8';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.8';
-import { GameSim } from './sim.js?v=9.8';
-import { SeaRenderer } from './render.js?v=9.8';
+} from './data.js?v=9.9';
+import { sfx } from './audio.js?v=9.9';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.9';
+import { GameSim } from './sim.js?v=9.9';
+import { SeaRenderer } from './render.js?v=9.9';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=9.9';
+
+// Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
+const predictor = new Predictor();
 
 const $ = (id) => document.getElementById(id);
 
@@ -595,6 +599,7 @@ function joinOnlineRoom(rawCode) {
   app.mode = 'client';
   app.sim = null;
   app.pred = null;
+  predictor.reset();
   app.pingMs = null;
   app.lastPingSent = 0;
   app.lobbyState = null;
@@ -623,6 +628,7 @@ function leaveRoom() {
   app.mode = 'menu';
   app.sim = null;
   app.pred = null;
+  predictor.reset();
   app.lobbyState = null;
   app.liveState = null;
   app.roomCode = null;
@@ -691,7 +697,10 @@ function handleHostReceive(msg) {
       break;
     }
     case 'input': {
+      if (!msg.input) break;
       app.sim.setInput(sender, msg.input);
+      // SPACE, sıralı input ile aynı pakette gelir → istemci tahmini dash'i hangi seq'te yaptığını bilir
+      if (Number.isFinite(msg.dash)) app.sim.triggerSpace(sender, msg.dash);
       break;
     }
     case 'useItem': {
@@ -781,107 +790,38 @@ function handleClientReceive(msg) {
 // CLIENT-SIDE PREDICTION & SMOOTH RECONCILIATION (ZERO-LAG)
 // ============================================================
 
+function buildPredCtx(st, me) {
+  return {
+    map: SEA_MAPS[(st.mapIndex || 0) % SEA_MAPS.length],
+    ch: CHAR_MAP[me.charId] || CHARACTERS[0],
+    lobby: st.phase === 'lobby',
+    breakables: st.breakables || [],
+    fallbackMs: estimateMaxSpeed(me, st)
+  };
+}
+
 function reconcileClientPrediction(st) {
   if (app.mode !== 'client' || !isControllablePhase(st)) {
+    predictor.reset();
     app.pred = null;
     return;
   }
   const me = st.players?.find(p => p.id === app.myId);
   if (!me || !me.alive) {
+    predictor.reset();
     app.pred = null;
     return;
   }
-  if (!app.pred || app.pred.round !== st.round) {
-    app.pred = { x: me.x, y: me.y, vx: me.vx || 0, vy: me.vy || 0, round: st.round };
-    return;
-  }
-  const err = Math.hypot(me.x - app.pred.x, me.y - app.pred.y);
-  if (err > 125) {
-    // Büyük knockback / kanca / respawn durumunda anında hizala
-    app.pred.x = me.x;
-    app.pred.y = me.y;
-    app.pred.vx = me.vx || 0;
-    app.pred.vy = me.vy || 0;
-  } else if (err > 4) {
-    // Yumuşak düzeltme: asla zıplama / rubberbanding hissi vermez
-    const blend = err > 50 ? 0.28 : 0.14;
-    app.pred.x += (me.x - app.pred.x) * blend;
-    app.pred.y += (me.y - app.pred.y) * blend;
-  }
+  // Host konumunu temel al, henüz işlenmemiş kendi input'larımızı yeniden oyna (geriye çekme yok)
+  predictor.reconcile(me, st.round, buildPredCtx(st, me));
+  app.pred = predictor;
 }
 
-function stepClientPrediction(dt) {
+function stepClientPrediction(dt, mv) {
   if (app.mode !== 'client' || !app.pred || !isControllablePhase(app.liveState)) return;
   const me = app.liveState.players?.find(p => p.id === app.myId);
   if (!me || !me.alive) return;
-
-  const ch = CHAR_MAP[me.charId] || CHARACTERS[0];
-  const mv = getMoveVector();
-  let mx = mv.mx;
-  let my = mv.my;
-  const len = Math.hypot(mx, my);
-  if (len > 1) { mx /= len; my /= len; }
-
-  let maxSpd = ch.speed * (me.speedBoost ? 1.38 : 1) * (me.slowTimer ? 0.45 : 1);
-  if (app.liveState.roundEvent === 'kasirga_hizi') maxSpd *= 1.2;
-  if (me.role === 'hunter') maxSpd *= 1.03;
-  if (me.hasCrown) maxSpd *= 0.87;
-  if (me.submerged) maxSpd *= 0.66;
-  maxSpd = Math.min(maxSpd, ch.speed * 1.62);
-  if (me.rootTimer || me.stunTimer) maxSpd = 0;
-
-  const accel = ch.turnBonus ? 11.5 : 8.5;
-  app.pred.vx += (mx * maxSpd - app.pred.vx) * Math.min(1, accel * dt);
-  app.pred.vy += (my * maxSpd - app.pred.vy) * Math.min(1, accel * dt);
-
-  const map = SEA_MAPS[(app.liveState.mapIndex || 0) % SEA_MAPS.length];
-  for (const cur of map.currents || []) {
-    if (app.pred.x >= cur.x && app.pred.x <= cur.x + cur.w && app.pred.y >= cur.y && app.pred.y <= cur.y + cur.h) {
-      const dot = mx * cur.dirX + my * cur.dirY;
-      if (dot >= -0.15) {
-        const bonus = ch.currentBonus ? 1.25 : 1.0;
-        const push = maxSpd * (cur.boost - 1.0) * bonus;
-        app.pred.vx += cur.dirX * push * Math.min(1, 10 * dt);
-        app.pred.vy += cur.dirY * push * Math.min(1, 10 * dt);
-      } else if (!ch.currentBonus) {
-        app.pred.vx += cur.dirX * 55 * dt * 6;
-        app.pred.vy += cur.dirY * 55 * dt * 6;
-      }
-    }
-  }
-
-  const minY = map.beach ? map.beach.sandY + 22 : 32;
-  app.pred.x = clamp(app.pred.x + app.pred.vx * dt, 32, WORLD_W - 32);
-  app.pred.y = clamp(app.pred.y + app.pred.vy * dt, minY, WORLD_H - 32);
-
-  // Local obstacle collision so prediction never walks through rocks or live breakables
-  const r = 20;
-  for (const br of app.liveState.breakables || []) {
-    const d = Math.hypot(app.pred.x - br.x, app.pred.y - br.y);
-    const minD = br.r + r;
-    if (d < minD && d > 0.01) {
-      app.pred.x = br.x + ((app.pred.x - br.x) / d) * minD;
-      app.pred.y = br.y + ((app.pred.y - br.y) / d) * minD;
-    }
-  }
-  for (const obs of map.rocks) {
-    if (obs.type === 'rock') {
-      const d = Math.hypot(app.pred.x - obs.x, app.pred.y - obs.y);
-      const minD = obs.r + r;
-      if (d < minD && d > 0.01) {
-        app.pred.x = obs.x + ((app.pred.x - obs.x) / d) * minD;
-        app.pred.y = obs.y + ((app.pred.y - obs.y) / d) * minD;
-      }
-    } else {
-      const cx = clamp(app.pred.x, obs.x, obs.x + obs.w);
-      const cy = clamp(app.pred.y, obs.y, obs.y + obs.h);
-      const d = Math.hypot(app.pred.x - cx, app.pred.y - cy);
-      if (d < r && d > 0.01) {
-        app.pred.x = cx + ((app.pred.x - cx) / d) * r;
-        app.pred.y = cy + ((app.pred.y - cy) / d) * r;
-      }
-    }
-  }
+  predictor.step(dt, mv.mx, mv.my, buildPredCtx(app.liveState, me));
 }
 
 function broadcastLobby() {
@@ -2282,7 +2222,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=9.8');
+        const mod = await import('./render3d.js?v=9.9');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2323,11 +2263,12 @@ function useSpace() {
   if (app.sim) {
     app.sim.triggerSpace(app.myId, app.localAim);
   } else {
-    app.net?.send({ type: 'space', aim: Number(app.localAim.toFixed(2)) });
-    // Instant dash prediction feel on client!
+    // SPACE, yeni sıra numaralı input ile aynı pakette gider; tahmin aynı seq ile kaydedilir
+    const aim = Number(app.localAim.toFixed(2));
+    sendClientInputNow({ dash: aim });
     if (app.pred) {
-      app.pred.vx = Math.cos(app.localAim) * 520;
-      app.pred.vy = Math.sin(app.localAim) * 520;
+      const me = st.players?.find(p => p.id === app.myId);
+      if (me) predictor.predictDash(aim, me, buildPredCtx(st, me));
     }
   }
 }
@@ -2389,14 +2330,17 @@ function getMoveVector() {
   return { mx, my };
 }
 
-function sendClientInputNow() {
+function sendClientInputNow(extra = null) {
   if (app.mode !== 'client' || !isControllablePhase(app.liveState)) return;
   const mv = getMoveVector();
   app.lastInputSend = performance.now();
   app.lastSentMoveKey = `${mv.mx.toFixed(2)}_${mv.my.toFixed(2)}`;
+  // Her input yeni seq alır; host snapshot'ta son işlediği seq'i geri yollar
+  const seq = predictor.nextSeq();
   app.net?.send({
     type: 'input',
-    input: { mx: mv.mx, my: mv.my, aim: Number(app.localAim.toFixed(2)) }
+    input: { mx: mv.mx, my: mv.my, aim: Number(app.localAim.toFixed(2)), seq },
+    ...(extra || {})
   });
 }
 
@@ -2428,13 +2372,14 @@ function renderLoop(now) {
     }
 
     if (app.mode === 'client') {
-      stepClientPrediction(dt);
       const mv = getMoveVector();
       const moveKey = `${mv.mx.toFixed(2)}_${mv.my.toFixed(2)}`;
-      // Hareket tuşu değiştiği an ANINDA gönder, yoksa 38ms'de bir aim güncelle
+      // Hareket tuşu değiştiği an ANINDA gönder, yoksa 38ms'de bir aim güncelle.
+      // Önce gönder (seq artar), sonra tahmin et: bu karenin hareketi doğru seq ile kaydedilir.
       if (moveKey !== app.lastSentMoveKey || now - app.lastInputSend >= 38) {
         sendClientInputNow();
       }
+      stepClientPrediction(dt, mv);
     }
   }
 
