@@ -18,11 +18,11 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=9.6';
-import { sfx } from './audio.js?v=9.6';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.6';
-import { GameSim } from './sim.js?v=9.6';
-import { SeaRenderer } from './render.js?v=9.6';
+} from './data.js?v=9.7';
+import { sfx } from './audio.js?v=9.7';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.7';
+import { GameSim } from './sim.js?v=9.7';
+import { SeaRenderer } from './render.js?v=9.7';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1279,7 +1279,7 @@ function renderDraftUI() {
               ${it.firearm
                 ? (st.settings?.firearmMode === 'single'
                   ? '<span class="badge-firearm">🔥 TEK ATIM</span>'
-                  : '<span class="badge-firearm">⏳ 24s DOLUM</span>')
+                  : '<span class="badge-firearm">⏳ 20s DOLUM</span>')
                 : it.melee
                   ? `<span class="badge-melee">⚔️ ${it.cooldown}s CD</span>`
                   : `<span class="badge-util">${it.category} · ${it.uses}x</span>`}
@@ -2259,7 +2259,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=9.6');
+        const mod = await import('./render3d.js?v=9.7');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2463,7 +2463,7 @@ function renderLobbyRulesSummary(st) {
     ? '🔄 Dönüşümlü'
     : (SEA_MAPS[Number(s.mapMode)]?.name || 'Harita');
   const hpLabel = `%${Math.round((s.hpMult || 1) * 100)} Can`;
-  const gunLabel = s.firearmMode === 'single' ? '🔥 Tek Atım' : '⏳ Silah 24s Dolum';
+  const gunLabel = s.firearmMode === 'single' ? '🔥 Tek Atım' : '⏳ Silah 20s Dolum';
   const evMode = s.eventMode || (s.roundEvents === false ? 'off' : 'random');
   const evDef = ROUND_EVENT_MAP[evMode];
   const eventLabel = evMode === 'off'

@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v9.6';
+export const GAME_VERSION = 'v9.7';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,12 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v9.7',
+    notes: [
+      '⏳ Ateşli Silah Uzun Dolum Süresi 24 sn → 20 sn olarak güncellendi (oyuncu önerisi)! Artık çatışma temposu daha akıcı; 🔥 Tek Atım (Hardcore) seçeneği Maç Ayarlarında aynen duruyor.'
+    ]
+  },
   {
     ver: 'v9.6',
     notes: [

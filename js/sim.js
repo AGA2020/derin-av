@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=9.6';
+} from './data.js?v=9.7';
 
 const BOT_NAMES = ['Korsan Bot', 'Reis Bot', 'Yunus Bot', 'Martı Bot', 'Tayfa Bot', 'Fırtına Bot'];
 
@@ -117,7 +117,7 @@ export class GameSim {
       roundEvents: true, // 🎲 Tur olayları açık/kapalı (geriye uyumlu)
       eventMode: 'random', // 'random' | 'off' | ROUND_EVENTS[].id
       mapMode: 'rotate', // 'rotate' | '0'..'5'
-      firearmMode: 'long_cd', // 'long_cd' (24s varsayılan) | 'single' (Hardcore Tek Atım)
+      firearmMode: 'long_cd', // 'long_cd' (20s varsayılan) | 'single' (Hardcore Tek Atım)
       botLevel: 'normal', // 🤖 Bot zorluğu: 'easy' | 'normal' | 'hard'
       powerups: true,
       barrels: true,
@@ -1362,10 +1362,10 @@ export class GameSim {
     const angle = Number.isFinite(aimAngle) ? aimAngle : p.aim;
     p.aim = angle;
 
-    // Tüketim: Varsayılan 24 sn UZUN DOLUM ('long_cd'); Melee sınırsız + kısa CD; Lobi ayarı 'single' ise TEK KULLANIMLIK
+    // Tüketim: Varsayılan 20 sn UZUN DOLUM ('long_cd'); Melee sınırsız + kısa CD; Lobi ayarı 'single' ise TEK KULLANIMLIK
     const sk = p.sk || this._computeSkillBonuses([]);
     if (def.firearm && itemState.longCd) {
-      itemState.cd = 24.0 * (ch.cdMult || 1);
+      itemState.cd = 20.0 * (ch.cdMult || 1);
     } else if (def.melee) {
       itemState.cd = def.cooldown * (ch.cdMult || 1) * sk.utilCdMult;
     } else {
@@ -1406,7 +1406,7 @@ export class GameSim {
         });
         this._addPulse(p.x, p.y, 480, 'sound', p.team);
         this.onEvent({ type: 'sfx', name: 'shot_heavy' });
-        this._pushFeed(`${p.name} Zıpkın Topu ateşledi!${itemState.longCd ? ' (24s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
+        this._pushFeed(`${p.name} Zıpkın Topu ateşledi!${itemState.longCd ? ' (20s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
         break;
       }
       case 'blunderbuss': {
@@ -1432,7 +1432,7 @@ export class GameSim {
         }
         this._addPulse(p.x, p.y, 500, 'sound', p.team);
         this.onEvent({ type: 'sfx', name: 'shot_heavy' });
-        this._pushFeed(`${p.name} Gemi Pompalısını ateşledi!${itemState.longCd ? ' (24s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
+        this._pushFeed(`${p.name} Gemi Pompalısını ateşledi!${itemState.longCd ? ' (20s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
         break;
       }
       case 'flare_gun': {
@@ -1455,7 +1455,7 @@ export class GameSim {
         });
         this._addPulse(p.x, p.y, 460, 'sound', p.team);
         this.onEvent({ type: 'sfx', name: 'shot_pistol' });
-        this._pushFeed(`${p.name} İşaret Tabancası ateşledi!${itemState.longCd ? ' (24s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
+        this._pushFeed(`${p.name} İşaret Tabancası ateşledi!${itemState.longCd ? ' (20s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
         break;
       }
       case 'flintlock': {
@@ -1476,7 +1476,7 @@ export class GameSim {
         });
         this._addPulse(p.x, p.y, 450, 'sound', p.team);
         this.onEvent({ type: 'sfx', name: 'shot_pistol' });
-        this._pushFeed(`${p.name} Korsan Tabancasını ateşledi!${itemState.longCd ? ' (24s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
+        this._pushFeed(`${p.name} Korsan Tabancasını ateşledi!${itemState.longCd ? ' (20s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
         break;
       }
       case 'hand_mortar': {
@@ -1504,7 +1504,7 @@ export class GameSim {
         p.vy -= Math.sin(angle) * 165;
         this._addPulse(p.x, p.y, 480, 'sound', p.team);
         this.onEvent({ type: 'sfx', name: 'shot_heavy' });
-        this._pushFeed(`${p.name} Kısa Namlu Top ateşledi!${itemState.longCd ? ' (24s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
+        this._pushFeed(`${p.name} Kısa Namlu Top ateşledi!${itemState.longCd ? ' (20s Dolum)' : ' (Tek Atım Tükendi)'}`, 'firearm');
         break;
       }
       case 'sonar': {
@@ -4755,7 +4755,7 @@ export class GameSim {
           melee: Boolean(it.melee),
           longCd: Boolean(it.longCd),
           cd: Number(it.cd.toFixed(1)),
-          maxCd: it.longCd ? 24 : (ALL_ITEMS[it.id]?.cooldown || 1)
+          maxCd: it.longCd ? 20 : (ALL_ITEMS[it.id]?.cooldown || 1)
         })),
         spaceCd: Number(p.spaceCd.toFixed(1)),
         spaceMaxCd: (p.role === 'hunter' || p.role === 'ffa') ? 2.3 : 4.4,
