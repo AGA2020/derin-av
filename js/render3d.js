@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=11.1';
-import { hasLineOfSight } from './sim.js?v=11.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=11.1.1';
+import { hasLineOfSight } from './sim.js?v=11.1.1';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -230,6 +230,7 @@ const SKY_FRAG = /* glsl */ `
   uniform vec3 uSunDir;
   uniform vec3 uSunCol;
   uniform float uTime;
+  uniform float uAurora;
   varying vec3 vDir;
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -251,6 +252,18 @@ const SKY_FRAG = /* glsl */ `
       vec2 uv = d.xz / (d.y + 0.25) * 1.6 + vec2(uTime * 0.015, uTime * 0.008);
       float cl = smoothstep(0.48, 0.82, noise(uv) * 0.65 + noise(uv * 2.3) * 0.35);
       col = mix(col, mix(uSkyHorizon, vec3(1.0), 0.38), cl * smoothstep(0.02, 0.28, d.y) * 0.32);
+    }
+    // 🌌 Organic Waving Aurora Borealis Curtains directly in Sky Dome (ZERO hard polygon edges!)
+    if (uAurora > 0.5 && d.y > 0.03) {
+      vec2 auv = d.xz / (d.y + 0.42);
+      float wave1 = sin(auv.x * 2.6 + uTime * 0.45 + sin(auv.y * 1.8 - uTime * 0.28) * 1.9);
+      float wave2 = sin(auv.x * 4.8 - uTime * 0.32 + cos(auv.y * 2.4 + uTime * 0.22) * 1.4);
+      float curtain = smoothstep(0.25, 0.95, (wave1 * 0.6 + wave2 * 0.4) * 0.5 + 0.5);
+      float verticalRay = 0.55 + 0.45 * noise(vec2(auv.x * 7.5 + uTime * 0.22, d.y * 3.0));
+      float heightMask = smoothstep(0.05, 0.24, d.y) * (1.0 - smoothstep(0.45, 0.88, d.y));
+      vec3 aCol = mix(vec3(0.12, 0.94, 0.62), vec3(0.68, 0.38, 0.98), smoothstep(0.16, 0.52, d.y));
+      aCol = mix(aCol, vec3(0.18, 0.86, 0.98), 0.35 * (0.5 + 0.5 * sin(auv.x * 2.2 - uTime * 0.35)));
+      col += aCol * curtain * verticalRay * heightMask * 0.68;
     }
     gl_FragColor = vec4(col, 1.0);
   }
@@ -779,7 +792,8 @@ export class SeaRenderer3D {
       uSkyHorizon: { value: new THREE.Color('#67d2eb') },
       uSunDir: { value: new THREE.Vector3(0.45, 0.78, 0.35).normalize() },
       uSunCol: { value: new THREE.Color('#fff4cc') },
-      uTime: { value: 0 }
+      uTime: { value: 0 },
+      uAurora: { value: 0.0 }
     };
     this.skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(2600, 24, 14),
@@ -982,9 +996,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=11.1'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=11.1'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=11.1'],
+      ['chest', './vendor/models/pirate/chest.glb?v=11.1.1'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=11.1.1'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=11.1.1'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -1351,6 +1365,7 @@ export class SeaRenderer3D {
     this.skyUniforms.uSkyHorizon.value.set(pal.skyHorizon || pal.sky);
     this.skyUniforms.uSunDir.value.set(sd[0], sd[1], sd[2]).normalize();
     this.skyUniforms.uSunCol.value.set(pal.sunCol);
+    this.skyUniforms.uAurora.value = map.arctic ? 1.0 : 0.0;
 
     // 1. High-Subdivision Sculpted 3D Gerstner Ocean Mesh
     const segX = this.quality === 'low' ? 48 : 112;
@@ -1497,8 +1512,15 @@ export class SeaRenderer3D {
           // Gerçek aşınmış deniz taşı dokusu + ıslak kıyı tabanı + doğal yosun/kum tepe geçişi!
           this._styleTexturedRock(glbRock, map.id);
           rg.add(glbRock);
-          // Büyük kayaların tepesine doğal palmiye, kıyı çimi veya hikâye propları (kamp ateşi / lav damarı) serpiştir!
-          if (obs.r >= 44 && rockIdx % 2 === 0 && map.id !== 'volkanik_resif' && map.id !== 'hayalet_sis') {
+          // Büyük kayaların tepesine haritaya uygun proplar (tropik palmiye, kıyı çimi veya kutup buz kristali!)
+          if (map.id === 'buzul_bogazi') {
+            if (obs.r >= 44) {
+              const spireMat = new THREE.MeshStandardMaterial({ color: '#bae6fd', emissive: '#0284c7', emissiveIntensity: 0.35, roughness: 0.12, metalness: 0.25 });
+              const spire = new THREE.Mesh(new THREE.ConeGeometry(obs.r * 0.28, obs.r * 0.85, 6), spireMat);
+              spire.position.set(0, obs.r * 0.95, 0);
+              rg.add(spire);
+            }
+          } else if (obs.r >= 44 && rockIdx % 2 === 0 && map.id !== 'volkanik_resif' && map.id !== 'hayalet_sis') {
             const islandPalm = this._cloneGLB('palm', 58, obs.r * 0.72, rockIdx * 1.4);
             if (islandPalm) rg.add(islandPalm);
           } else if (obs.r >= 38 && map.id !== 'volkanik_resif') {
@@ -1768,29 +1790,7 @@ export class SeaRenderer3D {
         this.mapGroup.add(grp);
       }
 
-      // 🌌 Aurora Borealis (Kuzey Işıkları) shimmering ribbons high on the northern sky!
-      const auroraSpecs = [
-        { col: '#34d399', y: 290, z: -560, w: 2200, h: 240, phase: 0.0 },
-        { col: '#22d3ee', y: 335, z: -640, w: 2400, h: 260, phase: 1.9 },
-        { col: '#c084fc', y: 370, z: -720, w: 2100, h: 210, phase: 3.6 }
-      ];
-      for (const a of auroraSpecs) {
-        const aMat = new THREE.MeshBasicMaterial({
-          color: a.col,
-          transparent: true,
-          opacity: 0.26,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending
-        });
-        const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(a.w, a.h, 16, 1), aMat);
-        ribbon.position.set(WORLD_W * 0.5, a.y, a.z);
-        ribbon.rotation.x = 0.24;
-        this.mapGroup.add(ribbon);
-        this.ambientSprites.push({ kind: 'aurora', mesh: ribbon, baseY: a.y, baseZ: a.z, phase: a.phase });
-      }
-
-      // 💎 Glowing blue crystal beacons atop the main glaciers!
+      // 💎 Glowing blue crystal beacons atop the main glaciers! (Aurora now rendered seamlessly inside SKY_FRAG!)
       for (const rk of map.rocks || []) {
         if (!rk.ice) continue;
         const glow = this._makeGlowSprite('#38bdf8', rk.r * 2.4, 0.42);
@@ -3579,8 +3579,8 @@ export class SeaRenderer3D {
       const rightX = -fwdZ;
       const rightZ = fwdX;
       const distBack = (isFast ? 132 : 118) * slowZoom * (1 - subB * 0.14);
-      const shoulderR = 20 * (1 - subB * 0.45);
-      const surfCamY = Math.max(18, Math.min(130, 44 + Math.sin(pitch) * 68));
+      const shoulderR = 26 * (1 - subB * 0.45);
+      const surfCamY = Math.max(22, Math.min(136, 52 + Math.sin(pitch) * 68));
       const subCamY = -11 + Math.sin(pitch) * 14;
       let wantCamY = surfCamY * (1 - subB) + subCamY * subB;
 

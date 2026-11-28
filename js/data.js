@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v11.1';
+export const GAME_VERSION = 'v11.1.1';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -85,6 +85,14 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v11.1.1',
+    notes: [
+      '🌌 Buzul Boğazı 3D gökyüzü düzeltmesi: Havadaki dikdörtgen plakalar kaldırıldı — Kuzey Işıkları artık gökyüzü shaderı içinde keskin kenarsız, organik dalgalanan perdeler olarak parlar!',
+      '🧊 Buzul adalarındaki yanlış tropik palmiyeler kaldırılıp yerlerine buz kristalleri eklendi.',
+      '🎥 Gerçek 3D (TPS) omuz kamerası hafif yükseltilip sağa kaydırılarak nişangâh görüşü tamamen açıldı.'
+    ]
+  },
   {
     ver: 'v11.1',
     notes: [
