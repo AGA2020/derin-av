@@ -23,6 +23,7 @@ import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
 import { packMessage, unpackMessage, NetClient, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from '../js/net.js';
+import { DupFilter } from '../js/rtc.js';
 import {
   RollingRate,
   FrameStats,
@@ -1053,11 +1054,13 @@ try {
   made.length = 0;
   const st2 = [];
   const nc2 = new NetClient({ onStatus: (s) => st2.push(s), onMessage: () => {} });
+  nc2.guestFailMs = 40; // gerçekte 12 sn
   nc2.connect('CD34', false);
   made[0].emit('error');
-  check(!st2.includes('error'), '[BROKER] Tek sunucu hatası hemen "bağlanılamadı" dememeli');
   made[1].emit('error');
-  check(st2.includes('error'), '[BROKER] İki sunucu da başarısızsa hata bildirilmeli');
+  check(!st2.includes('error') && !made[0].ended && !made[1].ended, '[BROKER] Tek hata sunucuyu bırakmamalı (mqtt.js yeniden dener; takılan el sıkışma tek denemede bitmesin)');
+  await new Promise(r => setTimeout(r, 70));
+  check(st2.includes('error') && made[0].ended && made[1].ended, '[BROKER] Süre dolup iki sunucuya da bağlanılamadıysa hata bildirilmeli');
   nc2.disconnect();
 
   // Kurucu yolu değişmedi: tek sunucu, c2h dinler
@@ -1255,6 +1258,197 @@ try {
   }
 } catch (err) {
   failures.push(`[LAGCOMP] Lag telafisi testi çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 11. 🔗 WEBRTC DOĞRUDAN BAĞLANTI (v10.5) — sahte MQTT sunucusu + sahte WebRTC ile
+// Her mesaj iki yoldan gider (MQTT + P2P); alıcı ilk geleni alır, kopyayı atar.
+// P2P kurulamazsa her şey MQTT'den eskisi gibi akar.
+// ============================================================
+console.log('=== 11: WebRTC Doğrudan Bağlantı ===');
+try {
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const MQTT_LAT = 60; // sunucu üzerinden (yavaş)
+  const P2P_LAT = 5; // doğrudan (hızlı)
+
+  // --- Sahte MQTT: URL başına bir sunucu, konu aboneliği, gecikmeli teslim ---
+  const brokers = new Map();
+  class FakeMqtt {
+    constructor(url) {
+      this.url = url; this.h = {}; this.subs = new Set(); this.ended = false;
+      if (!brokers.has(url)) brokers.set(url, new Set());
+      brokers.get(url).add(this);
+      setTimeout(() => !this.ended && this.emit('connect'), 5);
+    }
+    on(ev, fn) { (this.h[ev] ||= []).push(fn); return this; }
+    emit(ev, ...a) { (this.h[ev] || []).forEach(f => f(...a)); }
+    subscribe(t, _o, cb) { this.subs.add(t); if (cb) cb(null); }
+    publish(topic, data) {
+      const payload = typeof data === 'string' ? Buffer.from(data) : Buffer.from(data);
+      for (const c of brokers.get(this.url)) {
+        if (c !== this && !c.ended && c.subs.has(topic)) setTimeout(() => !c.ended && c.emit('message', topic, payload), MQTT_LAT);
+      }
+    }
+    end() { this.ended = true; }
+  }
+
+  // --- Sahte WebRTC: teklif/cevap SDP'si içinde bağlantı numarası taşınır ---
+  const pcs = new Map();
+  let pcCounter = 0;
+  const fakeRtc = { dropUnreliable: false, created: 0 };
+  class FakeDC {
+    constructor(pc, label, opts) {
+      this.pc = pc; this.label = label; this.id = opts.id; this.unreliable = opts.maxRetransmits === 0;
+      this.readyState = 'connecting'; this.bufferedAmount = 0; this.binaryType = 'blob';
+    }
+    send(d) {
+      if (this.readyState !== 'open') throw new Error('kanal kapalı');
+      if (this.unreliable && fakeRtc.dropUnreliable) return;
+      const target = this.pc.partner?.channels.get(this.id);
+      const data = typeof d === 'string' ? d : new Uint8Array(d).slice().buffer;
+      setTimeout(() => target && target.readyState === 'open' && target.onmessage?.({ data }), P2P_LAT);
+    }
+    close() {
+      if (this.readyState === 'closed') return;
+      this.readyState = 'closed';
+      this.onclose?.();
+      this.pc.partner?.channels.get(this.id)?.close();
+    }
+  }
+  class FakePC {
+    constructor() {
+      this.id = ++pcCounter; pcs.set(this.id, this); fakeRtc.created += 1;
+      this.channels = new Map(); this.h = {};
+      this.iceGatheringState = 'complete'; this.connectionState = 'new'; this.partner = null;
+    }
+    createDataChannel(label, opts) { const dc = new FakeDC(this, label, opts); this.channels.set(opts.id, dc); return dc; }
+    async createOffer() { return { type: 'offer', sdp: `pc:${this.id}` }; }
+    async createAnswer() { return { type: 'answer', sdp: `pc:${this.id}` }; }
+    async setLocalDescription(d) { this.localDescription = d; }
+    async setRemoteDescription(d) {
+      this.remote = pcs.get(Number(String(d.sdp).slice(3)));
+      if (d.type === 'answer' && this.remote) {
+        this.partner = this.remote; this.remote.partner = this;
+        setTimeout(() => {
+          for (const pc of [this, this.remote]) {
+            pc.connectionState = 'connected';
+            for (const dc of pc.channels.values()) { dc.readyState = 'open'; dc.onopen?.(); }
+          }
+        }, 2);
+      }
+    }
+    addEventListener(ev, fn) { (this.h[ev] ||= []).push(fn); }
+    removeEventListener() {}
+    close() { this.connectionState = 'closed'; for (const dc of this.channels.values()) dc.close(); }
+  }
+
+  globalThis.window = globalThis.window || {};
+  const prevMqtt = window.mqtt;
+  window.mqtt = { connect: (url) => new FakeMqtt(url) };
+
+  const hostGot = [];
+  const guestGot = [];
+  const host = new NetClient({ onMessage: (m) => hostGot.push(m), rtc: FakePC });
+  host.connect('P2PT', true);
+  let guest = null;
+  guest = new NetClient({
+    onStatus: (s) => { if (s === 'connected') guest.send({ type: 'join', name: 'Misafir' }); },
+    onMessage: (m) => guestGot.push({ ...m, at: Date.now() }),
+    rtc: FakePC
+  });
+  guest.connect('P2PT', false);
+  await sleep(120);
+  check(hostGot.some(m => m.type === 'join'), '[P2P] join MQTT üzerinden kurucuya ulaşmalı');
+
+  // Kurucunun ilk mesajı → misafir kurucuyu tanır ve doğrudan bağlantı teklif eder
+  host.send({ type: 'lobby', phase: 'lobby' });
+  await sleep(250);
+  check(guest.linkInfo().state === 'p2p', `[P2P] Misafir kurucuya doğrudan bağlanmalı (${guest.linkInfo().state})`);
+  check(host.linkInfo().open === 1, `[P2P] Kurucu 1 doğrudan misafir görmeli (${JSON.stringify(host.linkInfo())})`);
+
+  // State: iki yoldan gider, misafir BİR kez ve P2P'nin hızıyla alır
+  guestGot.length = 0;
+  const t0 = Date.now();
+  host.send({ type: 'state', data: { ts: 1000, phase: 'playing', players: [] } });
+  await sleep(150);
+  const st1 = guestGot.filter(m => m.type === 'state');
+  check(st1.length === 1, `[P2P] State misafire bir kez işlenmeli (kopya ayıklanmalı) (${st1.length})`);
+  check(st1.length === 1 && st1[0].at - t0 < MQTT_LAT, `[P2P] State doğrudan yoldan, sunucudan önce gelmeli (${st1[0] ? st1[0].at - t0 : '—'} ms)`);
+  check(guest.stats.rxP2P > 0 && guest.stats.dupes > 0, `[P2P] Sayaçlar: P2P ${guest.stats.rxP2P}, ayıklanan kopya ${guest.stats.dupes}`);
+
+  // Input: misafirden kurucuya bir kez
+  hostGot.length = 0;
+  guest.send({ type: 'input', input: { mx: 1, my: 0, seq: 5 } });
+  guest.send({ type: 'useItem', slot: 0, aim: 0.5 });
+  await sleep(150);
+  check(hostGot.filter(m => m.type === 'input').length === 1 && hostGot.filter(m => m.type === 'useItem').length === 1, '[P2P] Misafir mesajları kurucuda bir kez işlenmeli');
+  check(host.stats.rxP2P >= 2, '[P2P] Kurucu misafir mesajlarını doğrudan yoldan almalı');
+
+  // Hedefli mesaj (ping cevabı) yalnız o misafire, bir kez
+  guestGot.length = 0;
+  host.send({ type: 'pongMs', to: guest.clientId, t: 1 });
+  await sleep(120);
+  check(guestGot.filter(m => m.type === 'pongMs').length === 1, '[P2P] Hedefli mesaj bir kez gelmeli');
+
+  // Doğrudan yolda paket kaybı: güvenilmez kanal düşse de state sunucudan gelir
+  fakeRtc.dropUnreliable = true;
+  guestGot.length = 0;
+  host.send({ type: 'state', data: { ts: 2000, phase: 'playing', players: [] } });
+  await sleep(150);
+  check(guestGot.filter(m => m.type === 'state').length === 1, '[P2P] Doğrudan yolda kaybolan state sunucu yolundan yine gelmeli');
+  fakeRtc.dropUnreliable = false;
+
+  // Yollar arası sıra karışıklığı: daha yenisi işlendikten sonra gelen eski state atılır
+  guestGot.length = 0;
+  guest._accept({ type: 'state', from: guest.hostId, data: { ts: 1500 } }, 'mqtt');
+  check(guestGot.length === 0 && guest.stats.staleStates === 1, '[P2P] Geç kalmış eski state işlenmemeli');
+  // Kurucu sayfayı yeniledi (yeni kimlik, saat sıfırdan) → state kabul edilir
+  guest._accept({ type: 'state', from: 'yeni_kurucu', data: { ts: 10 } }, 'mqtt');
+  check(guestGot.length === 1, "[P2P] Yeni kurucunun (sıfırlanmış saat) state'i kabul edilmeli");
+  guest._lastState = { from: guest.hostId, ts: 2000 };
+
+  // Kimlik sahteciliği: P2P kanalından başkası adına mesaj geçmez
+  hostGot.length = 0;
+  host._onP2PData(JSON.stringify({ type: 'useItem', from: 'baska_biri', n: 1, slot: 0 }), guest.clientId);
+  await sleep(10);
+  check(hostGot.length === 0, '[P2P] Doğrudan kanaldan başkası adına mesaj kabul edilmemeli');
+
+  // WebRTC'siz misafir (eski tarayıcı) aynı odada sorunsuz oynar (yalnız MQTT)
+  const g2Got = [];
+  let g2 = null;
+  g2 = new NetClient({
+    onStatus: (s) => { if (s === 'connected') g2.send({ type: 'join', name: 'Eski' }); },
+    onMessage: (m) => g2Got.push(m),
+    rtc: null
+  });
+  g2.connect('P2PT', false);
+  await sleep(120);
+  host.send({ type: 'lobby', phase: 'lobby' });
+  await sleep(100);
+  guestGot.length = 0;
+  host.send({ type: 'state', data: { ts: 3000, phase: 'playing', players: [] } });
+  await sleep(150);
+  check(g2Got.filter(m => m.type === 'state').length === 1 && g2.linkInfo().state === 'off', '[P2P] WebRTC desteklemeyen misafir sunucu yolundan oynamalı');
+  check(guestGot.filter(m => m.type === 'state').length === 1, '[P2P] Doğrudan bağlı misafir etkilenmemeli');
+  check(host.linkInfo().open === 1, '[P2P] Kurucu yalnız doğrudan bağlananı saymalı');
+
+  // Misafir ayrılınca kurucudaki doğrudan bağlantı kapanır
+  guest.disconnect();
+  await sleep(20);
+  check(host.linkInfo().total === 0, `[P2P] Ayrılan misafirin bağlantısı kurucuda kapanmalı (${JSON.stringify(host.linkInfo())})`);
+
+  // Tekrarlanan numara filtresi
+  const df = new DupFilter(4);
+  check(df.accept('a', 1) && !df.accept('a', 1) && df.accept('a', 3) && df.accept('a', 2) && df.accept('b', 1), '[P2P] Kopya filtresi: aynı numara bir kez, sırasız gelen kabul');
+  for (let i = 4; i <= 20; i++) df.accept('a', i);
+  check(!df.accept('a', 5) && df.accept('a', 18) === false && df.accept('a', 21), '[P2P] Kopya filtresi: pencereden çok eski numara atılmalı');
+  check(df.accept('x', undefined), '[P2P] Numarasız (eski sürüm) mesaj geçmeli');
+
+  g2.disconnect();
+  host.disconnect();
+  window.mqtt = prevMqtt;
+} catch (err) {
+  failures.push(`[P2P] Doğrudan bağlantı testi çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v10.4';
+export const GAME_VERSION = 'v10.5';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,15 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v10.5',
+    notes: [
+      '🔗 DOĞRUDAN BAĞLANTI: Misafir artık kurucuya mümkünse doğrudan (P2P) bağlanıyor; paketler aradaki sunucuda dolaşmadığı için ping belirgin düşer.',
+      '🛟 Doğrudan bağlantı kurulamazsa (bazı modem/operatör ağları) hiçbir şey değişmez: oyun sunucu üzerinden eskisi gibi devam eder. Her mesaj iki yoldan gider, hangisi önce gelirse o kullanılır.',
+      '📊 Ölçüm ekranında (I tuşu) "🔗 Bağlantı" satırı: Doğrudan (P2P) mı, sunucu üzerinden mi bağlısın görünür.',
+      '🚪 Odaya katılırken ara sıra çıkan "oda aktif değil" hatası azaltıldı: sunucuya bağlanma takılırsa misafir artık 4 sn içinde yeniden deniyor (eskiden tek takılma katılımı bitiriyordu).'
+    ]
+  },
   {
     ver: 'v10.4',
     notes: [

@@ -1,4 +1,7 @@
 // Online 2v2 Multiplayer Transport over WSS MQTT (NAT/CGNAT sorunsuz, tarayıcıda direkt çalışır)
+// + 🔗 WebRTC doğrudan kanal (rtc.js): açılabildiğinde her mesaj İKİ yoldan gider, alıcı ilk geleni alır.
+
+import { PeerLink, DupFilter } from './rtc.js?v=10.5';
 
 const BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
@@ -14,6 +17,19 @@ const COMPRESSED_MARK = 0x00;
 const COMPRESS_TYPES = new Set(['state']);
 // Gönderim kuyruğunda bir state'in arkasında bu kadar yeni state birikmişse (≈100 ms) artık eskidir → atılır
 export const STATE_BACKLOG_MAX = 3;
+
+// 🔗 P2P ayarları
+const RTC_MAX_ATTEMPTS = 3; // misafir başına toplam bağlantı denemesi (kopma sonrası yeniden denemeler dahil)
+const RTC_RETRY_MS = 6000;
+const RTC_OPEN_TIMEOUT_MS = 12000; // bu sürede açılmayan bağlantı kapatılır → MQTT'de devam
+const RTC_MAX_PEERS = 8;
+const P2P_STALE_MS = 4000; // P2P kanalı "açık" ama bu kadar süredir sessiz, MQTT ise canlı → kanal ölü
+// P2P'de güvenilmez (UDP gibi) kanaldan gidecek tipler: kaybolanın yerine zaten yenisi gelir
+const UNRELIABLE_TYPES = new Set(['state', 'input']);
+
+function nowMs() {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
 const hasCompression = typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined';
 const textEnc = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
 const textDec = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
@@ -67,9 +83,19 @@ export function generateClientId() {
 }
 
 export class NetClient {
-  constructor({ onStatus, onMessage }) {
+  constructor({ onStatus, onMessage, rtc } = {}) {
     this.onStatus = onStatus || (() => {});
     this.onMessage = onMessage || (() => {});
+    // 🔗 WebRTC (testlerde sahtesi verilir; tarayıcı desteklemiyorsa null → yalnız MQTT)
+    this._RTC = rtc !== undefined ? rtc : (typeof RTCPeerConnection !== 'undefined' ? RTCPeerConnection : null);
+    this.peers = new Map(); // kurucu: misafir id → PeerLink
+    this.hostPeer = null; // misafir: kurucuya PeerLink
+    this.hostId = null;
+    this._txN = 0; // gönderilen her mesaja artan numara (iki yoldan gelen kopyaları ayıklamak için)
+    this._dups = new DupFilter();
+    this._lastState = { from: null, ts: -Infinity };
+    this._rtcAttempts = 0;
+    this.guestFailMs = 12000; // misafir: bir sunucuya bu sürede bağlanamazsa o sunucudan vazgeç
     this.client = null;
     this.roomCode = null;
     this.isHost = false;
@@ -82,7 +108,10 @@ export class NetClient {
     this._recvQ = Promise.resolve();
     this._stateGen = 0;
     // 📊 Ölçüm ekranı için birikimli sayaçlar (hızlar main.js'te farklarından hesaplanır)
-    this.stats = { rxBytes: 0, rxMsgs: 0, rxStates: 0, txBytes: 0, txMsgs: 0, droppedStates: 0, packMs: 0, packCount: 0 };
+    this.stats = {
+      rxBytes: 0, rxMsgs: 0, rxStates: 0, txBytes: 0, txMsgs: 0, droppedStates: 0, packMs: 0, packCount: 0,
+      rxP2P: 0, txP2P: 0, dupes: 0, staleStates: 0 // 🔗 P2P'den işlenen / gönderilen, ayıklanan kopya, geç kalmış state
+    };
   }
 
   get c2hTopic() {
@@ -96,6 +125,10 @@ export class NetClient {
   connect(roomCode, isHost) {
     this.disconnect();
     this._closing = false;
+    this.hostId = null;
+    this._dups.reset();
+    this._lastState = { from: null, ts: -Infinity };
+    this._rtcAttempts = 0;
     this.roomCode = roomCode.toUpperCase().trim();
     this.isHost = isHost;
     this.brokerIndex = 0;
@@ -116,11 +149,14 @@ export class NetClient {
     this._winner = null;
     this._outbox = [];
     this._candidates = BROKERS.map((url, idx) => {
+      // Sağlıklı bağlantı <1 sn sürer; ara sıra sunucu el sıkışması hiç cevap vermeden takılıyor.
+      // 4 sn'de vazgeçip 1 sn sonra yeniden denemek, 12 sn'lik süre içinde 2-3 deneme hakkı verir
+      // (eskiden 8 sn bekleyip 2.5 sn sonra deniyordu → tek takılma katılımı bitiriyordu).
       const cli = window.mqtt.connect(url, {
         clientId: `derinav_${this.clientId}_${Math.floor(Math.random() * 9999)}`,
         clean: true,
-        connectTimeout: 8000,
-        reconnectPeriod: 2500,
+        connectTimeout: 4000,
+        reconnectPeriod: 1000,
         keepalive: 25
       });
       const cand = { cli, idx, ready: false, failed: false };
@@ -132,7 +168,7 @@ export class NetClient {
           this.onStatus('error', 'Online sunucuya bağlanılamadı. Tekrar deneyin.');
         }
       };
-      cand.failTimer = setTimeout(fail, 12000);
+      cand.failTimer = setTimeout(fail, this.guestFailMs);
 
       cli.on('connect', () => {
         if (this._closing || (this._winner && this._winner !== cli)) {
@@ -157,7 +193,8 @@ export class NetClient {
           }
         });
       });
-      cli.on('error', fail);
+      // Tek bir hata adayı öldürmesin: mqtt.js kendisi yeniden dener, 12 sn sınırı (failTimer) karar verir
+      cli.on('error', () => {});
       cli.on('reconnect', () => {
         if (!this._closing && this._winner === cli) this.onStatus('reconnecting', 'Yeniden bağlanılıyor...');
       });
@@ -209,8 +246,7 @@ export class NetClient {
           if (!msg || msg.from === this.clientId) return;
           if (this._isSearching() && this._candidates.some(c => c.cli === cli)) this._promote(cli);
           if (this.client !== cli) return;
-          if (msg.type === 'state') this.stats.rxStates += 1;
-          this.onMessage(msg);
+          this._accept(msg, 'mqtt');
         } catch (_) {}
       };
       const compressed = payload && payload.length && payload[0] === COMPRESSED_MARK;
@@ -304,7 +340,7 @@ export class NetClient {
   send(msg) {
     if (!this.client || !this.connected) return;
     const topic = this.isHost ? this.h2cTopic : this.c2hTopic;
-    const packet = JSON.stringify({ ...msg, from: this.clientId });
+    const packet = JSON.stringify({ ...msg, from: this.clientId, n: ++this._txN });
     if (this._isSearching()) {
       // Kurucu aranırken: hazır olan TÜM sunuculara yolla, geç bağlanan için de sakla
       this._outbox.push(packet);
@@ -318,7 +354,10 @@ export class NetClient {
       this._publishRaw(cli, topic, data);
     };
     if (!hasCompression || !COMPRESS_TYPES.has(msg.type)) {
-      this._sendQ = this._sendQ.then(() => publish(packet));
+      this._sendQ = this._sendQ.then(() => {
+        publish(packet);
+        this._sendP2P(msg, packet);
+      });
       return;
     }
     // Sıkıştırma HEMEN başlar (paketler paralel sıkışır), gönderim sırası kuyrukla korunur.
@@ -338,10 +377,165 @@ export class NetClient {
       .then(async () => {
         const bytes = await packed;
         if (this._stateGen - gen >= STATE_BACKLOG_MAX) { this.stats.droppedStates += 1; return; }
-        if (!bytes) { publish(packet); return; }
+        if (!bytes) { publish(packet); this._sendP2P(msg, packet); return; }
         publish(typeof window !== 'undefined' && window.mqtt?.Buffer ? window.mqtt.Buffer.from(bytes) : bytes);
+        this._sendP2P(msg, bytes);
       })
       .catch(() => publish(packet));
+  }
+
+  // ---- Alım: MQTT ve P2P'den gelen her mesaj buradan geçer ----
+  _accept(msg, via, peerFrom = null) {
+    if (peerFrom && msg.from !== peerFrom) return; // P2P kanalında başkası adına mesaj yok
+    if (msg.type === 'rtc') {
+      if (via === 'mqtt') this._onSignal(msg);
+      return;
+    }
+    // Aynı mesaj iki yoldan gelir → ilk gelen işlenir
+    if (!this._dups.accept(msg.from, msg.n)) {
+      this.stats.dupes += 1;
+      return;
+    }
+    if (!this.isHost) {
+      // Yollar arası sıra karışabilir: daha yenisi işlenmişken gelen eski state'i at (tahmin geri sarmasın)
+      if (msg.type === 'state' && Number.isFinite(msg.data?.ts)) {
+        const last = this._lastState;
+        // Saat (performance.now) aynı sayfada hep ileri gider; kurucu sayfayı yenilerse kimliği de değişir
+        if (last.from === msg.from && msg.data.ts <= last.ts) {
+          this.stats.staleStates += 1;
+          return;
+        }
+        this._lastState = { from: msg.from, ts: msg.data.ts };
+      }
+      if (!this.hostId && msg.from) {
+        this.hostId = msg.from;
+        this._startRtc();
+      }
+      // P2P "açık" görünüp sustuysa (ağ değişti vb.) kapat → biraz sonra yeniden denenir
+      if (via === 'mqtt' && this.hostPeer?.open && nowMs() - this.hostPeer.lastRx > P2P_STALE_MS) this.hostPeer.close();
+    }
+    if (via === 'p2p') this.stats.rxP2P += 1;
+    if (msg.type === 'state') this.stats.rxStates += 1;
+    this.onMessage(msg);
+  }
+
+  _onP2PData(data, peerFrom) {
+    const deliver = (text) => {
+      try {
+        const msg = JSON.parse(text);
+        if (msg) this._accept(msg, 'p2p', peerFrom);
+      } catch (_) {}
+    };
+    if (typeof data === 'string') {
+      this._recvQ = this._recvQ.then(() => deliver(data));
+      return;
+    }
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    if (bytes.length && bytes[0] === COMPRESSED_MARK) {
+      if (!hasCompression) return;
+      this._recvQ = this._recvQ.then(() => unpackMessage(bytes)).then(deliver).catch(() => {});
+      return;
+    }
+    this._recvQ = this._recvQ.then(() => deliver(textDec.decode(bytes)));
+  }
+
+  _sendP2P(msg, data) {
+    const unreliable = UNRELIABLE_TYPES.has(msg.type);
+    if (this.isHost) {
+      if (!this.peers.size) return;
+      if (msg.to) {
+        if (this.peers.get(msg.to)?.send(data, unreliable)) this.stats.txP2P += 1;
+        return;
+      }
+      for (const p of this.peers.values()) if (p.send(data, unreliable)) this.stats.txP2P += 1;
+    } else if (this.hostPeer?.send(data, unreliable)) {
+      this.stats.txP2P += 1;
+    }
+  }
+
+  // ---- 🔗 P2P tanışma (SDP teklif/cevap) — yalnız MQTT üzerinden ----
+  _sendSignal(to, sdp) {
+    if (!this.client || !this.connected) return;
+    const topic = this.isHost ? this.h2cTopic : this.c2hTopic;
+    this._publishRaw(this.client, topic, JSON.stringify({ type: 'rtc', to, sdp, from: this.clientId }));
+  }
+
+  _onSignal(msg) {
+    if (msg.to !== this.clientId || !msg.sdp || !this._RTC || this._closing) return;
+    if (this.isHost && msg.sdp.type === 'offer') {
+      this._hostAcceptOffer(msg.from, msg.sdp);
+    } else if (!this.isHost && msg.sdp.type === 'answer' && msg.from === this.hostId && this.hostPeer) {
+      const link = this.hostPeer;
+      link.acceptAnswer(msg.sdp).catch(() => link.close());
+    }
+  }
+
+  _newLink(peerFrom, onState) {
+    return new PeerLink({ RTCPeerConnection: this._RTC, onMessage: (d) => this._onP2PData(d, peerFrom), onState });
+  }
+
+  // Misafir: kurucu bulununca doğrudan bağlantı teklif eder (kurulamaz/koparsa birkaç kez yeniden dener)
+  _startRtc() {
+    if (!this._RTC || this.isHost || this._closing || this.hostPeer || !this.hostId) return;
+    if (this._rtcAttempts >= RTC_MAX_ATTEMPTS) return;
+    this._rtcAttempts += 1;
+    let link = null;
+    try {
+      link = this._newLink(this.hostId, (s) => {
+        if (s === 'open') {
+          clearTimeout(this._rtcOpenTimer);
+        } else if (s === 'closed' && this.hostPeer === link) {
+          this.hostPeer = null;
+          clearTimeout(this._rtcOpenTimer);
+          if (!this._closing) this._rtcRetryTimer = setTimeout(() => this._startRtc(), RTC_RETRY_MS);
+        }
+      });
+    } catch (_) {
+      return;
+    }
+    this.hostPeer = link;
+    this._rtcOpenTimer = setTimeout(() => {
+      if (this.hostPeer === link && !link.open) link.close();
+    }, RTC_OPEN_TIMEOUT_MS);
+    link.createOffer()
+      .then((sdp) => { if (this.hostPeer === link && sdp) this._sendSignal(this.hostId, sdp); })
+      .catch(() => link.close());
+  }
+
+  _hostAcceptOffer(guestId, offer) {
+    const old = this.peers.get(guestId);
+    if (old) old.close();
+    else if (this.peers.size >= RTC_MAX_PEERS) return;
+    let link = null;
+    try {
+      link = this._newLink(guestId, (s) => {
+        if (s === 'closed' && this.peers.get(guestId) === link) this.peers.delete(guestId);
+      });
+    } catch (_) {
+      return;
+    }
+    this.peers.set(guestId, link);
+    link.acceptOffer(offer)
+      .then((sdp) => { if (this.peers.get(guestId) === link && sdp) this._sendSignal(guestId, sdp); })
+      .catch(() => link.close());
+  }
+
+  // Kurucu: atılan / ayrılan misafirin doğrudan bağlantısını kapat
+  dropPeer(id) {
+    this.peers.get(id)?.close();
+  }
+
+  // 📊 Ölçüm ekranı: bağlantı türü
+  linkInfo() {
+    if (this.isHost) {
+      let open = 0;
+      for (const p of this.peers.values()) if (p.open) open += 1;
+      return { role: 'host', supported: Boolean(this._RTC), open, total: this.peers.size };
+    }
+    const state = this.hostPeer
+      ? (this.hostPeer.open ? 'p2p' : 'connecting')
+      : (this._rtcAttempts > 0 ? 'relay' : 'off');
+    return { role: 'guest', supported: Boolean(this._RTC), state };
   }
 
   publishRetained(topic, data) {
@@ -354,6 +548,12 @@ export class NetClient {
   disconnect() {
     this._closing = true;
     this.connected = false;
+    clearTimeout(this._rtcRetryTimer);
+    clearTimeout(this._rtcOpenTimer);
+    this.hostPeer?.close();
+    this.hostPeer = null;
+    for (const p of [...this.peers.values()]) p.close();
+    this.peers.clear();
     for (const c of this._candidates || []) {
       clearTimeout(c.failTimer);
       if (c.cli !== this.client) {

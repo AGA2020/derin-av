@@ -106,7 +106,7 @@ export function grade(metric, value) {
 }
 
 // Ölçümlerden tek satırlık, oyuncunun anlayacağı teşhis: lag'in asıl kaynağı ne?
-// m: { role: 'client'|'host', ping, jitter, extrapPct, stateRate, fps, worstFrame, correction, tickRate, tickGap }
+// m: { role: 'client'|'host', ping, jitter, extrapPct, stateRate, fps, worstFrame, correction, tickRate, tickGap, linkState }
 export function diagnose(m) {
   const issues = [];
   const add = (sev, text) => issues.push({ sev, text });
@@ -119,7 +119,11 @@ export function diagnose(m) {
     if (g('tickRate') === 'bad' || g('tickGap') === 'bad') add(3, 'Oda kurucusu zorlanıyor — simülasyon yavaş, odadaki herkes etkilenir');
   } else {
     if (g('stateRate') === 'bad') add(3, 'Kurucudan paket az geliyor — kurucunun bağlantısı ya da sunucu tıkanık');
-    if (g('ping') === 'bad') add(2, 'Ping yüksek — sunucuya uzaklık / internet hattı');
+    if (g('ping') === 'bad') {
+      add(2, m.linkState === 'relay'
+        ? 'Ping yüksek — kurucuya doğrudan bağlanılamadı, paketler sunucu üzerinden dolaşıyor'
+        : 'Ping yüksek — sunucuya uzaklık / internet hattı');
+    }
     if (g('jitter') === 'bad' || g('extrapPct') === 'bad') add(2, 'Bağlantı dalgalı — paketler düzensiz geliyor (Wi-Fi ise kabloya geçmeyi dene)');
     if (g('correction') === 'bad') add(1, 'Tahmin sık düzeltiliyor — çarpışma/itme yoğun ya da ping dalgalı');
   }
@@ -146,7 +150,9 @@ export function emptyNetAgg() {
     hostFpsSum: 0,
     hostFpsCount: 0,
     hostTickGapSum: 0,
-    hostStruggling: 0
+    hostStruggling: 0,
+    p2p: 0, // 🔗 doğrudan (P2P) bağlı misafir örneği
+    p2pKnown: 0 // bağlantı türünü bildiren (v10.5+) misafir örneği
   };
 }
 
@@ -161,6 +167,10 @@ export function addGuestSample(agg, s) {
   const p = s.ping;
   agg.ping[p < 80 ? 'lt80' : p < 150 ? 'lt150' : p < 250 ? 'lt250' : 'ge250'] += 1;
   if (Number.isFinite(s.fps)) agg.fps[s.fps < 30 ? 'lt30' : s.fps < 50 ? 'lt50' : 'ge50'] += 1;
+  if (s.p2p === 0 || s.p2p === 1) {
+    agg.p2pKnown = (agg.p2pKnown || 0) + 1;
+    agg.p2p = (agg.p2p || 0) + s.p2p;
+  }
   return agg;
 }
 
@@ -180,7 +190,7 @@ export function addHostSample(agg, s) {
 export function mergeNetAgg(a, b) {
   const out = a || emptyNetAgg();
   if (!b) return out;
-  for (const k of ['samples', 'pingSum', 'jitterSum', 'fpsSum', 'extrapSum', 'hostSamples', 'hostFpsSum', 'hostFpsCount', 'hostTickGapSum', 'hostStruggling']) {
+  for (const k of ['samples', 'pingSum', 'jitterSum', 'fpsSum', 'extrapSum', 'hostSamples', 'hostFpsSum', 'hostFpsCount', 'hostTickGapSum', 'hostStruggling', 'p2p', 'p2pKnown']) {
     out[k] = (out[k] || 0) + (b[k] || 0);
   }
   for (const group of ['ping', 'fps']) {

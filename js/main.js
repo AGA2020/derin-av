@@ -18,13 +18,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=10.4';
-import { sfx } from './audio.js?v=10.4';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.4';
-import { GameSim } from './sim.js?v=10.4';
-import { SeaRenderer } from './render.js?v=10.4';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=10.4';
-import { SnapshotInterpolator } from './interp.js?v=10.4';
+} from './data.js?v=10.5';
+import { sfx } from './audio.js?v=10.5';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=10.5';
+import { GameSim } from './sim.js?v=10.5';
+import { SeaRenderer } from './render.js?v=10.5';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=10.5';
+import { SnapshotInterpolator } from './interp.js?v=10.5';
 import {
   FrameStats,
   PingStats,
@@ -34,7 +34,7 @@ import {
   addGuestSample,
   addHostSample,
   mergeNetAgg
-} from './netstats.js?v=10.4';
+} from './netstats.js?v=10.5';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -314,6 +314,7 @@ function renderNetTelemetry(net) {
     ['Ortalama ping', `${avg(net.pingSum, n)} ms`],
     ['Ping dağılımı', `<80: %${pct(net.ping?.lt80)} · 80-150: %${pct(net.ping?.lt150)} · 150-250: %${pct(net.ping?.lt250)} · 250+: %${pct(net.ping?.ge250)}`],
     ['Ortalama dalgalanma', `${avg(net.jitterSum, n)} ms`],
+    ['Doğrudan bağlantı (P2P)', net.p2pKnown ? `%${Math.round((net.p2p / net.p2pKnown) * 100)} <small>(v10.5+)</small>` : '— (v10.5+ maçlarda ölçülür)'],
     ['Paket yetişmedi (ort.)', `%${n > 0 ? (net.extrapSum / n).toFixed(1) : '—'}`],
     ['Misafir FPS', `ort. ${avg(net.fpsSum, n)} · <30: %${pct(net.fps?.lt30)} · 30-50: %${pct(net.fps?.lt50)}`],
     ['Kurucu FPS / en uzun simülasyon arası', `${avg(net.hostFpsSum, net.hostFpsCount || 0)} fps · ${avg(net.hostTickGapSum, hn)} ms`],
@@ -626,6 +627,7 @@ function kickPlayer(id) {
   app.peerUids.delete(id);
   app.sim.removeHuman(id);
   app.net?.send({ type: 'kicked', to: id });
+  setTimeout(() => app.net?.dropPeer?.(id), 1500); // 'kicked' mesajı ulaştıktan sonra doğrudan bağlantıyı kes
   app.kickArm = null;
   broadcastLobby();
   renderLobby();
@@ -760,6 +762,7 @@ function handleHostReceive(msg) {
     }
     case 'leave': {
       app.sim.removeHuman(sender);
+      app.net?.dropPeer?.(sender);
       broadcastLobby();
       renderLobby();
       break;
@@ -2403,7 +2406,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=10.4');
+        const mod = await import('./render3d.js?v=10.5');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2586,6 +2589,7 @@ function collectMetrics(rates) {
       tickRate: perf.hostTicks.fps,
       tickGap: perf.hostTicks.worstMs,
       snapshotMs: perf.snapshotMs,
+      link: app.net?.linkInfo?.() || null,
       txRate: rates?.txRate,
       txKBs: rates?.txKBs,
       packMs: rates?.packMs,
@@ -2604,7 +2608,9 @@ function collectMetrics(rates) {
       stateRate: rates?.stateRate,
       rxKBs: rates?.rxKBs,
       txKBs: rates?.txKBs,
-      correction: app.pred ? (predictor.correctionAvg ?? null) : null
+      correction: app.pred ? (predictor.correctionAvg ?? null) : null,
+      link: app.net?.linkInfo?.() || null,
+      linkState: app.net?.linkInfo?.()?.state || null
     };
   }
   return { role: 'offline', ...base };
@@ -2646,12 +2652,30 @@ function statRow(label, metric, value, text) {
   return `<div class="ns-row"><span class="ns-k">${label}</span><span class="ns-v ${cls}">${text}</span></div>`;
 }
 
+// 🔗 Misafir: kurucuya doğrudan (P2P) mı, sunucu üzerinden mi bağlı?
+function linkRow(link) {
+  const st = link?.state;
+  const [cls, txt] = !link
+    ? ['na', '—']
+    : !link.supported
+      ? ['warn', 'Sunucu üzerinden <small>(tarayıcı P2P desteklemiyor)</small>']
+      : st === 'p2p'
+        ? ['good', 'Doğrudan (P2P)']
+        : st === 'connecting'
+          ? ['na', 'Doğrudan bağlantı kuruluyor…']
+          : st === 'relay'
+            ? ['warn', 'Sunucu üzerinden <small>(doğrudan kurulamadı)</small>']
+            : ['na', 'Sunucu üzerinden'];
+  return `<div class="ns-row"><span class="ns-k">🔗 Bağlantı</span><span class="ns-v ${cls}">${txt}</span></div>`;
+}
+
 function renderNetStats(now) {
   const el = ensureNetStatsEl();
   const m = collectMetrics(windowRates(perf.overlayWin, now));
   const rows = [];
   if (m.role === 'client') {
     rows.push(statRow('📡 Ping', 'ping', m.ping, `${fmt(m.ping, 0, ' ms')}${m.pingJitter != null ? ` <small>±${fmt(m.pingJitter)}</small>` : ''}`));
+    rows.push(linkRow(m.link));
     rows.push(statRow('📦 Kurucudan paket', 'stateRate', m.stateRate, `${fmt(m.stateRate, 0, '/sn')} <small>${fmt(m.rxKBs, 1, ' KB/sn')}</small>`));
     rows.push(statRow('〰️ Dalgalanma', 'jitter', m.jitter, fmt(m.jitter, 0, ' ms')));
     rows.push(statRow('⏳ Akıcılık gecikmesi', null, m.delay, fmt(m.delay, 0, ' ms')));
@@ -2661,6 +2685,10 @@ function renderNetStats(now) {
     rows.push(statRow('⏱️ Simülasyon', 'tickRate', m.tickRate, `${fmt(m.tickRate, 0, '/sn')} <small>en uzun ara ${fmt(m.tickGap, 0, ' ms')}</small>`));
     rows.push(statRow('📤 Gönderim', null, m.txRate, `${fmt(m.txRate, 0, '/sn')} <small>${fmt(m.txKBs, 1, ' KB/sn')} · sıkıştırma ${fmt(m.packMs, 1, ' ms')}</small>`));
     rows.push(statRow('🧩 Durum kopyası', null, m.snapshotMs, fmt(m.snapshotMs, 2, ' ms')));
+    if (m.link) {
+      const txt = !m.link.supported ? 'tarayıcı desteklemiyor' : `${m.link.open} misafir <small>(${m.link.total} denendi)</small>`;
+      rows.push(`<div class="ns-row"><span class="ns-k">🔗 Doğrudan bağlı</span><span class="ns-v ${m.link.open > 0 ? 'good' : 'na'}">${txt}</span></div>`);
+    }
     const guests = [];
     for (const [id, g] of perf.guestNet) {
       if (now - g.at > 15000) continue;
@@ -2691,7 +2719,7 @@ function maybeSendGuestReport(now) {
   const r = (v, d = 0) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
   app.net.send({
     type: 'netStats',
-    s: { ping: r(m.ping), jitter: r(m.jitter), fps: r(m.fps), worstFrame: r(m.worstFrame), extrapPct: r(m.extrapPct, 1), stateRate: r(m.stateRate, 1) }
+    s: { ping: r(m.ping), jitter: r(m.jitter), fps: r(m.fps), worstFrame: r(m.worstFrame), extrapPct: r(m.extrapPct, 1), stateRate: r(m.stateRate, 1), p2p: m.linkState === 'p2p' ? 1 : 0 }
   });
 }
 
