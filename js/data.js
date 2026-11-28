@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v9.7';
+export const GAME_VERSION = 'v9.8';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -67,6 +67,15 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v9.8',
+    notes: [
+      '👥 6 KİŞİLİK HERKES TEK! (Oyuncu isteği): 💀 FFA ve 👑 Altın Taç artık 6 kişiye kadar destekliyor — lobide 5. ve 6. oyuncu yeri açıldı, 6 çarın hepsi aynı anda sahada!',
+      '🗺️ Her haritada 5. ve 6. oyuncu için kayalardan, kumdan ve akıntılardan uzak yeni doğma noktaları (biri üst, biri alt yarıda).',
+      '📊 5-6 kişide maç içi skor listesi ekranın iki yanına bölünür; oda doluysa giren kişiye "Oda dolu" uyarısı gösterilir.',
+      '🔒 2v2 ve 1v1 hâlâ 4 / 2 kişilik: lobide 5-6 kişi varken takım moduna geçilemez (kaç kişinin çıkması gerektiği yazılır).'
+    ]
+  },
   {
     ver: 'v9.7',
     notes: [

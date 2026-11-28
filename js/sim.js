@@ -22,9 +22,12 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=9.7';
+} from './data.js?v=9.8';
 
 const BOT_NAMES = ['Korsan Bot', 'Reis Bot', 'Yunus Bot', 'Martı Bot', 'Tayfa Bot', 'Fırtına Bot'];
+// 2v2 / 1v1 takım modları ilk 4 slotu kullanır; FFA & Altın Taç 6 slotun hepsini açar.
+const TEAM_SLOT_COUNT = 4;
+const MODE_CAPACITY = { '2v2': 4, '1v1': 2, ffa: 6, crown: 6 };
 
 // 🤖 Bot zorluk seviyeleri (sadece bot karar mantığını etkiler, oyun kuralları aynı kalır)
 //  react: düşünme anında tehlikeye tepki verme şansı · dodge: avcı çarpmasından kaçma şansı
@@ -161,12 +164,14 @@ export class GameSim {
     this.matchWinnerName = '';
     this.matchTime = 0;
 
-    // 4 Lobby Slots: 0,1 = Takım A | 2,3 = Takım B
+    // Lobi slotları: 0,1 = Takım A | 2,3 = Takım B | 4,5 = sadece FFA / Altın Taç (5. ve 6. oyuncu)
     this.slots = [
       { idx: 0, team: 'A', id: null, name: '', isBot: false, charId: 'kaptan', skinId: 'auto', items: [], readyItems: false, skills: [], skillPoints: 0 },
       { idx: 1, team: 'A', id: null, name: '', isBot: false, charId: 'kopekbaligi', skinId: 'auto', items: [], readyItems: false, skills: [], skillPoints: 0 },
       { idx: 2, team: 'B', id: null, name: '', isBot: false, charId: 'hayalet', skinId: 'auto', items: [], readyItems: false, skills: [], skillPoints: 0 },
-      { idx: 3, team: 'B', id: null, name: '', isBot: false, charId: 'fenerci', skinId: 'auto', items: [], readyItems: false, skills: [], skillPoints: 0 }
+      { idx: 3, team: 'B', id: null, name: '', isBot: false, charId: 'fenerci', skinId: 'auto', items: [], readyItems: false, skills: [], skillPoints: 0 },
+      { idx: 4, team: 'A', id: null, name: '', isBot: false, charId: 'ahtapot', skinId: 'auto', items: [], readyItems: false, skills: [], skillPoints: 0 },
+      { idx: 5, team: 'B', id: null, name: '', isBot: false, charId: 'dalgabinici', skinId: 'auto', items: [], readyItems: false, skills: [], skillPoints: 0 }
     ];
 
     // Live match entities
@@ -205,13 +210,17 @@ export class GameSim {
   }
 
   getActiveSlots(forMatch = false) {
-    if (this.settings.mode === '1v1') {
+    return this._slotsForMode(this.settings.mode, forMatch);
+  }
+
+  _slotsForMode(mode, forMatch = false) {
+    if (mode === '1v1') {
       return [this.slots[0], this.slots[2]];
     }
-    if (this.isSoloMode() && forMatch) {
-      return this.slots.filter(s => Boolean(s.id));
+    if (mode === 'ffa' || mode === 'crown') {
+      return forMatch ? this.slots.filter(s => Boolean(s.id)) : this.slots;
     }
-    return this.slots;
+    return this.slots.slice(0, TEAM_SLOT_COUNT);
   }
 
   getTeamRole(team) {
@@ -283,7 +292,9 @@ export class GameSim {
   }
 
   fillEmptyWithBots() {
-    for (const s of this.getActiveSlots()) {
+    // FFA/Taç'ta botlar yalnızca ilk 4 slotu doldurur; 5. ve 6. yer insan oyunculara (veya elle eklenen bota) kalır
+    const slots = this.isSoloMode() ? this.slots.slice(0, TEAM_SLOT_COUNT) : this.getActiveSlots();
+    for (const s of slots) {
       if (!s.id) this.addBot(s.idx);
     }
   }
@@ -336,22 +347,37 @@ export class GameSim {
     this.totalRounds = this.settings.totalRounds;
   }
 
+  // Bu moda geçilirse tüm insan oyuncular sığar mı? (5-6 kişilik FFA lobisinden 2v2'ye geçişi engeller)
+  canSwitchMode(mode) {
+    const cap = MODE_CAPACITY[mode];
+    if (!cap) return false;
+    return this.slots.filter(s => s.id && !s.isBot).length <= cap;
+  }
+
+  // Mod değişikliği reddedilirse false döner (yamadaki diğer ayarlar yine uygulanır)
   updateSettings(patch) {
-    if (this.phase !== 'lobby' || !patch) return;
+    if (this.phase !== 'lobby' || !patch) return true;
+    let ok = true;
     if (['2v2', '1v1', 'ffa', 'crown'].includes(String(patch.mode))) {
-      this.settings.mode = String(patch.mode);
-      if (this.settings.mode === '1v1') {
-        // 1v1'e geçince 2. slotlardaki (idx 1,3) botları temizle, insan varsa boş 0/2 slotuna taşı
-        for (const extraIdx of [1, 3]) {
-          const ex = this.slots[extraIdx];
-          if (!ex.id) continue;
+      const nextMode = String(patch.mode);
+      if (nextMode !== this.settings.mode && !this.canSwitchMode(nextMode)) {
+        ok = false;
+      } else {
+        this.settings.mode = nextMode;
+        // Yeni modda kullanılmayan slotlardaki insanları boş/bot slotlara taşı, kalan botları temizle
+        const active = this._slotsForMode(nextMode);
+        for (const ex of this.slots) {
+          if (active.includes(ex) || !ex.id) continue;
           if (!ex.isBot) {
-            const free = [this.slots[0], this.slots[2]].find(s => !s.id || s.isBot);
+            const free = active.find(s => !s.id) || active.find(s => s.isBot);
             if (free) {
               free.id = ex.id;
               free.name = ex.name;
               free.isBot = false;
               free.charId = ex.charId;
+              free.skinId = ex.skinId;
+              free.items = [];
+              free.readyItems = false;
             }
           }
           ex.id = null;
@@ -397,11 +423,12 @@ export class GameSim {
         this.settings.roundEvents = evVal !== 'off';
       }
     }
+    return ok;
   }
 
   startMatch() {
     if (this.isSoloMode()) {
-      // FFA / Altın Taç'ta 2-4 arkadaş botsuz direkt oynayabilir; sadece tek kişi varsa botlarla 4'e tamamla!
+      // FFA / Altın Taç'ta 2-6 arkadaş botsuz direkt oynayabilir; sadece tek kişi varsa botlarla 4'e tamamla!
       const occupied = this.slots.filter(s => Boolean(s.id)).length;
       if (occupied < 2) this.fillEmptyWithBots();
     } else {
@@ -496,7 +523,9 @@ export class GameSim {
       { x: 540, y: 410 },
       { x: 595, y: 505 },
       { x: 1060, y: 410 },
-      { x: 1005, y: 505 }
+      { x: 1005, y: 505 },
+      { x: 690, y: 300 },
+      { x: 910, y: 300 }
     ];
 
     // Remove players who left lobby
@@ -1067,7 +1096,8 @@ export class GameSim {
       map.hunterSpawns[0],
       map.preySpawns[0],
       map.hunterSpawns[1],
-      map.preySpawns[1]
+      map.preySpawns[1],
+      ...this._soloExtraSpawns(map)
     ];
     let hIdx = 0;
     let pIdx = 0;
@@ -3430,9 +3460,54 @@ export class GameSim {
     }
   }
 
+  // 5. ve 6. FFA oyuncusu için ek doğma noktaları: kayadan/kumdan/akıntıdan uzak, mevcut 4 noktaya en uzak 2 nokta (harita başına önbellekli)
+  _soloExtraSpawns(map) {
+    if (!this._extraSpawnCache) this._extraSpawnCache = new Map();
+    const cached = this._extraSpawnCache.get(map.id);
+    if (cached) return cached;
+    const minY = map.beach ? map.beach.sandY + 90 : 110;
+    const clear = (x, y) => {
+      for (const o of map.rocks || []) {
+        if (o.type === 'rock') {
+          if (dist(x, y, o.x, o.y) < o.r + 55) return false;
+        } else if (x > o.x - 55 && x < o.x + o.w + 55 && y > o.y - 55 && y < o.y + o.h + 55) {
+          return false;
+        }
+      }
+      for (const b of map.breakables || []) {
+        if (dist(x, y, b.x, b.y) < (b.r || 32) + 45) return false;
+      }
+      for (const c of map.currents || []) {
+        if (x > c.x - 20 && x < c.x + c.w + 20 && y > c.y - 20 && y < c.y + c.h + 20) return false;
+      }
+      return true;
+    };
+    const picked = [...map.hunterSpawns, ...map.preySpawns];
+    const out = [];
+    // 5. oyuncu üst yarıda, 6. oyuncu alt yarıda doğar (merkeze/tek tarafa yığılmasın)
+    const bands = [[minY, WORLD_H / 2 - 60], [WORLD_H / 2 + 60, WORLD_H - 110]];
+    for (const [y0, y1] of bands) {
+      let best = null;
+      let bestD = -1;
+      for (let x = 300; x <= WORLD_W - 300; x += 25) {
+        for (let y = y0; y <= y1; y += 25) {
+          if (!clear(x, y)) continue;
+          let d = 9999;
+          for (const sp of picked) d = Math.min(d, dist(x, y, sp.x, sp.y));
+          if (d > bestD) { bestD = d; best = { x, y }; }
+        }
+      }
+      if (!best) break;
+      picked.push(best);
+      out.push(best);
+    }
+    this._extraSpawnCache.set(map.id, out);
+    return out;
+  }
+
   _respawnPlayer(p, map) {
     // Düşmanlardan en uzak güvenli başlangıç noktasını seç!
-    const candidates = [...map.hunterSpawns, ...map.preySpawns];
+    const candidates = [...map.hunterSpawns, ...map.preySpawns, ...(this.isSoloMode() ? this._soloExtraSpawns(map) : [])];
     const enemies = this.players.filter(o => o.alive && o.team !== p.team);
     let bestSp = candidates[0];
     let bestScore = -1;

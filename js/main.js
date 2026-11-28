@@ -18,11 +18,11 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=9.7';
-import { sfx } from './audio.js?v=9.7';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.7';
-import { GameSim } from './sim.js?v=9.7';
-import { SeaRenderer } from './render.js?v=9.7';
+} from './data.js?v=9.8';
+import { sfx } from './audio.js?v=9.8';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive } from './net.js?v=9.8';
+import { GameSim } from './sim.js?v=9.8';
+import { SeaRenderer } from './render.js?v=9.8';
 
 const $ = (id) => document.getElementById(id);
 
@@ -338,6 +338,14 @@ function openTelemetryAdmin() {
   });
 }
 
+// 5-6 kişilik FFA lobisinden 2v2 / 1v1'e geçilemez: kaç kişinin çıkması gerektiğini söyle
+function warnModeFull(mode) {
+  const cap = mode === '1v1' ? 2 : 4;
+  const humans = (app.sim?.slots || []).filter(s => s.id && !s.isBot).length;
+  showToast(`⚠️ ${mode} en fazla ${cap} kişi — lobide ${humans} kişi var. Önce ${humans - cap} kişi çıkmalı.`);
+  sfx.play('empty');
+}
+
 function showToast(msg) {
   const el = $('toast');
   el.textContent = msg;
@@ -634,7 +642,11 @@ function handleHostReceive(msg) {
       break;
     }
     case 'join': {
-      app.sim.addHuman(sender, msg.name);
+      if (app.sim.addHuman(sender, msg.name) < 0) {
+        const cap = app.sim.isSoloMode() ? 6 : app.sim.settings.mode === '1v1' ? 2 : 4;
+        app.net?.send({ type: 'roomFull', to: sender, cap });
+        break;
+      }
       if (msg.skinId) app.sim.pickSkin(sender, msg.skinId);
       broadcastLobby();
       if (app.sim.phase !== 'lobby') broadcastState();
@@ -721,6 +733,13 @@ function handleClientReceive(msg) {
     case 'hostClosed': {
       leaveRoom();
       showToast('ℹ️ Oda kurucusu odadan ayrıldı.');
+      break;
+    }
+    case 'roomFull': {
+      if (msg.to !== app.myId) break;
+      if (app.joinTimeout) { clearTimeout(app.joinTimeout); app.joinTimeout = null; }
+      leaveRoom();
+      showToast(`🚫 Oda dolu (${msg.cap || 4} kişi). FFA / Altın Taç modunda 6 kişiye kadar girilebilir.`);
       break;
     }
     case 'lobby': {
@@ -986,9 +1005,9 @@ function renderLobby() {
         ? 'İKİ İTEMLİ OYUN · HERKES TEK'
         : 'İKİ İTEMLİ OYUN · 2v2 TAKIM LOBİSİ';
   $('btn-switch-team').style.display = isFfa ? 'none' : '';
-  $('team-a-title').textContent = isFfa ? 'OYUNCULAR (1-2)' : 'TAKIM A (ALTIN)';
+  $('team-a-title').textContent = isFfa ? 'OYUNCULAR (1-3)' : 'TAKIM A (ALTIN)';
   $('team-a-role').textContent = isCrown ? '👑 100 Puan Kazanır' : isFfa ? '💀 Herkes Tek' : '1. Tur: Avcılar 🎯';
-  $('team-b-title').textContent = isFfa ? 'OYUNCULAR (3-4)' : 'TAKIM B (TURKUAZ)';
+  $('team-b-title').textContent = isFfa ? 'OYUNCULAR (4-6)' : 'TAKIM B (TURKUAZ)';
   $('team-b-role').textContent = isCrown ? '👑 Tacı Kap & Koru!' : isFfa ? '💀 Son Kalan Kazanır' : '1. Tur: Avlar 🌊';
   document.querySelectorAll('[data-qmode]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.qmode === mode);
@@ -1559,12 +1578,16 @@ function updateHudFromState(st) {
     const isOut = (p) => !p.alive && (p.lives || 0) <= 0 && !isCrown;
     if (isCrown) {
       const all = (st.players || []).slice().sort((a, b) => (st.crownScores?.[b.id] || 0) - (st.crownScores?.[a.id] || 0));
-      $('hud-team-a').innerHTML = all.map(p => `<span class="mini-p ${p.hasCrown ? 'alive' : ''}">${p.hasCrown ? '👑' : '⚓'} ${p.name}${hIcons(p)}: <b>${st.crownScores?.[p.id] || 0}/100</b> (${st.ffaScores?.[p.id] || 0}🏆)</span>`).join('');
-      $('hud-team-b').innerHTML = '';
+      const chip = p => `<span class="mini-p ${p.hasCrown ? 'alive' : ''}">${p.hasCrown ? '👑' : '⚓'} ${p.name}${hIcons(p)}: <b>${st.crownScores?.[p.id] || 0}/100</b> (${st.ffaScores?.[p.id] || 0}🏆)</span>`;
+      const half = all.length > 4 ? Math.ceil(all.length / 2) : all.length; // 5-6 kişide skor listesi iki yana bölünür
+      $('hud-team-a').innerHTML = all.slice(0, half).map(chip).join('');
+      $('hud-team-b').innerHTML = all.slice(half).map(chip).join('');
     } else if (isFfa) {
       const all = (st.players || []).slice().sort((a, b) => (st.ffaScores?.[b.id] || 0) - (st.ffaScores?.[a.id] || 0));
-      $('hud-team-a').innerHTML = all.map(p => `<span class="mini-p ${isOut(p) ? 'sunk' : 'alive'}">${p.bounty ? '💰' : '💀'} ${p.name}${hIcons(p)}: <b>${st.ffaScores?.[p.id] || 0}</b></span>`).join('');
-      $('hud-team-b').innerHTML = '';
+      const chip = p => `<span class="mini-p ${isOut(p) ? 'sunk' : 'alive'}">${p.bounty ? '💰' : '💀'} ${p.name}${hIcons(p)}: <b>${st.ffaScores?.[p.id] || 0}</b></span>`;
+      const half = all.length > 4 ? Math.ceil(all.length / 2) : all.length; // 5-6 kişide skor listesi iki yana bölünür
+      $('hud-team-a').innerHTML = all.slice(0, half).map(chip).join('');
+      $('hud-team-b').innerHTML = all.slice(half).map(chip).join('');
     } else {
       const teamA = (st.players || []).filter(p => p.team === 'A');
       const teamB = (st.players || []).filter(p => p.team === 'B');
@@ -2259,7 +2282,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=9.7');
+        const mod = await import('./render3d.js?v=9.8');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -2705,7 +2728,7 @@ function init() {
         if (!app.sim) return;
         const raw = btn.dataset.val;
         const val = (key === 'mapMode' || key === 'firearmMode' || key === 'mode' || key === 'eventMode' || key === 'botLevel') ? raw : Number(raw);
-        app.sim.updateSettings({ [key]: val });
+        if (!app.sim.updateSettings({ [key]: val })) warnModeFull(val);
         broadcastLobby();
         renderLobby();
         renderSettingsModal();
@@ -2850,7 +2873,7 @@ function init() {
   document.querySelectorAll('[data-qmode]').forEach(btn => {
     btn.onclick = () => {
       if (!app.sim) return;
-      app.sim.updateSettings({ mode: btn.dataset.qmode });
+      if (!app.sim.updateSettings({ mode: btn.dataset.qmode })) warnModeFull(btn.dataset.qmode);
       broadcastLobby();
       renderLobby();
       sfx.play('ui');

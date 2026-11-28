@@ -137,6 +137,56 @@ for (const itemDef of FFA_ITEMS) {
   }
 }
 
+// 2a. 👥 6 kişilik FFA / Altın Taç lobisi + mod geçiş koruması + ek doğma noktaları
+{
+  const s6 = new GameSim();
+  s6.updateSettings({ mode: 'ffa', mapMode: '0' });
+  const ids = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'];
+  const idxs = ids.map(id => s6.addHuman(id, id));
+  check(idxs.every(i => i >= 0) && new Set(idxs).size === 6, `[FFA6] 6 insan oyuncu ayrı slota oturmalı: ${idxs}`);
+  check(s6.addHuman('a7', 'a7') === -1, '[FFA6] 7. oyuncu reddedilmeli (oda dolu)!');
+  check(new Set(s6.slots.map(sl => sl.charId)).size === 6, '[FFA6] 6 oyuncunun çarları farklı olmalı!');
+  check(s6.updateSettings({ mode: '2v2' }) === false && s6.settings.mode === 'ffa', '[FFA6] 6 kişiyle 2v2’ye geçiş reddedilmeli!');
+  check(s6.updateSettings({ mode: 'crown' }) === true && s6.settings.mode === 'crown', '[FFA6] FFA → Altın Taç geçişi 6 kişiyle serbest olmalı!');
+  s6.updateSettings({ mode: 'ffa' });
+  s6.startMatch();
+  check(s6.getActiveSlots(true).length === 6 && !s6.slots.some(sl => sl.isBot), '[FFA6] Maç 6 insanla botsuz başlamalı!');
+  for (const sl of s6.slots) s6.setPlayerItems(sl.id, s6._botPickItems('ffa'), true);
+  for (let i = 0; i < 400 && s6.phase !== 'playing'; i++) s6.step(0.05);
+  check(s6.phase === 'playing' && s6.players.length === 6, `[FFA6] 6 oyunculu tur başlamalı (faz: ${s6.phase}, oyuncu: ${s6.players.length})`);
+  const posKeys = new Set(s6.players.map(p => `${Math.round(p.x / 40)}:${Math.round(p.y / 40)}`));
+  check(posKeys.size === 6, '[FFA6] 6 oyuncu farklı noktalarda doğmalı!');
+  for (const m of SEA_MAPS) {
+    const extra = s6._soloExtraSpawns(m);
+    check(extra.length === 2, `[FFA6] ${m.id}: 2 ek doğma noktası bekleniyor`);
+    for (const sp of extra) {
+      const inRock = m.rocks.some(o => o.type === 'rock'
+        ? Math.hypot(sp.x - o.x, sp.y - o.y) < o.r + 30
+        : sp.x > o.x - 30 && sp.x < o.x + o.w + 30 && sp.y > o.y - 30 && sp.y < o.y + o.h + 30);
+      check(!inRock && sp.x > 40 && sp.x < WORLD_W - 40 && sp.y > 40 && sp.y < WORLD_H - 40, `[FFA6] ${m.id}: ek doğma noktası engel içinde/dışarıda (${sp.x},${sp.y})`);
+      if (m.beach) check(sp.y > m.beach.sandY + 40, `[FFA6] ${m.id}: ek doğma noktası kumda!`);
+    }
+  }
+  JSON.stringify(s6.getStateSnapshot());
+
+  // 4 kişiye inince 2v2'ye geçiş serbest; 5./6. slottaki insanlar ilk 4 slota taşınır
+  const s5 = new GameSim();
+  s5.updateSettings({ mode: 'ffa' });
+  ['b1', 'b2', 'b3', 'b4', 'b5'].forEach(id => s5.addHuman(id, id));
+  check(s5.updateSettings({ mode: '2v2' }) === false, '[FFA6] 5 kişiyle 2v2 reddedilmeli!');
+  s5.removeHuman('b1');
+  check(s5.updateSettings({ mode: '2v2' }) === true, '[FFA6] 4 kişiye inince 2v2 serbest olmalı!');
+  const humansIn = s5.getActiveSlots().filter(sl => sl.id && !sl.isBot).map(sl => sl.id).sort().join(',');
+  check(humansIn === 'b2,b3,b4,b5' && !s5.slots[4].id && !s5.slots[5].id, `[FFA6] 2v2’ye geçişte insanlar ilk 4 slota taşınmalı: ${humansIn}`);
+
+  // Tek kişilik FFA: botlar yalnızca 4'e tamamlar
+  const s1 = new GameSim();
+  s1.updateSettings({ mode: 'ffa' });
+  s1.addHuman('solo', 'Solo');
+  s1.startMatch();
+  check(s1.getActiveSlots(true).length === 4, '[FFA6] Tek kişilik FFA botlarla 4’e tamamlanmalı (6’ya değil)!');
+}
+
 // 2b. Host Tur Olayı Seçici (eventMode) doğrulama
 {
   const evSim = new GameSim();
@@ -429,6 +479,9 @@ for (let m = 0; m < 80; m++) {
       sim.addHuman('h2', 'Arkadas');
       if (mode === '2v2' || mode === '1v1') sim.switchTeam('h2');
     }
+    const bigSolo = (mode === 'ffa' || mode === 'crown') && m % 8 >= 4; // 👥 5-6 kişilik FFA/Taç maçları
+    if (bigSolo) sim.updateSettings({ mode });
+    if (bigSolo) for (const id of ['h3', 'h4', 'h5', ...(m % 16 >= 8 ? ['h6'] : [])]) sim.addHuman(id, id);
     sim.updateSettings({
       mode,
       mapMode: String(mapIdx),
