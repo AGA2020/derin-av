@@ -3961,3 +3961,120 @@ kbd {
   .xp-gain { font-size: 18px; }
   .quest-row { padding: 9px; }
 }
+
+/* === v12.3: MAÇ SONU ZAFER SAHNESİ (3D PODYUM & MVP DANSI / 2D YEDEK) === */
+#overlay-match.has-stage {
+  background: linear-gradient(to bottom, rgba(2, 10, 20, 0) 0%, rgba(2, 10, 20, 0) 34%, rgba(2, 10, 20, 0.72) 62%, rgba(2, 10, 20, 0.88) 100%);
+  backdrop-filter: none;
+  align-items: flex-end;
+  padding-bottom: 12px;
+}
+#overlay-match.has-stage .match-end-modal {
+  max-height: min(52vh, 600px);
+  background: rgba(9, 29, 50, 0.93);
+  animation: stageModalIn 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.9s both;
+}
+@keyframes stageModalIn {
+  from { transform: translateY(40px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+#overlay-match.stage-only { background: transparent; cursor: pointer; }
+/* Zafer sahnesi açıkken oyun içi göstergeler sahneyi kapatmasın */
+#screen-game:has(> #overlay-match.active.has-stage) > :is(.hud-top, .hud-feed, .hud-banner, .role-start-splash, .emote-bar, .death-recap-card, .hud-bottom) {
+  visibility: hidden;
+}
+#overlay-match.stage-only .match-end-modal { display: none; }
+.stage-toggle {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  font-size: 12px;
+  padding: 7px 12px;
+  background: rgba(8, 25, 42, 0.82);
+  border: 1px solid rgba(253, 230, 138, 0.55);
+  color: #fde68a;
+}
+
+.podium-2d {
+  position: relative;
+  overflow: hidden;
+  margin: 4px 0 14px;
+  padding: 18px 8px 0;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 30%, rgba(253, 230, 138, 0.16), rgba(8, 25, 42, 0) 70%), rgba(15, 41, 66, 0.55);
+  border: 1px solid rgba(253, 230, 138, 0.25);
+}
+.p2d-row { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 10px; }
+.p2d-spot { display: flex; flex-direction: column; align-items: center; width: 120px; min-width: 0; }
+.p2d-char {
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c) 22%, transparent);
+  border: 2px solid var(--c);
+}
+.p2d-char svg { width: 52px; height: 52px; }
+.place-1 .p2d-char { width: 80px; height: 80px; animation: p2dDance 1.05s ease-in-out infinite; transform-origin: 50% 100%; }
+.place-1 .p2d-char svg { width: 66px; height: 66px; }
+.place-2 .p2d-char { animation: p2dClap 0.5s ease-in-out infinite; }
+.place-3 .p2d-char { animation: p2dWave 1.4s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes p2dDance {
+  0%, 100% { transform: translateY(0) rotate(-9deg) scale(1, 1); }
+  25% { transform: translateY(-16px) rotate(0deg) scale(0.96, 1.05); }
+  50% { transform: translateY(0) rotate(9deg) scale(1.05, 0.95); }
+  75% { transform: translateY(-16px) rotate(0deg) scale(0.96, 1.05); }
+}
+@keyframes p2dClap { 50% { transform: translateY(-4px) scale(1.04); } }
+@keyframes p2dWave { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+.p2d-crown { font-size: 26px; margin-bottom: -6px; animation: p2dCrown 1.05s ease-in-out infinite; }
+@keyframes p2dCrown { 25%, 75% { transform: translateY(-14px); } }
+.p2d-name {
+  margin: 6px 0 5px;
+  max-width: 100%;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.place-1 .p2d-name { color: #fde68a; font-size: 13px; }
+.p2d-block {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 6px;
+  border-radius: 10px 10px 0 0;
+  font-size: 22px;
+  font-weight: 900;
+  color: rgba(15, 23, 42, 0.7);
+}
+.place-1 .p2d-block { height: 74px; background: linear-gradient(180deg, #fde68a, #f59e0b); }
+.place-2 .p2d-block { height: 52px; background: linear-gradient(180deg, #f1f5f9, #94a3b8); }
+.place-3 .p2d-block { height: 36px; background: linear-gradient(180deg, #fdba74, #c2410c); }
+.p2d-confetti { position: absolute; inset: 0; pointer-events: none; }
+.p2d-confetti i {
+  position: absolute;
+  top: -12px;
+  left: calc(var(--i) * 5.5% + 2%);
+  width: 6px;
+  height: 10px;
+  border-radius: 2px;
+  background: hsl(calc(var(--i) * 47deg) 90% 62%);
+  animation: p2dFall calc(2.2s + var(--i) * 0.09s) linear calc(var(--i) * -0.27s) infinite;
+}
+@keyframes p2dFall {
+  to { transform: translateY(240px) rotate(540deg); }
+}
+@media (max-width: 520px) {
+  .p2d-spot { width: 92px; }
+  #overlay-match.has-stage .match-end-modal { max-height: 60vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .p2d-char, .p2d-crown, .p2d-confetti i { animation: none !important; }
+}

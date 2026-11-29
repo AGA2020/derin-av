@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.2';
+export const GAME_VERSION = 'v12.3';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -91,6 +91,18 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.3',
+    notes: [
+      '🏆 MAÇ SONU ZAFER SAHNESİ:',
+      '  • Maç bitince son haritada yüzen bir altın-gümüş-bronz podyum kurulur — MVP ortada dans eder, 2. alkışlar, 3. el sallar!',
+      '  • 🕺 MVP’nin 4 figürlü dansı: zıplayıp selamlama, fırıldak dönüşü, disko ve şampiyon pozu — başında dönen altın taç ve yağan konfeti.',
+      '  • Herkes kendi seçtiği tekne kıyafetinin rengiyle podyuma çıkar.',
+      '  • 🎬 "Kutlamayı İzle" düğmesi sonuç panelini gizler; boş yere dokununca geri gelir.',
+      '  • 2D modda da sonuç panelinin üstünde dans eden mini podyum görünür.',
+      '🐛 İstatistiklerim’de maçların iki kez sayılması düzeltildi (v12.2).'
+    ]
+  },
   {
     ver: 'v12.2',
     notes: [

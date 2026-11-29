@@ -20,13 +20,13 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=12.2';
-import { sfx } from './audio.js?v=12.2';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.2';
-import { GameSim } from './sim.js?v=12.2';
-import { SeaRenderer } from './render.js?v=12.2';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=12.2';
-import { SnapshotInterpolator } from './interp.js?v=12.2';
+} from './data.js?v=12.3';
+import { sfx } from './audio.js?v=12.3';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.3';
+import { GameSim } from './sim.js?v=12.3';
+import { SeaRenderer } from './render.js?v=12.3';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=12.3';
+import { SnapshotInterpolator } from './interp.js?v=12.3';
 import {
   loadProgress,
   saveProgress,
@@ -40,7 +40,7 @@ import {
   rerollQuest,
   dayKey,
   msUntilReset
-} from './progress.js?v=12.2';
+} from './progress.js?v=12.3';
 import {
   FrameStats,
   PingStats,
@@ -51,7 +51,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=12.2';
+} from './netstats.js?v=12.3';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -2723,6 +2723,57 @@ function computeMatchAwards(st) {
   return list;
 }
 
+// 🏆 Maç sonu zafer sahnesi: 3D'de yüzen podyumda MVP dansı, 2D'de CSS podyum
+function setupVictoryStage(st, awards, key) {
+  const podium = awards.slice(0, 3).map(a => {
+    const pl = (st.players || []).find(p => p.id === a.id) || (st.slots || []).find(s => s.id === a.id);
+    return { id: a.id, name: a.name, charId: a.charId, skinId: pl?.skinId || 'auto' };
+  });
+  app.victoryStage = podium.length ? { key, podium } : null;
+  app.stageOnly = false;
+  applyStageLayout();
+
+  const el = $('match-podium-2d');
+  if (!el) return;
+  if (!podium.length || is3dStage()) { el.style.display = 'none'; return; }
+  const order = [1, 0, 2].filter(i => podium[i]);
+  const medals = ['🥇', '🥈', '🥉'];
+  el.innerHTML = `
+    <div class="p2d-confetti">${Array.from({ length: 18 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>
+    <div class="p2d-row">
+      ${order.map(i => {
+        const p = podium[i];
+        const sk = BOAT_SKINS.find(s => s.id === p.skinId);
+        const col = sk?.hull || CHAR_MAP[p.charId]?.color || '#38bdf8';
+        return `
+          <div class="p2d-spot place-${i + 1}">
+            ${i === 0 ? '<div class="p2d-crown">👑</div>' : ''}
+            <div class="p2d-char" style="--c:${col}">${getCharPortraitSvg(p.charId)}</div>
+            <div class="p2d-name">${medals[i]} ${i === 0 ? 'MVP · ' : ''}${p.name}</div>
+            <div class="p2d-block">${i + 1}</div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+  el.style.display = 'block';
+}
+
+function is3dStage() {
+  return app.viewMode === '3d' && Boolean(app.renderer3d);
+}
+
+function applyStageLayout() {
+  const on = Boolean(app.victoryStage) && is3dStage();
+  $('overlay-match').classList.toggle('has-stage', on);
+  $('overlay-match').classList.toggle('stage-only', on && app.stageOnly);
+  const btn = $('btn-stage-view');
+  if (btn) {
+    btn.style.display = on ? '' : 'none';
+    btn.textContent = app.stageOnly ? '📋 Sonuçları Göster' : '🎬 Kutlamayı İzle';
+  }
+}
+
 function renderMatchEnd(st) {
   // Maç sonu ilk anda eski (tur sonu) anlık görüntüyle gelebilir — kesin sonuç (matchStats) gelene kadar bekle,
   // yoksa kariyer & XP aynı maçı iki kez sayar.
@@ -2742,6 +2793,7 @@ function renderMatchEnd(st) {
     const awards = computeMatchAwards(st);
     recordCareerMatch(st, awards);
     renderMatchXp(app.lastXpResult);
+    setupVictoryStage(st, awards, meKey);
     const mvp = awards[0];
     if (mvp) {
       const mch = CHAR_MAP[mvp.charId] || CHARACTERS[0];
@@ -2993,7 +3045,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=12.2');
+        const mod = await import('./render3d.js?v=12.3');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3481,6 +3533,8 @@ function renderLoop(now) {
         ? (app.lobbyState?.mapIndex ?? app.liveState?.mapIndex ?? 0)
         : (app.liveState?.mapIndex ?? app.lobbyState?.mapIndex ?? 0);
       app.renderer3d.renderMapFlyover(flyMapIdx, dt);
+    } else if (gamePhase === 'match_end' && app.victoryStage && is3dStage()) {
+      app.renderer3d.renderVictoryStage({ ...app.victoryStage, compact: !app.stageOnly }, dt);
     } else if (activeR && app.liveState) {
       if (app.sim) {
         updateHudFromState(app.liveState);
@@ -3692,6 +3746,18 @@ function init() {
   $('btn-quick-solo').onclick = startQuickSolo;
   $('btn-career-home').onclick = openCareerModal;
   $('btn-daily-lobby').onclick = openDailyModal;
+  $('btn-stage-view').onclick = () => {
+    app.stageOnly = !app.stageOnly;
+    sfx.play('ui');
+    applyStageLayout();
+  };
+  // Kutlama modunda boş alana dokununca sonuçlar geri gelir
+  $('overlay-match').addEventListener('click', (e) => {
+    if (app.stageOnly && e.target === $('overlay-match')) {
+      app.stageOnly = false;
+      applyStageLayout();
+    }
+  });
   $('btn-close-daily').onclick = () => $('overlay-daily').classList.remove('active');
   $('overlay-daily').onclick = (e) => { if (e.target === $('overlay-daily')) $('overlay-daily').classList.remove('active'); };
   renderHomeProgress();

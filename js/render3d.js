@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.2';
-import { hasLineOfSight } from './sim.js?v=12.2';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.3';
+import { hasLineOfSight } from './sim.js?v=12.3';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -1001,9 +1001,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=12.2'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=12.2'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=12.2'],
+      ['chest', './vendor/models/pirate/chest.glb?v=12.3'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=12.3'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=12.3'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -5257,6 +5257,344 @@ export class SeaRenderer3D {
 
   renderHomeDiorama(dt = 0.016) {
     this.renderMapFlyover(3, dt);
+  }
+
+  // ============================================================
+  // 🏆 MAÇ SONU ZAFER SAHNESİ — Yüzen podyum, MVP dansı, alkışlayan 2./3., konfeti & taç
+  // stage: { key, podium: [{ id, name, charId, skinId }] } (MVP ilk sırada)
+  // ============================================================
+  _findStageSpot(map) {
+    // Kayalardan, kumsaldan ve kamera yolundan uzak, en açık deniz noktası
+    const minY = map.beach ? map.beach.sandY + 150 : 150;
+    const clearance = (x, y) => {
+      let best = Infinity;
+      for (const obs of map.rocks || []) {
+        let d;
+        if (obs.type === 'rock') d = Math.hypot(x - obs.x, y - obs.y) - obs.r;
+        else {
+          const cx = Math.max(obs.x, Math.min(x, obs.x + obs.w));
+          const cy = Math.max(obs.y, Math.min(y, obs.y + obs.h));
+          d = Math.hypot(x - cx, y - cy);
+        }
+        if (d < best) best = d;
+      }
+      for (const br of map.breakables || []) best = Math.min(best, Math.hypot(x - br.x, y - br.y) - 30);
+      for (const ld of map.lands || []) {
+        const cx = Math.max(ld.x, Math.min(x, ld.x + ld.w));
+        const cy = Math.max(ld.y, Math.min(y, ld.y + ld.h));
+        best = Math.min(best, Math.hypot(x - cx, y - cy));
+      }
+      for (const g of (Array.isArray(map.geysers) ? map.geysers : [])) best = Math.min(best, Math.hypot(x - g.x, y - g.y) - (g.r || 50));
+      for (const ice of (Array.isArray(map.iceSheets) ? map.iceSheets : [])) best = Math.min(best, Math.hypot(x - ice.x, y - ice.y) - (ice.r || 80));
+      if (map.lighthouse) best = Math.min(best, Math.hypot(x - map.lighthouse.x, y - map.lighthouse.y) - 70);
+      return best;
+    };
+    // Yeterince açık (sal + kamera yolu) noktalar içinde haritanın ortasına en yakını seçilir —
+    // böylece kamera arkada kayaları/enkazları görür, haritanın boş kenarına bakmaz.
+    const NEED = 175;
+    let pick = null;
+    let pickD = Infinity;
+    let fallback = { x: WORLD_W * 0.5, y: WORLD_H * 0.5 };
+    let fallbackC = -Infinity;
+    const cx0 = WORLD_W * 0.5;
+    const cy0 = WORLD_H * 0.45;
+    for (let x = 260; x <= WORLD_W - 260; x += 30) {
+      for (let y = Math.max(200, minY); y <= WORLD_H - 330; y += 30) {
+        // Podyum çevresi + kameranın durduğu güney noktası birlikte açık olmalı
+        const c = Math.min(clearance(x, y), clearance(x, y + 150) + 30, clearance(x, y + 260) + 70);
+        const d = Math.hypot(x - cx0, y - cy0);
+        if (c >= NEED && d < pickD) { pickD = d; pick = { x, y }; }
+        if (c > fallbackC) { fallbackC = c; fallback = { x, y }; }
+      }
+    }
+    return pick || fallback;
+  }
+
+  _buildVictoryStage(stage, map) {
+    if (this.victory) this._removeFrom(this.scene, this.victory.group);
+    const group = new THREE.Group();
+    const spot = this._findStageSpot(map);
+    group.position.set(spot.x, 0, spot.y);
+
+    // Yüzen ahşap sal
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.82, metalness: 0.05 });
+    const raft = new THREE.Mesh(new THREE.CylinderGeometry(150, 156, 10, 40), woodMat);
+    raft.position.y = 2;
+    raft.receiveShadow = true;
+    group.add(raft);
+    const rimMat = new THREE.MeshStandardMaterial({ color: '#f5deb3', roughness: 0.6, emissive: '#3b2a12', emissiveIntensity: 0.2 });
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(152, 4, 8, 48), rimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 7;
+    group.add(rim);
+
+    // Köpük halkası (salın suya oturduğunu hissettirir)
+    const foam = new THREE.Mesh(
+      new THREE.RingGeometry(150, 200, 48),
+      new THREE.MeshBasicMaterial({ map: this.shoreFoamTex || null, color: '#e6fbff', transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide })
+    );
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.y = 1.2;
+    group.add(foam);
+
+    // 1-2-3 basamakları
+    const steps = [
+      { x: 0, h: 46, col: '#ffd166', em: '#f59e0b' },
+      { x: -76, h: 30, col: '#e2e8f0', em: '#64748b' },
+      { x: 76, h: 18, col: '#f0a868', em: '#9a3412' }
+    ];
+    const blocks = steps.map((s, i) => {
+      const mat = new THREE.MeshStandardMaterial({ color: s.col, emissive: s.em, emissiveIntensity: 0.28, metalness: 0.55, roughness: 0.3 });
+      const block = new THREE.Mesh(new THREE.BoxGeometry(68, s.h, 58), mat);
+      block.position.set(s.x, 7 + s.h / 2, 0);
+      block.castShadow = true;
+      block.receiveShadow = true;
+      group.add(block);
+      // Önde büyük sıra numarası (kanvas dokusu)
+      const cv = document.createElement('canvas');
+      cv.width = 128; cv.height = 128;
+      const c2 = cv.getContext('2d');
+      c2.font = '900 96px Segoe UI, sans-serif';
+      c2.textAlign = 'center';
+      c2.textBaseline = 'middle';
+      c2.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      c2.fillText(String(i + 1), 64, 70);
+      const tex = new THREE.CanvasTexture(cv);
+      const num = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+      num.position.set(s.x, 7 + s.h / 2, 29.3);
+      group.add(num);
+      return { top: 7 + s.h, x: s.x };
+    });
+
+    // MVP spot ışığı halkası
+    const glow = new THREE.Mesh(
+      new THREE.RingGeometry(20, 34, 40),
+      new THREE.MeshBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide })
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.set(0, blocks[0].top + 0.6, 0);
+    group.add(glow);
+
+    // Karakterler
+    const dancers = [];
+    stage.podium.slice(0, 3).forEach((pl, i) => {
+      const ch = CHAR_MAP[pl.charId] || { color: '#38bdf8' };
+      const skin = BOAT_SKIN_MAP[pl.skinId] || BOAT_SKIN_MAP.auto;
+      const hullHex = skin.hull || ch.color;
+      const rig = this._createCharRig(pl.charId, hullHex, i === 0 ? '#ffd166' : '#e2e8f0', Boolean(skin.hull));
+      rig.root.position.set(blocks[i].x, blocks[i].top, 0);
+      if (rig.animParts.swimCollar) rig.animParts.swimCollar.visible = false;
+      if (rig.animParts.snorkel) rig.animParts.snorkel.visible = false;
+      if (rig.animParts.board) rig.animParts.board.visible = false;
+      if (rig.animParts.beam) rig.animParts.beam.visible = false;
+      rig.ring.visible = false;
+      rig.body.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      group.add(rig.root);
+      dancers.push({ rig, place: i, name: pl.name, phase: i * 1.7 + (pl.charId?.length || 0) });
+    });
+
+    // MVP tacı
+    const crown = this._createCrownRig();
+    crown.scale.setScalar(0.62);
+    group.add(crown);
+
+    // Konfeti
+    const confetti = [];
+    const cols = ['#ffd166', '#ef476f', '#06d6a0', '#38bdf8', '#c084fc', '#ffffff'];
+    const geo = new THREE.PlaneGeometry(4.2, 2.6);
+    const count = this.quality === 'low' ? 60 : 140;
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: cols[i % cols.length], side: THREE.DoubleSide }));
+      const c = { mesh: m, x: (Math.random() - 0.5) * 300, z: (Math.random() - 0.5) * 220, y: 40 + Math.random() * 240, vy: 26 + Math.random() * 30, spin: 2 + Math.random() * 5, sway: Math.random() * 6.28 };
+      m.position.set(c.x, c.y, c.z);
+      group.add(m);
+      confetti.push(c);
+    }
+
+    group.visible = false;
+    this.scene.add(group);
+    this.victory = { key: stage.key, group, dancers, crown, confetti, glow, t: 0, spot };
+  }
+
+  _animateDancer(d, t, dt) {
+    const { rig } = d;
+    const ap = rig.animParts;
+    const R = ap.rightArm?.rotation;
+    const L = ap.leftArm?.rotation;
+    const facing = Math.PI / 2; // kameraya (güneye) bak
+    let bodyY = 13.2;
+    let yaw = facing;
+    let roll = 0;
+    let pitch = 0;
+    let legA = 0;
+    const lt = t + d.phase;
+
+    if (d.place === 0) {
+      // 🕺 MVP: 4 figürlü dans döngüsü (her figür ~2.6 sn)
+      const move = Math.floor(lt / 2.6) % 4;
+      const beat = lt * Math.PI * 2 * 1.9; // ~114 BPM
+      if (move === 0) {
+        // Zıpla & iki kolla selamla
+        bodyY += Math.abs(Math.sin(beat * 0.5)) * 9;
+        if (R && L) { R.z = 1.9 + Math.sin(beat) * 0.35; L.z = 1.9 - Math.sin(beat) * 0.35; R.y = 0.35; L.y = -0.35; }
+        legA = Math.sin(beat * 0.5) * 0.3;
+      } else if (move === 1) {
+        // Fırıldak: kollar açık, kendi etrafında dön
+        yaw = facing + (lt % 2.6) / 2.6 * Math.PI * 4;
+        bodyY += Math.abs(Math.sin(beat)) * 3;
+        if (R && L) { R.z = 0.9; L.z = 0.9; R.y = -0.9; L.y = 0.9; }
+        legA = Math.sin(beat) * 0.18;
+      } else if (move === 2) {
+        // Disko: bir kol yukarı-aşağı, kalça yalpası
+        const sw = Math.sin(beat * 0.5);
+        roll = sw * 0.16;
+        yaw = facing + sw * 0.3;
+        if (R && L) { R.z = sw > 0 ? 2.3 : 0.4; L.z = 0.3; R.y = 0.2; L.y = -0.2; }
+        legA = sw * 0.35;
+        bodyY += Math.abs(sw) * 2.5;
+      } else {
+        // Şampiyon pozu: göğüs gererek iki kol havada sallan
+        pitch = 0.12;
+        bodyY += Math.abs(Math.sin(beat * 0.5)) * 4;
+        if (R && L) { R.z = 2.5 + Math.sin(beat * 0.5) * 0.15; L.z = 2.5 - Math.sin(beat * 0.5) * 0.15; R.y = 0.6; L.y = -0.6; }
+        roll = Math.sin(beat * 0.25) * 0.08;
+      }
+    } else if (d.place === 1) {
+      // 👏 2.: alkış
+      const clap = Math.sin(lt * 14);
+      bodyY += Math.abs(Math.sin(lt * 3.2)) * 2;
+      if (R && L) { R.z = 1.0; L.z = 1.0; R.y = 0.45 + clap * 0.32; L.y = -0.45 - clap * 0.32; }
+      yaw = facing - 0.32;
+      legA = Math.sin(lt * 3.2) * 0.06;
+    } else {
+      // 👋 3.: el sallama
+      bodyY += Math.abs(Math.sin(lt * 2.6)) * 1.5;
+      if (R && L) { R.z = 2.1 + Math.sin(lt * 9) * 0.35; R.y = 0.2; L.z = 0.15; L.y = -0.1; }
+      yaw = facing + 0.32;
+    }
+
+    rig.diveY = bodyY;
+    rig.body.position.set(0, bodyY, 0);
+    rig.body.rotation.set(roll, -yaw, pitch);
+    if (ap.rightLeg && ap.leftLeg) {
+      ap.rightLeg.rotation.z = 1.52 + legA;
+      ap.leftLeg.rotation.z = 1.52 - legA;
+    }
+    if (ap.head) {
+      ap.head.rotation.x = d.place === 0 ? Math.sin(t * 6) * 0.12 : 0;
+      ap.head.rotation.z = d.place === 0 ? -0.1 : 0;
+    }
+    if (ap.tail) ap.tail.rotation.y = Math.sin(t * 9 + d.phase) * 0.5;
+    if (ap.tentacles) for (const tc of ap.tentacles) tc.group.rotation.y = tc.baseA + Math.sin(t * 5 + tc.idx) * 0.3;
+    if (ap.flag) ap.flag.rotation.y = Math.sin(t * 7 + d.phase) * 0.3;
+    if (ap.stunStars) ap.stunStars.visible = false;
+    if (rig.shield) rig.shield.visible = false;
+  }
+
+  renderVictoryStage(stage, dt = 0.016) {
+    this.resize();
+    this.time += dt;
+    if (!stage || !stage.podium?.length) return;
+    const map = SEA_MAPS.find(m => m.id === this.currentMapId) || SEA_MAPS[3];
+    if (this.currentMapId !== map.id || this._needsMapRebuild) this._buildMap(map);
+    if (!this.victory || this.victory.key !== stage.key || this.victory.mapId !== map.id) {
+      this._buildVictoryStage(stage, map);
+      this.victory.mapId = map.id;
+    }
+    const v = this.victory;
+    v.t += dt;
+
+    if (this.oceanUniforms) this.oceanUniforms.uTime.value = this.time;
+    if (this.skyUniforms) this.skyUniforms.uTime.value = this.time;
+    if (this.skyDome) this.skyDome.position.set(WORLD_W * 0.5, 0, WORLD_H * 0.5);
+
+    // Sal dalgayla hafifçe yalpalar
+    v.group.position.y = Math.sin(this.time * 1.3) * 1.6;
+    v.group.rotation.x = Math.sin(this.time * 0.9) * 0.012;
+    v.group.rotation.z = Math.cos(this.time * 1.1) * 0.012;
+
+    for (const d of v.dancers) this._animateDancer(d, v.t, dt);
+
+    const mvp = v.dancers[0];
+    if (mvp) {
+      const p = mvp.rig.root.position;
+      v.crown.position.set(p.x, p.y + mvp.rig.diveY + 31 + Math.sin(this.time * 4) * 2, p.z);
+      v.crown.rotation.y = this.time * 1.8;
+    }
+    v.glow.material.opacity = 0.45 + Math.sin(this.time * 4) * 0.2;
+
+    for (const c of v.confetti) {
+      c.y -= c.vy * dt;
+      if (c.y < 4) { c.y = 220 + Math.random() * 80; c.x = (Math.random() - 0.5) * 300; c.z = (Math.random() - 0.5) * 220; }
+      c.mesh.position.set(c.x + Math.sin(this.time * 2 + c.sway) * 8, c.y, c.z);
+      c.mesh.rotation.set(this.time * c.spin, this.time * c.spin * 0.7, c.sway);
+    }
+
+    // Kamera: uzaktan süzülerek yaklaşır, sonra yavaşça sağa-sola salınır
+    const intro = Math.min(1, v.t / 2.2);
+    const ease = 1 - Math.pow(1 - intro, 3);
+    // Sonuç paneli açıkken biraz daha geniş çekim; "Kutlamayı İzle"de yumuşakça yakınlaşır
+    const baseTarget = stage.compact ? 600 : 480;
+    v.distBase = v.distBase === undefined ? baseTarget : v.distBase + (baseTarget - v.distBase) * Math.min(1, dt * 4);
+    const dist = v.distBase - ease * 140;
+    const ang = Math.sin(v.t * 0.25) * 0.32;
+    const cx = v.spot.x + Math.sin(ang) * dist;
+    const cz = v.spot.y + Math.cos(ang) * dist;
+    // Dar (dikey) ekranlarda biraz daha geri çekil
+    const aspectPush = this.viewW < this.viewH ? 1.55 : 1;
+    this.camera.fov = 40;
+    this.camera.position.set(
+      v.spot.x + (cx - v.spot.x) * aspectPush,
+      (125 - ease * 25) * (aspectPush > 1 ? 1.25 : 1),
+      v.spot.y + (cz - v.spot.y) * aspectPush
+    );
+    this.camera.lookAt(v.spot.x, 50, v.spot.y);
+    // Sonuç paneli alttayken sahne ekranın üst kısmına kaydırılır (yumuşak geçiş)
+    const targetShift = stage.compact ? 0.15 : 0;
+    v.shift = v.shift === undefined ? targetShift : v.shift + (targetShift - v.shift) * Math.min(1, dt * 4);
+    if (v.shift > 0.002) this.camera.setViewOffset(this.viewW, this.viewH, 0, this.viewH * v.shift, this.viewW, this.viewH);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+
+    this.mapGroup.visible = true;
+    this.dynamicGroup.visible = false;
+    this.fxGroup.visible = false;
+    if (this.underwaterCeiling) this.underwaterCeiling.visible = false;
+    v.group.visible = true;
+    this.renderer.render(this.scene, this.camera);
+    v.group.visible = false;
+    this.dynamicGroup.visible = true;
+    this.fxGroup.visible = true;
+
+    // İsim etiketleri (2D katman)
+    const ctx = this.octx;
+    if (ctx) {
+      ctx.clearRect(0, 0, this.viewW, this.viewH);
+      const medals = ['🥇', '🥈', '🥉'];
+      for (const d of v.dancers) {
+        const wp = d.rig.root.position;
+        const s = this._worldToScreen(v.group.position.x + wp.x, wp.y + d.rig.diveY + (d.place === 0 ? 74 : 34), v.group.position.z + wp.z);
+        if (!s.inFront) continue;
+        const label = `${medals[d.place]} ${d.place === 0 ? 'MVP · ' : ''}${d.name}`;
+        ctx.font = `900 ${d.place === 0 ? 15 : 12}px Segoe UI, sans-serif`;
+        const w = ctx.measureText(label).width + 18;
+        const h = d.place === 0 ? 26 : 21;
+        ctx.fillStyle = d.place === 0 ? 'rgba(120, 73, 6, 0.86)' : 'rgba(8, 25, 42, 0.82)';
+        ctx.strokeStyle = d.place === 0 ? '#fde68a' : 'rgba(125, 211, 252, 0.5)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(s.x - w / 2, s.y - h, w, h, 9);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = d.place === 0 ? '#fff7d6' : '#e2e8f0';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, s.x, s.y - h / 2 + 1);
+      }
+    }
+    // Paylaşılan kamera oyun sahnesine kaydırmasız dönsün
+    this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
   }
 
   _syncCrown(crown) {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=12.2" />
+  <link rel="stylesheet" href="./styles.css?v=12.3" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -318,8 +318,10 @@
 
     <!-- MAÇ SONU OVERLAY (MVP & DENİZCİ ÜNVANLARI) -->
     <div id="overlay-match" class="overlay">
+      <button id="btn-stage-view" class="btn-mini stage-toggle" style="display:none" title="Sonuç panelini gizle / göster">🎬 Kutlamayı İzle</button>
       <div class="modal match-end-modal">
         <div class="draft-badge">MAÇ SONA ERDİ</div>
+        <div id="match-podium-2d" class="podium-2d" style="display:none"></div>
         <h2 id="match-end-title">🏆 TAKIM A ŞAMPİYON!</h2>
         <div id="match-end-score" class="big-score">FİNAL SKORU</div>
         <div id="match-mvp-banner" class="mvp-banner" style="display:none"></div>
@@ -338,7 +340,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v12.2</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v12.3</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -638,7 +640,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./js/main.js?v=12.2"></script>
+  <script type="module" src="./js/main.js?v=12.3"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {
