@@ -1,8 +1,28 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.4';
+export const GAME_VERSION = 'v12.5';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
+
+// 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
+// Uçarken 2 item / dalış / SPACE kilitli; tek silah sol tık basılı seri atış.
+// Saçılma (bloom): basılı tuttukça koni açılır, bırakınca toparlanır. Mermiler kayaların üstünden geçer.
+// Karşı hamle: dalan oyuncu vurulmaz, uçan herkese görünür ve %15 fazla hasar alır, yerdeki tuzaklar tutmaz.
+export const FLIGHT = {
+  duration: 10,
+  speedMult: 1.08,
+  fireCd: 0.2, // 5 atış/sn
+  damage: 6,
+  bulletSpeed: 820,
+  range: 540,
+  falloffStart: 200, // bu mesafeden sonra hasar düşer...
+  falloffMin: 0.55, // ...menzil sonunda %55'e kadar
+  bloomPerShot: 0.16,
+  bloomDecay: 1.8, // atış yokken saniyede toparlanma
+  spreadMin: 0.035, // rad (yarım koni)
+  spreadMax: 0.4,
+  dmgTakenMult: 1.15
+};
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
 export const ROUND_EVENTS = [
@@ -91,6 +111,23 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.5',
+    notes: [
+      '🚀 BÜYÜK HAZİNE ARTIK UÇURUYOR:',
+      '  • Sandığı açan oyuncu 10 saniye boyunca sırtındaki barut fıçısı roketiyle havalanır!',
+      '  • Takım arkadaşları (ve uçan oyuncu) tam cephane alır. Eski kalkan + can ödülü kaldırıldı.',
+      '  • Uçarken tek silah uçuş tabancası: sol tık basılı = seri atış. Mobilde nişan parmağıyla ateş.',
+      '  • Basılı tuttukça mermiler saçılır (nişan konisi açılır); kısa seriler daha isabetli.',
+      '  • Mermiler uzaklaştıkça zayıflar. Kayaların ve adaların üstünden uçulur.',
+      '  • Uçuşta iki eşya, SPACE ve dalış kilitli. Süre kayanın üstünde biterse en yakın boş suya inilir.',
+      '🛡️ KARŞI HAMLELER:',
+      '  • Dalan oyuncuya uçuş mermisi işlemez — dal ve kaç!',
+      '  • Uçan oyuncu herkese görünür ve rakip saldırılarından %15 fazla hasar alır.',
+      '  • Yerdeki tuzaklar, gayzer ve tsunami havadakini etkilemez; yakın dövüş vurur.',
+      '🎨 Suya düşen büyük gölge, süre çubuğu (son 3 sn yanıp söner) ve botlar da uçup seri atış yapar.'
+    ]
+  },
   {
     ver: 'v12.4',
     notes: [

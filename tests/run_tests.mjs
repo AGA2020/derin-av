@@ -787,6 +787,23 @@ try {
     renderer.render(snap, 'h1', 0.016, 0.5, { x: snap.players[0].x, y: snap.players[0].y, vx: 0, vy: 0, round: 1 });
     checksPassed++;
   }
+  // 🚀 v12.5: Uçan oyuncu + uçuş mermisi 2D yedek renderer'da çökmeden çizilmeli
+  {
+    const fsim = new GameSim();
+    fsim.addHuman('h1', 'AGA');
+    fsim.updateSettings({ mode: '2v2', mapMode: '0', randomItems: true, skillTree: false, eventMode: 'off' });
+    fsim.fillEmptyWithBots();
+    fsim.startMatch();
+    for (let i = 0; i < 200 && fsim.phase !== 'playing'; i++) fsim.step(0.05);
+    const fme = fsim.players.find(p => p.id === 'h1');
+    fsim._startFlight(fme);
+    fsim.setInput('h1', { mx: 0, my: 0, aim: 0, fh: 1 });
+    for (let i = 0; i < 20; i++) fsim.step(1 / 60);
+    const fsnap = fsim.getStateSnapshot();
+    check(fsnap.players.find(p => p.id === 'h1').fly > 0 && fsnap.projectiles.some(pr => pr.kind === 'flybullet'), '[RENDERER] Uçuş snapshotı uçan oyuncu ve uçuş mermisi taşımalı');
+    renderer.render(fsnap, 'h1', 0.016, 0, { x: fme.x, y: fme.y, vx: 0, vy: 0, round: 1 });
+    checksPassed++;
+  }
   renderer.renderHomeBg(fakeCanvas, 0.016);
   checksPassed++;
 } catch (err) {
@@ -1806,6 +1823,150 @@ try {
   check(ls.getLobbySnapshot().slots.filter(sl => sl.isBot).every(sl => sl.lvl === 0), '[LOBİ] Botların seviye rozeti olmamalı');
 } catch (err) {
   failures.push(`[SEVİYE] Test çöktü: ${err.stack || err.message}`);
+}
+
+// 🚀 v12.5: Büyük Hazine → 10 sn uçuş (sadece açan uçar, takım tam cephane, kilitler, karşı hamleler)
+try {
+  const fs2 = new GameSim();
+  fs2.addHuman('f1', 'Ucan');
+  fs2.updateSettings({ mode: '2v2', mapMode: '0', randomItems: true, skillTree: false, eventMode: 'off' });
+  fs2.fillEmptyWithBots();
+  fs2.startMatch();
+  for (let i = 0; i < 160 && fs2.phase !== 'playing'; i++) fs2.step(0.05);
+  const fp = fs2.players.find(p => p.id === 'f1');
+  const mate = fs2.players.find(p => p.team === fp.team && p.id !== fp.id);
+  const foes = fs2.players.filter(p => p.team !== fp.team);
+  // Herkesi güvenli noktalara diz (botlar test sırasında karışmasın)
+  const park = (p, x, y) => { p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.submerged = false; p.hp = p.maxHp; p.alive = true; p.breath = 0; p.shield = 0; p.firstHitAvail = false; p.mirrorTimer = 0; p.diveCd = 99; };
+  fs2.storm.active = false;
+  for (const it of [...fp.items, ...(mate ? mate.items : [])]) { it.usesLeft = 0; it.cd = 3; }
+  const mateHp = mate ? mate.hp : 0;
+  const mateShield = mate ? (mate.shield || 0) : 0;
+  park(fp, 900, 700);
+  foes.forEach((f, i) => park(f, 150 + i * 60, 150));
+  fs2.megaChest = { x: fp.x, y: fp.y, r: 74, progress: 2.49, duration: 2.5, team: fs2.isSoloMode() ? fp.id : fp.team, contested: false };
+  if (mate) park(mate, 100, WORLD_H - 120);
+  fs2.megaChestSpawned = true;
+  fs2.step(0.05);
+  check(fs2.megaChest === null, '[V12.5] Büyük Hazine dolunca açılmalı');
+  check(fp.flyTimer > 9 && fp.flyTimer <= 10, `[V12.5] Sandığı açan 10 sn uçmalı (flyTimer=${fp.flyTimer})`);
+  check(!mate || mate.flyTimer === 0, '[V12.5] Takım arkadaşı uçmamalı');
+  check(fp.items.every(it => it.usesLeft === it.maxUses && it.cd === 0), '[V12.5] Uçan oyuncu da tam cephane almalı');
+  check(!mate || mate.items.every(it => it.usesLeft === it.maxUses && it.cd === 0), '[V12.5] Takım arkadaşları tam cephane almalı');
+  check(!mate || ((mate.shield || 0) === mateShield && mate.hp <= mateHp), '[V12.5] Eski kalkan/HP ödülü verilmemeli');
+  const snapF = fs2.getStateSnapshot().players.find(p => p.id === fp.id);
+  check(snapF.fly > 9 && typeof snapF.fb === 'number', '[V12.5] Snapshot uçuş süresi (fly) ve saçılma (fb) taşımalı');
+
+  // Kilitler: item, SPACE, dalış
+  const usesBefore = fp.items.map(it => it.usesLeft);
+  fs2.triggerItem(fp.id, 0, 0);
+  fs2.triggerItem(fp.id, 1, 0);
+  check(fp.items.every((it, i) => it.usesLeft === usesBefore[i]), '[V12.5] Uçarken itemler kullanılamamalı');
+  const spaceBefore = fp.spaceCd;
+  fs2.triggerSpace(fp.id, 0);
+  check(fp.spaceCd === spaceBefore && !fp.ramActive, '[V12.5] Uçarken SPACE kilitli olmalı');
+  fp.diveCd = 0;
+  fs2.toggleDive(fp.id);
+  check(!fp.submerged, '[V12.5] Uçarken dalış kilitli olmalı');
+
+  // Seri atış: basılı tutunca uçuş mermisi çıkar, saçılma büyür
+  fs2.projectiles = [];
+  fs2.setInput(fp.id, { mx: 0, my: 0, aim: 0, fh: 1 });
+  for (let i = 0; i < 30; i++) fs2.step(1 / 60);
+  const fb = fs2.projectiles.filter(pr => pr.kind === 'flybullet' && pr.ownerId === fp.id);
+  check(fb.length >= 2, `[V12.5] Sol tık basılıyken seri atış yapmalı (${fb.length} mermi)`);
+  check(fp.flyBloom > 0.2, `[V12.5] Seri atışta saçılma artmalı (bloom=${fp.flyBloom.toFixed(2)})`);
+  fs2.setInput(fp.id, { mx: 0, my: 0, aim: 0, fh: 0 });
+  for (let i = 0; i < 60; i++) fs2.step(1 / 60);
+  check(fp.flyBloom < 0.05, '[V12.5] Ateş bırakılınca saçılma sönmeli');
+
+  // Uçuş mermisi: dalgıcı vurmaz, yüzeydekini vurur, mesafeyle hasar düşer
+  const foe = foes[0];
+  fs2.projectiles = [];
+  fs2.barrels = [];
+  fs2.kraken = null;
+  park(foe, 1400, 300);
+  foe.stunTimer = 5; foe.spaceCd = 99; // hedef bot yetenekle (Hayalet ışınlanması vb.) kaçmasın
+  foe.submerged = true; foe.breath = foe.maxBreath;
+  const hpSub = foe.hp;
+  fs2._spawnProjectile(fp, { kind: 'flybullet', firearm: false, x: foe.x - 30, y: foe.y, vx: 820, vy: 0, r: 5, maxDist: 540, damage: 6, knockback: 0, falloff: true, ignoreObstacles: true, bouncesLeft: 0 });
+  fs2.step(1 / 60);
+  check(foe.hp === hpSub, '[V12.5] Uçuş mermisi su altındakini vurmamalı');
+  foe.submerged = false; foe.breath = 0;
+  fs2.projectiles = [];
+  const hpNear = foe.hp;
+  fs2._spawnProjectile(fp, { kind: 'flybullet', firearm: false, x: foe.x - 20, y: foe.y, vx: 820, vy: 0, r: 5, maxDist: 540, damage: 6, knockback: 0, falloff: true, ignoreObstacles: true, bouncesLeft: 0 });
+  fs2.step(1 / 60);
+  const nearDmg = hpNear - foe.hp;
+  check(nearDmg > 5, `[V12.5] Yakın uçuş mermisi tam hasar vermeli (${nearDmg.toFixed(2)})`);
+  fs2.projectiles = [];
+  foe.hp = foe.maxHp;
+  const hpFar = foe.hp;
+  fs2._spawnProjectile(fp, { kind: 'flybullet', firearm: false, x: foe.x - 20, y: foe.y, vx: 820, vy: 0, r: 5, maxDist: 540, damage: 6, knockback: 0, falloff: true, ignoreObstacles: true, bouncesLeft: 0, traveled: 520 });
+  fs2.step(1 / 60);
+  const farDmg = hpFar - foe.hp;
+  check(farDmg > 0 && farDmg < nearDmg * 0.75, `[V12.5] Uzak uçuş mermisi düşük hasar vermeli (yakın ${nearDmg.toFixed(2)} / uzak ${farDmg.toFixed(2)})`);
+
+  // Uçan oyuncu %15 fazla hasar alır
+  const ref = foes[1] || foe;
+  fp.hp = fp.maxHp; fp.shield = 0; fp.breath = 0; fp.firstHitAvail = false;
+  fs2._applyDamage(fp, 20, ref.id, 0, 0, 'test');
+  const flyLoss = fp.maxHp - fp.hp;
+  check(Math.abs(flyLoss - 23) < 0.6, `[V12.5] Uçan oyuncu rakipten %15 fazla hasar almalı (${flyLoss.toFixed(2)})`);
+
+  // Yerdeki tuzak uçanı tutmaz
+  fs2.traps = [{ id: 99901, kind: 'anchor', ownerId: foe.id, team: foe.team, x: fp.x, y: fp.y, r: 60, damage: 20, rootDur: 2, armTimer: 0, life: 10 }];
+  const hpTrap = fp.hp;
+  fs2.step(1 / 60);
+  check(fp.rootTimer === 0 && fp.hp >= hpTrap - 0.5 && fs2.traps.length === 1, '[V12.5] Yerdeki tuzak uçan oyuncuyu tutmamalı');
+  fs2.traps = [];
+
+  // Engellerin üstünden geçer, süre bitince boş noktaya iner
+  const rock = (fs2.currentMap.rocks || []).find(o => o.type === 'rock' && o.r >= 30);
+  check(Boolean(rock), '[V12.5] Test haritasında kaya olmalı');
+  if (rock) {
+    // Diğer oyuncular karışmasın (sersemletme/yavaşlatma)
+    for (const o of fs2.players) if (o !== fp) { o.alive = false; o.respawnTimer = 99; }
+    fs2.projectiles = [];
+    fp.stunTimer = 0; fp.slowTimer = 0; fp.slowFactor = 1; fp.rootTimer = 0;
+    fp.x = rock.x - rock.r - 60; fp.y = rock.y; fp.vx = 0; fp.vy = 0;
+    fs2.setInput(fp.id, { mx: 1, my: 0, aim: 0, fh: 0 });
+    let crossed = false;
+    for (let i = 0; i < 300 && !crossed; i++) {
+      fs2.step(1 / 60);
+      if (fp.x > rock.x) crossed = true;
+    }
+    check(crossed, '[V12.5] Uçan oyuncu kayanın üstünden geçebilmeli');
+    fp.x = rock.x; fp.y = rock.y; fp.vx = 0; fp.vy = 0;
+    fs2.setInput(fp.id, { mx: 0, my: 0, aim: 0, fh: 0 });
+    fp.flyTimer = 0.01;
+    fs2.step(1 / 60);
+    check(fp.flyTimer === 0, '[V12.5] Süre bitince uçuş kapanmalı');
+    check(!fs2._hitsObstacle(fp.x, fp.y, fp.r, fs2.currentMap), '[V12.5] Kaya üstünde biten uçuş boş noktaya inmeli');
+  }
+
+  // Ölüm/yeniden doğuşta uçuş sıfırlanır
+  fs2._startFlight(fp);
+  fp.hp = 1; fp.shield = 0; fp.breath = 0;
+  fs2._applyDamage(fp, 50, foe.id, 0, 0, 'test');
+  check(!fp.alive && fp.flyTimer === 0, '[V12.5] Batınca uçuş sıfırlanmalı');
+
+  // Bot uçarken ateş eder
+  const bot = fs2.players.find(p => p.isBot && p.team !== fp.team) || fs2.players.find(p => p.isBot);
+  const enemyOfBot = mate || fs2.players.find(p => p.team !== bot.team);
+  for (const o of fs2.players) if (o !== bot && o !== enemyOfBot) { o.alive = false; o.respawnTimer = 99; }
+  park(bot, 1000, 600);
+  bot.stunTimer = 0; bot.slowFactor = 1;
+  if (enemyOfBot) park(enemyOfBot, 1250, 600);
+  fs2.projectiles = [];
+  let botShots = 0;
+  const origFire = fs2._fireFlightGun.bind(fs2);
+  fs2._fireFlightGun = (pp) => { if (pp === bot) botShots++; origFire(pp); };
+  fs2._startFlight(bot);
+  for (let i = 0; i < 90; i++) fs2.step(1 / 60);
+  check(botShots >= 2, `[V12.5] Bot uçarken seri atış yapmalı (atış=${botShots})`);
+} catch (err) {
+  failures.push(`[V12.5 UÇUŞ] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

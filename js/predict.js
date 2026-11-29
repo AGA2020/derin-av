@@ -9,7 +9,7 @@
 // Böylece gecikmeli sunucu konumu oyuncuyu "geçmişe" çekmez; kalan küçük
 // model farkı görsel ofsetle yumuşakça erir.
 
-import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=12.4';
+import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=12.5';
 
 const SHIP_R = 20;
 const HISTORY_MAX_SEC = 2;
@@ -104,6 +104,16 @@ export function integrateMove(s, mx, my, dt, ctx) {
     resolveObstacles(s, ctx.breakables, map, true);
     s.x = clamp(s.x, 34, WORLD_W - 34);
     s.y = clamp(s.y, minY, WORLD_H - 34);
+    return;
+  }
+
+  // 🚀 Uçuş (GameSim._stepFlyer aynası): akıntı / kara / engel yok, sadece harita sınırı
+  if (ctx.fly) {
+    const a = Math.min(1, 7 * dt);
+    s.vx += (mx * maxSpd - s.vx) * a;
+    s.vy += (my * maxSpd - s.vy) * a;
+    s.x = clamp(s.x + s.vx * dt, SHIP_R + 12, WORLD_W - SHIP_R - 12);
+    s.y = clamp(s.y + s.vy * dt, SHIP_R + 12, WORLD_H - SHIP_R - 12);
     return;
   }
 

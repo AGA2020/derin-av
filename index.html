@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=12.4" />
+  <link rel="stylesheet" href="./styles.css?v=12.5" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -237,6 +237,11 @@
 
     <!-- ALT HUD (KOMPAKT TAKTİKSEL BAR + MARİO KALPLER + CANLI ETKİ ROZETLERİ) -->
     <div class="hud-bottom">
+      <!-- 🚀 Büyük Hazine uçuş süresi -->
+      <div id="hud-flight" class="hud-flight" aria-hidden="true">
+        <div id="hud-flight-fill" class="hud-flight-fill"></div>
+        <span id="hud-flight-text" class="hud-flight-text"></span>
+      </div>
       <div class="hud-top-row">
         <div id="hud-hearts" class="hud-hearts" style="display:none"></div>
         <div id="hud-effects" class="hud-effects"></div>
@@ -340,7 +345,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v12.4</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v12.5</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -640,7 +645,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./js/main.js?v=12.4"></script>
+  <script type="module" src="./js/main.js?v=12.5"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

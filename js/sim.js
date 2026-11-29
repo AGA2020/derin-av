@@ -21,8 +21,9 @@ import {
   getActiveCombo,
   POWERUP_TYPES,
   POWERUP_MAP,
-  SEA_MAPS
-} from './data.js?v=12.4';
+  SEA_MAPS,
+  FLIGHT
+} from './data.js?v=12.5';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -1363,6 +1364,10 @@ export class GameSim {
         emote: null,
         emoteTimer: 0,
         emoteCd: 0,
+        // 🚀 Büyük Hazine uçuşu
+        flyTimer: 0,
+        flyFireCd: 0,
+        flyBloom: 0,
         // Status effects
         mirrorTimer: 0,
         kelpTimer: 0,
@@ -1554,6 +1559,7 @@ export class GameSim {
       mx: clamp(Number(input.mx) || 0, -1, 1),
       my: clamp(Number(input.my) || 0, -1, 1),
       aim: Number.isFinite(input.aim) ? input.aim : 0,
+      fh: Boolean(input.fh), // 🚀 uçuşta sol tık basılı (seri atış)
       // İstemci tahmini uzlaştırması: hangi input'un ne kadar simüle edildiği snapshot'ta geri yollanır
       seq,
       age: 0,
@@ -1628,6 +1634,7 @@ export class GameSim {
     const p = this.players.find(pl => pl.id === playerId);
     if (!p || !p.alive || p.stunTimer > 0) return;
     if (slotIndex !== 0 && slotIndex !== 1) return;
+    if (p.flyTimer > 0) return; // 🚀 Uçarken itemler kilitli (tek silah: seri atış)
 
     // Su altındayken item kullanmaya çalışırsa anında yüzeye çıkar!
     if (p.submerged) {
@@ -2209,6 +2216,7 @@ export class GameSim {
     if (this.phase !== 'playing' && this.phase !== 'lobby') return;
     const p = this.players.find(pl => pl.id === playerId);
     if (!p || !p.alive || p.stunTimer > 0 || p.rootTimer > 0 || p.spaceCd > 0) return;
+    if (p.flyTimer > 0) return; // 🚀 Uçarken SPACE kilitli
 
     if (p.submerged) {
       this._surfacePlayer(p, false);
@@ -2261,6 +2269,10 @@ export class GameSim {
       this._surfacePlayer(p, false);
       return;
     }
+    if (p.flyTimer > 0) {
+      this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
+      return;
+    }
 
     // Dalma şartları: taç taşımıyor, sersem/çapalı değil, sığ suda değil, bekleme yok, en az 15 nefes var!
     if (this.crown && this.crown.holderId === p.id) {
@@ -2304,6 +2316,113 @@ export class GameSim {
     p.emoteTimer = 2.2;
     p.emoteCd = 2.0;
     this.onEvent({ type: 'sfx', name: 'ui', targetId: p.id });
+  }
+
+  // ───────────────────────── 🚀 BÜYÜK HAZİNE UÇUŞU ─────────────────────────
+  _startFlight(p) {
+    if (p.submerged) this._surfacePlayer(p, true);
+    p.flyTimer = FLIGHT.duration;
+    p.flyFireCd = 0.25;
+    p.flyBloom = 0;
+    p.ramActive = 0;
+    p.dashTimer = 0;
+    p.rootTimer = 0;
+    p.revealTimer = Math.max(p.revealTimer, 0.5);
+    this._addPulse(p.x, p.y, 150, 'boom', p.team);
+    this._addFloatText(p.x, p.y - 40, `🚀 ${FLIGHT.duration} SN UÇUŞ!`, '#ffd166');
+  }
+
+  // Uçuş karesi: engelsiz serbest hareket + basılı tutunca seri atış. Normal yüzme fiziği atlanır.
+  _stepFlyer(p, inp, dt, map, ch) {
+    p.flyTimer -= dt;
+    p.revealTimer = Math.max(p.revealTimer, 0.3); // havadaki herkese görünür
+    p.inFog = false;
+    p.inInk = false;
+    p.onLand = false;
+    p.onIce = false;
+    p.inShallow = false;
+    p.inCurrent = false;
+
+    let mx = inp.mx;
+    let my = inp.my;
+    const mlen = Math.hypot(mx, my);
+    if (mlen > 1) { mx /= mlen; my /= mlen; }
+    let maxSpd = ch.speed * FLIGHT.speedMult * p.slowFactor;
+    if (p.stunTimer > 0) maxSpd = 0;
+    p.moveSpd = maxSpd;
+    const a = Math.min(1, 7 * dt);
+    p.vx += (mx * maxSpd - p.vx) * a;
+    p.vy += (my * maxSpd - p.vy) * a;
+    // Kayaların / adaların üstünden geçer; sadece harita sınırı
+    p.x = clamp(p.x + p.vx * dt, p.r + 12, WORLD_W - p.r - 12);
+    p.y = clamp(p.y + p.vy * dt, p.r + 12, WORLD_H - p.r - 12);
+
+    // Seri atış + saçılma
+    p.flyFireCd = Math.max(0, p.flyFireCd - dt);
+    const firing = Boolean(inp.fh) && p.stunTimer <= 0;
+    if (firing && p.flyFireCd <= 0) {
+      this._fireFlightGun(p);
+      p.flyFireCd = FLIGHT.fireCd;
+      p.flyBloom = Math.min(1, p.flyBloom + FLIGHT.bloomPerShot);
+    } else if (!firing) {
+      p.flyBloom = Math.max(0, p.flyBloom - FLIGHT.bloomDecay * dt);
+    }
+
+    // Fırtına hasarı havada da işler
+    p.inStorm = false;
+    if (this.storm.active && dist(p.x, p.y, this.storm.cx, this.storm.cy) > this.storm.r) {
+      p.inStorm = true;
+      this._applyDamage(p, 18 * dt, null, 0, 0, 'Dev Fırtına');
+    }
+
+    if (p.alive && p.flyTimer <= 0) this._landFlyer(p, map);
+  }
+
+  _fireFlightGun(p) {
+    const spread = FLIGHT.spreadMin + (FLIGHT.spreadMax - FLIGHT.spreadMin) * p.flyBloom;
+    const a = p.aim + (Math.random() * 2 - 1) * spread;
+    this._spawnProjectile(p, {
+      kind: 'flybullet',
+      firearm: false,
+      x: p.x + Math.cos(a) * 22,
+      y: p.y + Math.sin(a) * 22,
+      vx: Math.cos(a) * FLIGHT.bulletSpeed,
+      vy: Math.sin(a) * FLIGHT.bulletSpeed,
+      r: 5,
+      maxDist: FLIGHT.range,
+      damage: FLIGHT.damage,
+      knockback: 40,
+      falloff: true,
+      ignoreObstacles: true, // yukarıdan atılır: kaya/barikat üstünden geçer
+      bouncesLeft: 0,
+      color: '#fde047'
+    });
+    this.onEvent({ type: 'sfx', name: 'shot_pistol' });
+  }
+
+  // Süre bitti: kaya / barikat üstündeyse en yakın boş noktaya in
+  _landFlyer(p, map) {
+    p.flyTimer = 0;
+    p.flyBloom = 0;
+    if (this._hitsObstacle(p.x, p.y, p.r + 2, map)) {
+      let best = null;
+      for (let rad = 30; rad <= 480 && !best; rad += 30) {
+        for (let k = 0; k < 16; k++) {
+          const ang = (k / 16) * Math.PI * 2;
+          const nx = p.x + Math.cos(ang) * rad;
+          const ny = p.y + Math.sin(ang) * rad;
+          if (nx < p.r + 12 || nx > WORLD_W - p.r - 12 || ny < p.r + 12 || ny > WORLD_H - p.r - 12) continue;
+          if (!this._hitsObstacle(nx, ny, p.r + 4, map)) { best = { x: nx, y: ny }; break; }
+        }
+      }
+      if (best) { p.x = best.x; p.y = best.y; }
+    }
+    p.vx *= 0.3;
+    p.vy *= 0.3;
+    p.onLand = this._isOnLand(p.x, p.y, map);
+    this._addPulse(p.x, p.y, 90, 'splash', p.team);
+    this._addFloatText(p.x, p.y - 32, '🪂 İNİŞ!', '#7dd3fc');
+    this.onEvent({ type: 'sfx', name: 'splash' });
   }
 
   _surfacePlayer(p, forced = false) {
@@ -2389,6 +2508,8 @@ export class GameSim {
     const atkDmgMult = (attackerObj && attackerObj.id !== target.id && attackerObj.sk) ? attackerObj.sk.dmgMult : 1.0;
     const atkKbMult = (attackerObj && attackerObj.id !== target.id && attackerObj.sk && isHeavy) ? attackerObj.sk.kbMult : 1.0;
     let dmg = amount * atkDmgMult;
+    // 🚀 Havadaki oyuncu savunmasız: rakip saldırılarından %15 fazla hasar
+    if (target.flyTimer > 0 && attackerObj && attackerObj.team !== target.team) dmg *= FLIGHT.dmgTakenMult;
     knockVx *= atkKbMult;
     knockVy *= atkKbMult;
     if (dmg > 0) {
@@ -2464,6 +2585,7 @@ export class GameSim {
     if (target.hp <= 0) {
       target.alive = false;
       target.submerged = false;
+      target.flyTimer = 0;
       target.diveTime = 0;
       target.sinkingAnim = 1.0;
       const attKill = attackerId ? this.players.find(pl => pl.id === attackerId) : null;
@@ -2684,8 +2806,8 @@ export class GameSim {
       this.megaChest = { x: mx, y: my, r: 74, progress: 0, duration: 2.5, team: null, contested: false };
       this._addPulse(mx, my, 170, 'flash', 'N');
       this.onEvent({ type: 'sfx', name: 'round_start' });
-      this._triggerBanner('💎 BÜYÜK HAZİNE SANDIĞI!', 'Merkezde açıldı! 2.5 sn tut: Tam Cephane + 45 Kalkan!', '#ffd166');
-      this._pushFeed('💎 BÜYÜK HAZİNE SANDIĞI ORTADA! 2.5 sn tutan tüm silahlarını doldurur!', 'firearm');
+      this._triggerBanner('💎 BÜYÜK HAZİNE SANDIĞI!', `Merkezde açıldı! 2.5 sn tut: 🚀 ${FLIGHT.duration} SN UÇUŞ!`, '#ffd166');
+      this._pushFeed(`💎 BÜYÜK HAZİNE SANDIĞI ORTADA! 2.5 sn tutan ${FLIGHT.duration} sn roketle uçar!`, 'firearm');
     }
 
     if (this.megaChest) {
@@ -2706,6 +2828,7 @@ export class GameSim {
             const winners = this.isSoloMode()
               ? [capper]
               : this.players.filter(p => p.alive && p.team === capper.team);
+            // 🚀 Sandığı açan uçar; takım arkadaşları (ve uçan da) tam cephane alır
             for (const w of winners) {
               for (const it of w.items) {
                 if (it.usesLeft < it.maxUses || it.cd > 0) {
@@ -2713,16 +2836,16 @@ export class GameSim {
                   it.cd = 0;
                 }
               }
-              w.shield = Math.min(80, (w.shield || 0) + 45);
-              w.shieldTimer = Math.max(w.shieldTimer, 10.0);
-              w.hp = Math.min(w.maxHp, w.hp + 25);
-              this._addPulse(w.x, w.y, 130, 'heal', w.team);
-              this._addFloatText(w.x, w.y - 36, '💎 TAM CEPHANE + 45 KALKAN!', '#ffd166');
+              if (w.id !== capper.id) {
+                this._addPulse(w.x, w.y, 110, 'heal', w.team);
+                this._addFloatText(w.x, w.y - 36, '💎 TAM CEPHANE!', '#ffd166');
+              }
             }
+            this._startFlight(capper);
             this._addPulse(mc.x, mc.y, 185, 'boom', capper.team);
             this.onEvent({ type: 'sfx', name: 'boost' });
-            this._triggerBanner('💎 HAZİNE KAPILDI!', `${capper.name} Büyük Sandığı açtı!`, '#ffd166');
-            this._pushFeed(`💎 ${capper.name} Büyük Hazine Sandığını açtı! (+Tam Cephane & +45 Kalkan)`, 'firearm');
+            this._triggerBanner('🚀 HAZİNE KAPILDI!', `${capper.name} ${FLIGHT.duration} sn uçuyor — dal ve kaç!`, '#ffd166');
+            this._pushFeed(`🚀 ${capper.name} Büyük Hazine Sandığını açtı ve havalandı! (${FLIGHT.duration} sn uçuş)`, 'firearm');
             this.megaChest = null;
           }
         }
@@ -3257,6 +3380,12 @@ export class GameSim {
         p.aim = inp.aim;
       }
 
+      // 🚀 Uçan oyuncu: yüzme fiziği, akıntı, kara/buz, ram yok
+      if (p.flyTimer > 0) {
+        this._stepFlyer(p, inp, dt, map, ch);
+        continue;
+      }
+
       // Desired velocity
       let mx = inp.mx;
       let my = inp.my;
@@ -3405,7 +3534,7 @@ export class GameSim {
           }
         }
         for (const other of this.players) {
-          if (!other.alive || other.submerged || other.team === p.team || p.ramHitIds.has(other.id)) continue;
+          if (!other.alive || other.submerged || other.flyTimer > 0 || other.team === p.team || p.ramHitIds.has(other.id)) continue;
           if (dist(p.x, p.y, other.x, other.y) <= p.r + other.r + 14) {
             p.ramHitIds.add(other.id);
             const pushA = angleBetween(p.x, p.y, other.x, other.y);
@@ -3430,6 +3559,7 @@ export class GameSim {
       for (let j = i + 1; j < this.players.length; j++) {
         const b = this.players[j];
         if (!b.alive) continue;
+        if (a.flyTimer > 0 || b.flyTimer > 0) continue; // havadaki ile çarpışma yok
         const d = dist(a.x, a.y, b.x, b.y);
         const minD = a.r + b.r;
         if (d > 0.01 && d < minD) {
@@ -3484,7 +3614,7 @@ export class GameSim {
 
       // Player pushes / launches barrel with boat or SPACE ram!
       for (const p of this.players) {
-        if (!p.alive) continue;
+        if (!p.alive || p.flyTimer > 0) continue;
         const d = dist(p.x, p.y, b.x, b.y);
         const minD = p.r + b.r;
         if (d > 0.01 && d < minD) {
@@ -3514,7 +3644,7 @@ export class GameSim {
       }
       let triggered = false;
       for (const p of this.players) {
-        if (!p.alive || p.team === tr.team) continue;
+        if (!p.alive || p.team === tr.team || p.flyTimer > 0) continue; // yerdeki tuzak havadakini tutmaz
         if (dist(tr.x, tr.y, p.x, p.y) <= tr.r + p.r * 0.55) {
           triggered = true;
           // Ağır Çapa ve Su Altı Mayını su altındakileri de yakalayıp yüzeye çıkarır!
@@ -3580,8 +3710,8 @@ export class GameSim {
         this._damageKraken(Math.max(20, pr.damage || 28), pr.ownerId);
       }
 
-      // 🪵 Breakable barricade hit -> damage & shatter!
-      if (!dead) {
+      // 🪵 Breakable barricade hit -> damage & shatter! (uçuş mermileri üstünden geçer)
+      if (!dead && !pr.ignoreObstacles) {
         for (let bi = this.breakables.length - 1; bi >= 0; bi--) {
           const br = this.breakables[bi];
           if (dist(pr.x, pr.y, br.x, br.y) <= pr.r + br.r) {
@@ -3593,7 +3723,7 @@ export class GameSim {
       }
 
       // Obstacle hit (🎱 Seken Mermiler olayı aktifse kayadan & enkazdan bilardo gibi sek!)
-      if (!dead) {
+      if (!dead && !pr.ignoreObstacles) {
         const hitNorm = this._getObstacleBounceNormal(pr.x, pr.y, pr.r, map);
         if (hitNorm) {
           if (pr.bouncesLeft > 0) {
@@ -3673,6 +3803,11 @@ export class GameSim {
             // 🔗 İKİLİ KOMBO HASAR & İŞARET BONUSLARI!
             const shooter = this.players.find(pl => pl.id === pr.ownerId);
             let finalDmg = pr.damage || 0;
+            // 🚀 Uçuş mermisi: uzaklaştıkça hasar düşer
+            if (pr.falloff && pr.traveled > FLIGHT.falloffStart) {
+              const t = Math.min(1, (pr.traveled - FLIGHT.falloffStart) / Math.max(1, FLIGHT.range - FLIGHT.falloffStart));
+              finalDmg *= 1 - (1 - FLIGHT.falloffMin) * t;
+            }
             if (pr.kind === 'hook' && (shooter?.combo?.id === 'kanca_pompa' || shooter?.combo?.id === 'kanca_pala')) {
               p.grappleVuln = 2.5;
               this._addFloatText(p.x, p.y - 30, '🪝 KOMBO AÇILDI!', '#ffd166');
@@ -3875,6 +4010,8 @@ export class GameSim {
     p.blindTimer = 0;
     p.submerged = false;
     p.diveCd = 0;
+    p.flyTimer = 0;
+    p.flyBloom = 0;
     p.sniperRefundUsed = false;
     // Yeni kalp = taze 2 item şarjı!
     for (const it of p.items) {
@@ -3982,7 +4119,7 @@ export class GameSim {
     this._addFloatText(z.x, z.y - 16, '🌋 LAV!', '#ff6b35');
     this.onEvent({ type: 'sfx', name: 'shot_heavy' });
     for (const p of this.players) {
-      if (!p.alive) continue;
+      if (!p.alive || p.flyTimer > 0) continue;
       const d = dist(z.x, z.y, p.x, p.y);
       if (d <= z.r + p.r) {
         if (p.submerged) this._surfacePlayer(p, true);
@@ -4288,7 +4425,7 @@ export class GameSim {
 
     // 1. Players vs Tsunami (3 counterplay paths + exposed slam!)
     for (const p of this.players) {
-      if (!p.alive || ts.hitIds.includes(p.id)) continue;
+      if (!p.alive || p.flyTimer > 0 || ts.hitIds.includes(p.id)) continue; // dalga havadakinin altından geçer
       const pAxis = isHoriz ? p.x : p.y;
       if (Math.abs(pAxis - ts.pos) > 44) continue;
       ts.hitIds.push(p.id);
@@ -4385,6 +4522,7 @@ export class GameSim {
     }
     const visMult = this.roundEvent === 'gece_sisi' ? 0.7 : 1.0;
     if (d > ch.vision * visMult) return false;
+    if (viewer.flyTimer > 0) return true; // 🚀 havadan kayaların arkası görünür
     return hasLineOfSight(map, viewer.x, viewer.y, target.x, target.y);
   }
 
@@ -4441,6 +4579,12 @@ export class GameSim {
           bestD = dist(bot.x, bot.y, dec.x, dec.y);
         }
       }
+    }
+
+    // 🚀 Uçan bot: hedefle ~260 px mesafede kal, etrafında dön, kısa seriler halinde sık
+    if (bot.flyTimer > 0) {
+      this._botFlyBrain(bot, lvl, target && target.charId ? target : null, bestD);
+      return;
     }
 
     let mx = 0;
@@ -4502,6 +4646,44 @@ export class GameSim {
     }
 
     this.inputs[bot.id] = { mx: clamp(mx, -1, 1), my: clamp(my, -1, 1), aim: bot.aim };
+  }
+
+  _botFlyBrain(bot, lvl, target, bestD) {
+    const st = bot.botState;
+    let mx = 0;
+    let my = 0;
+    let fh = false;
+    if (target) {
+      const a = angleBetween(bot.x, bot.y, target.x, target.y);
+      bot.aim = this._botAim(bot, target, lvl, FLIGHT.bulletSpeed);
+      if (bestD > 300) { mx = Math.cos(a); my = Math.sin(a); }
+      else if (bestD < 200) { mx = -Math.cos(a); my = -Math.sin(a); }
+      // Hedefin etrafında yay çiz (sabit durup kolay hedef olmasın)
+      mx += Math.cos(a + Math.PI / 2) * st.strafeDir * 0.7;
+      my += Math.sin(a + Math.PI / 2) * st.strafeDir * 0.7;
+      if (Math.random() < 0.006) st.strafeDir *= -1;
+      // Kısa seriler: saçılma açılınca bırak, toparlanınca yeniden bas
+      if (bot.flyBloom < 0.15) st.flyBurst = true;
+      else if (bot.flyBloom > (lvl.smart ? 0.55 : 0.85)) st.flyBurst = false;
+      fh = Boolean(st.flyBurst) && bestD <= FLIGHT.range * 0.92;
+    } else {
+      // Hedef yok: son görülen düşmana ya da merkeze süzül
+      const m = Object.values(st.mem || {})[0];
+      const tx = m ? m.x : WORLD_W / 2;
+      const ty = m ? m.y : WORLD_H / 2;
+      if (dist(bot.x, bot.y, tx, ty) > 60) {
+        const a = angleBetween(bot.x, bot.y, tx, ty);
+        bot.aim = a;
+        mx = Math.cos(a);
+        my = Math.sin(a);
+      }
+    }
+    if (this.storm.active && dist(bot.x, bot.y, this.storm.cx, this.storm.cy) > this.storm.r - 65) {
+      const inward = angleBetween(bot.x, bot.y, this.storm.cx, this.storm.cy);
+      mx += Math.cos(inward) * 2.0;
+      my += Math.sin(inward) * 2.0;
+    }
+    this.inputs[bot.id] = { mx: clamp(mx, -1, 1), my: clamp(my, -1, 1), aim: bot.aim, fh };
   }
 
   // ───────────────────────── 🤖 BOT BEYNİ YARDIMCILARI ─────────────────────────
@@ -5219,6 +5401,8 @@ export class GameSim {
         spaceCd: Number(p.spaceCd.toFixed(1)),
         spaceMaxCd: (p.role === 'hunter' || p.role === 'ffa') ? 2.3 : 4.4,
         submerged: p.submerged,
+        fly: p.flyTimer > 0 ? Number(p.flyTimer.toFixed(1)) : undefined, // 🚀 kalan uçuş süresi
+        fb: p.flyTimer > 0 ? Number(p.flyBloom.toFixed(2)) : undefined, // 🚀 saçılma (nişangâh halkası)
         diveTime: Number(p.diveTime.toFixed(1)),
         diveCd: Number(p.diveCd.toFixed(1)),
         emote: p.emote || null,

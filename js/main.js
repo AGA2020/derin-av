@@ -18,15 +18,16 @@ import {
   FFA_ITEMS,
   ALL_ITEMS,
   SEA_MAPS,
+  FLIGHT,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=12.4';
-import { sfx } from './audio.js?v=12.4';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.4';
-import { GameSim } from './sim.js?v=12.4';
-import { SeaRenderer } from './render.js?v=12.4';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=12.4';
-import { SnapshotInterpolator } from './interp.js?v=12.4';
+} from './data.js?v=12.5';
+import { sfx } from './audio.js?v=12.5';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.5';
+import { GameSim } from './sim.js?v=12.5';
+import { SeaRenderer } from './render.js?v=12.5';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=12.5';
+import { SnapshotInterpolator } from './interp.js?v=12.5';
 import {
   loadProgress,
   saveProgress,
@@ -40,7 +41,7 @@ import {
   rerollQuest,
   dayKey,
   msUntilReset
-} from './progress.js?v=12.4';
+} from './progress.js?v=12.5';
 import {
   FrameStats,
   PingStats,
@@ -51,7 +52,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=12.4';
+} from './netstats.js?v=12.5';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -827,7 +828,8 @@ function startHostTicker() {
       app.sim.setInput(app.myId, {
         mx: mv.mx,
         my: mv.my,
-        aim: Number(app.localAim.toFixed(2))
+        aim: Number(app.localAim.toFixed(2)),
+        fh: isFireHeld()
       });
     }
 
@@ -1265,6 +1267,7 @@ function buildPredCtx(st, me) {
     map: SEA_MAPS[(st.mapIndex || 0) % SEA_MAPS.length],
     ch: CHAR_MAP[me.charId] || CHARACTERS[0],
     lobby: st.phase === 'lobby',
+    fly: (me.fly || 0) > 0,
     breakables: st.breakables || [],
     fallbackMs: estimateMaxSpeed(me, st)
   };
@@ -2111,6 +2114,22 @@ function updateHudFromState(st) {
       $('hud-effects').innerHTML = effList.map(e => `<span class="eff-pill ${e.cls}">${e.txt}</span>`).join('');
     });
 
+    // 🚀 Uçuş süresi çubuğu (son 3 sn yanıp söner) + uçarken item yuvaları kilitli görünür
+    const flying = me.alive && (me.fly || 0) > 0;
+    const flyKey = flying ? me.fly.toFixed(1) : '0';
+    setIfChanged('flight', flyKey, () => {
+      const el = $('hud-flight');
+      if (!el) return;
+      el.classList.toggle('show', flying);
+      el.classList.toggle('ending', flying && me.fly <= 3);
+      document.querySelector('.hud-dock')?.classList.toggle('flying', flying);
+      if (flying) {
+        $('hud-flight-fill').style.width = `${Math.min(100, (me.fly / FLIGHT.duration) * 100)}%`;
+        const hint = app.touchAimMode ? 'NİŞAN PARMAĞIYLA SERİ ATIŞ' : 'SOL TIK BASILI: SERİ ATIŞ';
+        $('hud-flight-text').textContent = `🚀 UÇUŞ ${me.fly.toFixed(1)} sn · ${hint}`;
+      }
+    });
+
     for (let i = 0; i < 2; i++) {
       const it = me.items[i];
       if (!it) continue;
@@ -2865,9 +2884,28 @@ function selectSlot(slotIdx) {
   }
 }
 
+// 🚀 Büyük Hazine uçuşu: kendi oyuncum havada mı?
+function amFlying() {
+  const me = app.liveState?.players?.find(p => p.id === app.myId);
+  return Boolean(me && me.alive && (me.fly || 0) > 0);
+}
+
+// Uçuşta seri atış: masaüstünde sol tık basılı, mobilde nişan parmağı ekranda
+function isFireHeld() {
+  if (!amFlying()) return false;
+  return Boolean(app.fireHeld || (app.touchAimMode && app.touchAimActive));
+}
+
+function setFireHeld(v) {
+  if (app.fireHeld === v) return;
+  app.fireHeld = v;
+  if (app.mode === 'client') sendClientInputNow();
+}
+
 function useSlot(slotIdx) {
   const st = app.liveState;
   if (!isControllablePhase(st)) return;
+  if (amFlying()) return; // uçarken itemler kilitli (sol tık = seri atış)
   sfx.unlock();
   if (app.sim) {
     app.sim.triggerItem(app.myId, slotIdx, app.localAim);
@@ -3045,7 +3083,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=12.4');
+        const mod = await import('./render3d.js?v=12.5');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3082,6 +3120,7 @@ async function setViewMode(mode, silent = false) {
 function useSpace() {
   const st = app.liveState;
   if (!isControllablePhase(st)) return;
+  if (amFlying()) return; // uçarken SPACE kilitli (tahmin de dash yapmasın)
   sfx.unlock();
   if (app.sim) {
     app.sim.triggerSpace(app.myId, app.localAim);
@@ -3181,7 +3220,7 @@ function sendClientInputNow(extra = null) {
   app.net?.send({
     type: 'input',
     // vd/rtt: host lag telafisi — rakipleri ne kadar geriden gördüğüm (ms) ve ping'im
-    input: { mx: mv.mx, my: mv.my, aim: Number(app.localAim.toFixed(2)), seq, vd: Math.round(interp.viewLag || 0), rtt: app.pingMs || 0 },
+    input: { mx: mv.mx, my: mv.my, aim: Number(app.localAim.toFixed(2)), seq, vd: Math.round(interp.viewLag || 0), rtt: app.pingMs || 0, ...(isFireHeld() ? { fh: 1 } : {}) },
     ...(extra || {})
   });
 }
@@ -4252,6 +4291,7 @@ function init() {
           return;
         }
       }
+      if (e.button === 0 && amFlying()) { sfx.unlock(); setFireHeld(true); return; }
       if (e.button === 0) useSlot(app.activeSlot ?? 0);
       if (e.button === 1) { e.preventDefault(); triggerTeamPing(false); }
       if (e.button === 2) useSlot(1);
@@ -4340,6 +4380,9 @@ function init() {
 
   bindGameCanvas($('game-canvas'));
   bindGameCanvas($('game-canvas-3d'));
+  // 🚀 Seri atış bırakma: fare canvas dışında bırakılsa / sekme değişse de dursun
+  window.addEventListener('mouseup', (e) => { if (e.button === 0) setFireHeld(false); });
+  window.addEventListener('blur', () => setFireHeld(false));
 
   requestAnimationFrame(renderLoop);
 }

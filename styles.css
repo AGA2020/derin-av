@@ -4078,3 +4078,39 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .p2d-char, .p2d-crown, .p2d-confetti i { animation: none !important; }
 }
+
+/* === v12.5: BÜYÜK HAZİNE UÇUŞU (süre çubuğu + kilitli item yuvaları) === */
+.hud-flight {
+  display: none;
+  position: relative;
+  width: min(420px, 88vw);
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(30, 16, 4, 0.88);
+  border: 1.5px solid #ffd166;
+  box-shadow: 0 0 18px rgba(255, 183, 3, 0.35), 0 4px 12px rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+}
+.hud-flight.show { display: block; margin-bottom: 54px; }
+.hud-flight-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: linear-gradient(90deg, #f97316, #ffd166);
+  opacity: 0.55;
+  transition: width 0.12s linear;
+}
+.hud-flight-text {
+  position: relative;
+  display: block;
+  text-align: center;
+  line-height: 23px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  color: #fff7d6;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+.hud-flight.ending { animation: hudFlightBlink 0.5s steps(2, start) infinite; border-color: #ef476f; }
+@keyframes hudFlightBlink { to { box-shadow: 0 0 22px rgba(239, 71, 111, 0.75); } }
+.hud-dock.flying .hud-item-slot { opacity: 0.38; filter: grayscale(0.7); }

@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.4';
-import { hasLineOfSight } from './sim.js?v=12.4';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=12.5';
+import { hasLineOfSight } from './sim.js?v=12.5';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -1143,6 +1143,42 @@ export class SeaRenderer {
         ? 0.42
         : ((p.inFog || p.inInk) && me && p.team === me.team ? 0.62 : 1.0);
 
+      const flying = (p.fly || 0) > 0;
+      if (flying) {
+        // 🚀 Uçan oyuncu: suya düşen gölge + yükseltilmiş gövde + roket alevi
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 8, 20, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y + 4, 24, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        if (isMe) {
+          const spread = FLIGHT.spreadMin + (FLIGHT.spreadMax - FLIGHT.spreadMin) * Math.min(1, p.fb || 0);
+          ctx.save();
+          ctx.translate(sp.x, sp.y);
+          ctx.rotate(sp.aim);
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.1)';
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, FLIGHT.range * 0.62, -spread, spread);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        const fy = sp.y - 18;
+        ctx.save();
+        ctx.fillStyle = Math.random() < 0.5 ? '#fde047' : '#fb923c';
+        ctx.beginPath();
+        ctx.ellipse(sp.x, fy + 16, 5, 8 + Math.random() * 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = '16px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🚀', sp.x - 16, fy + 4);
+        ctx.restore();
+        this._drawVessel(ctx, { ...p, x: sp.x, y: fy, aim: sp.aim, isMe, alpha });
+        continue;
+      }
+
       // Aiming indicator for local player (sürpriz çıkış halkası su altındayken görünür!)
       if (isMe) {
         if (p.submerged) {
@@ -2020,7 +2056,14 @@ export class SeaRenderer {
       const a = Math.atan2(pr.vy, pr.vx);
       ctx.rotate(a);
 
-      if (pr.kind === 'harpoon') {
+      if (pr.kind === 'flybullet') {
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-14, 0);
+        ctx.lineTo(4, 0);
+        ctx.stroke();
+      } else if (pr.kind === 'harpoon') {
         ctx.strokeStyle = '#ffd166';
         ctx.lineWidth = 3.5;
         ctx.beginPath();

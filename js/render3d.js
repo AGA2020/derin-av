@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.4';
-import { hasLineOfSight } from './sim.js?v=12.4';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=12.5';
+import { hasLineOfSight } from './sim.js?v=12.5';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -28,6 +28,7 @@ const CHAR_GLB = {
   dalgabinici: { model: 'character-female-c', suitCells: [[1, 1]] }
 };
 const CHAR_GLB_HEIGHT = 36; // dünya birimi (eski prosedürel çar ≈ 33 + şapka)
+const FLY_HEIGHT = 52; // 🚀 Büyük Hazine uçuşunda gövdenin sudan yüksekliği
 
 // SkeletonUtils.clone eşdeğeri: SkinnedMesh'leri kopyanın kendi kemiklerine bağlar
 function cloneSkinned(source) {
@@ -1038,9 +1039,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=12.4'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=12.4'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=12.4'],
+      ['chest', './vendor/models/pirate/chest.glb?v=12.5'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=12.5'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=12.5'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -1272,6 +1273,15 @@ export class SeaRenderer3D {
     this.aimGuideMesh.position.y = 3.2;
     this.aimGuideMesh.visible = false;
     this.fxGroup.add(this.aimGuideMesh);
+
+    // 🚀 Uçuş nişan konisi: mermi saçılması (bloom) büyüdükçe açılır
+    const coneGeo = new THREE.BufferGeometry();
+    coneGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0.5, 1, 0, -0.5], 3));
+    this.flyConeMesh = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({
+      color: '#fde047', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+    }));
+    this.flyConeMesh.visible = false;
+    this.fxGroup.add(this.flyConeMesh);
 
     const diveRingGeo = new THREE.RingGeometry(67, 71, 40);
     diveRingGeo.rotateX(-Math.PI / 2);
@@ -3272,6 +3282,60 @@ export class SeaRenderer3D {
     }
   }
 
+  // 🚀 Uçuş görselleri: sırtta barut fıçısı roketi + alev, suya düşen gölge, elde uçuş tabancası.
+  // İlk uçuşta tembel kurulur; uçmuyorken gizlenir. Uçarken item modelleri gizlenir (itemler kilitli).
+  _syncFlightRig(rig, flying) {
+    if (!flying && !rig.flight) return;
+    if (!rig.flight) {
+      const group = new THREE.Group();
+      let barrel = this.modelsReady ? this._cloneGLB('barrel', 16, 0, 0, '#8b5a2b') : null;
+      if (!barrel) {
+        barrel = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 15, 12), new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.7 }));
+        barrel.position.y = 7.5;
+      }
+      const holder = new THREE.Group();
+      holder.position.set(-11, -7, 0);
+      holder.add(barrel);
+      group.add(holder);
+      const flameMat = new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(4, 14, 10), flameMat);
+      flame.rotation.z = Math.PI;
+      flame.position.set(-11, -14.5, 0);
+      group.add(flame);
+      const flameGlow = this._makeGlowSprite('#fb923c', 30, 0.85);
+      flameGlow.position.set(-11, -12, 0);
+      group.add(flameGlow);
+      rig.body.add(group);
+
+      const shadow = new THREE.Mesh(
+        new THREE.CircleGeometry(24, 24),
+        new THREE.MeshBasicMaterial({ color: '#000814', transparent: true, opacity: 0.32, depthWrite: false })
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 1.4;
+      rig.root.add(shadow);
+
+      const gun = this._createHandheldItem3D('flintlock');
+      rig.rightHand.add(gun);
+      rig.flight = { group, flame, flameGlow, shadow, gun };
+    }
+    const f = rig.flight;
+    f.group.visible = flying;
+    f.shadow.visible = flying;
+    f.gun.visible = flying;
+    if (!flying) return;
+    if (rig.handItem0?.mesh) rig.handItem0.mesh.visible = false;
+    if (rig.handItem1?.mesh) rig.handItem1.mesh.visible = false;
+    if (rig.animParts?.swimCollar) rig.animParts.swimCollar.visible = false;
+    const fl = 0.8 + Math.random() * 0.4;
+    f.flame.scale.set(fl, 0.85 + Math.random() * 0.45, fl);
+    f.flameGlow.scale.setScalar(30 * fl);
+    // Yükseldikçe gölge küçülür ve soluklaşır
+    const h = Math.max(0, Math.min(1, rig.diveY / FLY_HEIGHT));
+    f.shadow.scale.setScalar(1.15 - h * 0.35);
+    f.shadow.material.opacity = 0.34 + (1 - h) * 0.14;
+  }
+
   // El soketlerini (gövde uzayı) kol kemiklerinin uç noktasına taşı
   _glbSyncHands(rig) {
     const g = rig.glb;
@@ -3296,6 +3360,15 @@ export class SeaRenderer3D {
     let base = 'idle';
     let ts = 1;
     let fullBody = false;
+    if (st.flying) {
+      // 🚀 Roketle süzülme: bacaklar sarkık, iki el silahta
+      this._glbPlay(rig, 'base', 'fall', 'noarms', 0.6);
+      this._glbPlay(rig, 'arms', 'holding-both', 'arms', 1);
+      g.mixer.update(dt);
+      g.wrap.position.y += (-13.2 - g.wrap.position.y) * Math.min(1, dt * 10);
+      this._glbSyncHands(rig);
+      return;
+    }
     if (st.stunned) { base = 'emote-no'; ts = 0.7; fullBody = true; }
     else if (st.rooted) { base = 'sprint'; ts = 1.9; fullBody = true; }
     else if (st.blind) { base = 'crouch'; fullBody = true; }
@@ -4210,6 +4283,10 @@ export class SeaRenderer3D {
       const surfCamY = Math.max(22, Math.min(136, 52 + Math.sin(pitch) * 68));
       const subCamY = -11 + Math.sin(pitch) * 14;
       let wantCamY = surfCamY * (1 - subB) + subCamY * subB;
+      // 🚀 Uçarken kamera da yükselir (karakter kadrajda kalır)
+      this._tpsFlyBlend = (this._tpsFlyBlend || 0) + (((me && me.alive && (me.fly || 0) > 0) ? 1 : 0) - (this._tpsFlyBlend || 0)) * Math.min(1, dt * 3.5);
+      const flyB = this._tpsFlyBlend;
+      wantCamY += FLY_HEIGHT * 0.9 * flyB;
 
       let wantCamX = Math.max(26, Math.min(WORLD_W - 26, targetX - fwdX * distBack + rightX * shoulderR));
       let wantCamZ = Math.max(26, Math.min(WORLD_H - 26, targetZ - fwdZ * distBack + rightZ * shoulderR));
@@ -4230,7 +4307,7 @@ export class SeaRenderer3D {
       const lookDist = 380;
       const wantLookX = targetX + fwdX * lookDist + rightX * (shoulderR * 0.3);
       const wantLookZ = targetZ + fwdZ * lookDist + rightZ * (shoulderR * 0.3);
-      const wantLookY = (18 - Math.sin(pitch) * 145) * (1 - subB) + (8 - Math.sin(pitch) * 58) * subB;
+      const wantLookY = (18 - Math.sin(pitch) * 145) * (1 - subB) + (8 - Math.sin(pitch) * 58) * subB + FLY_HEIGHT * 0.35 * flyB;
 
       if (!this._tpsReady) {
         this._tpsCamPos.set(wantCamX, wantCamY, wantCamZ);
@@ -4301,6 +4378,7 @@ export class SeaRenderer3D {
   _syncPlayers(state, players, me, map, dt = 0.016) {
     const aliveIds = new Set();
     let showAim = false;
+    let showFlyCone = false;
     let showDiveRing = false;
 
     for (const p of players) {
@@ -4361,12 +4439,16 @@ export class SeaRenderer3D {
 
       // 🏃 Karada/iskelede dik durup koşma; su üstünde yüzme; su altında süzülme!
       const runBounce = (onLand && spd > 28) ? Math.abs(Math.sin(anim.legPhase || 0)) * 3.0 : 0;
-      const targetY = p.submerged
-        ? -3.2
-        : onLand
-          ? (13.2 + runBounce)
-          : (Math.sin(this.time * 3.8 + sp.x * 0.02) * 1.4) + (riding ? 5 : 0) + (lowHp ? -1.6 : 0);
-      rig.diveY += (targetY - rig.diveY) * 0.25;
+      const flying = (p.fly || 0) > 0;
+      const targetY = flying
+        ? FLY_HEIGHT + Math.sin(this.time * 3.1 + sp.x * 0.02) * 2.5
+        : p.submerged
+          ? -3.2
+          : onLand
+            ? (13.2 + runBounce)
+            : (Math.sin(this.time * 3.8 + sp.x * 0.02) * 1.4) + (riding ? 5 : 0) + (lowHp ? -1.6 : 0);
+      // Havalanma / iniş daha yumuşak süzülsün
+      rig.diveY += (targetY - rig.diveY) * (flying || rig.diveY > 20 ? 0.09 : 0.25);
       const spawnK = anim.spawnT / 0.5;
       rig.body.position.y = rig.diveY - spawnK * spawnK * 14;
       const targetSy = p.submerged ? 0.86 : 1.0;
@@ -4385,6 +4467,7 @@ export class SeaRenderer3D {
 
       // Sync the real 2 items held in the swimmer's right & left hands!
       this._syncHandheldItems(rig, p);
+      this._syncFlightRig(rig, flying);
 
       const prevA = this.prevAim.get(p.id);
       let dAim = 0;
@@ -4413,6 +4496,7 @@ export class SeaRenderer3D {
       else if (dashing) pitch = -0.62;
       else if (riding) pitch = -0.2;
       else pitch = -Math.min(0.14, spd * 0.00045) + (recoil > 0 ? 0.14 : 0) + (lowHp ? 0.1 : 0);
+      if (flying) pitch = -Math.min(0.32, spd * 0.0011); // roketle öne eğilerek süzülür
       pitch += knock * 0.42;
       rig.body.rotation.z = pitch;
 
@@ -4485,7 +4569,7 @@ export class SeaRenderer3D {
         }
       }
       if (rig.glb) {
-        this._updateGlbCharPose(rig, { onLand, spd, stunned, rooted, blind, dashing, riding, castT: anim.castT, knock }, adt);
+        this._updateGlbCharPose(rig, { flying, onLand, spd, stunned, rooted, blind, dashing, riding: riding && !flying, castT: anim.castT, knock }, adt);
       }
       if (ap.stunStars) {
         ap.stunStars.visible = stunned && !p.submerged;
@@ -4546,7 +4630,7 @@ export class SeaRenderer3D {
       if (ap.board) {
         const board = ap.board;
         board.rotation.order = 'YXZ';
-        board.visible = !p.submerged;
+        board.visible = !p.submerged && !flying;
         board.rotation.y = -sp.aim;
         board.rotation.x = riding ? rig.bankAngle * 2.4 : Math.sin(this.time * 3.4 + sp.x * 0.02) * 0.05;
         board.rotation.z = riding ? 0.07 : 0;
@@ -4606,7 +4690,15 @@ export class SeaRenderer3D {
       });
 
       if (me && p.id === me.id) {
-        if (p.submerged) {
+        if (flying) {
+          showFlyCone = true;
+          const spread = FLIGHT.spreadMin + (FLIGHT.spreadMax - FLIGHT.spreadMin) * Math.min(1, p.fb || 0);
+          const coneR = FLIGHT.range * 0.62;
+          this.flyConeMesh.position.set(sp.x, 3.8, sp.y);
+          this.flyConeMesh.rotation.y = -sp.aim;
+          this.flyConeMesh.scale.set(coneR, 1, 2 * coneR * Math.tan(spread));
+          this.flyConeMesh.material.opacity = 0.12 + Math.min(1, p.fb || 0) * 0.1;
+        } else if (p.submerged) {
           showDiveRing = true;
           this.diveRingMesh.position.set(sp.x, 2.5, sp.y);
           this.diveRingMesh.material.color.set(p.diveTime >= 1.0 ? '#ffd166' : '#38bdf8');
@@ -4640,6 +4732,7 @@ export class SeaRenderer3D {
     }
 
     this.aimGuideMesh.visible = showAim;
+    this.flyConeMesh.visible = showFlyCone;
     this.diveRingMesh.visible = showDiveRing;
 
     for (const [id, rig] of this.playerRigs.entries()) {
@@ -4708,6 +4801,25 @@ export class SeaRenderer3D {
         const col = pr.color || '#ffd166';
         const g = new THREE.Group();
 
+        if (pr.kind === 'flybullet') {
+          // 🚀 Uçuş tabancası izli mermisi: ince sarı çizgi + küçük parıltı, yüksekten süzülerek iner
+          const tracer = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.1, 1.1, 22, 6),
+            new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending })
+          );
+          tracer.rotation.z = Math.PI / 2;
+          tracer.position.x = -8;
+          g.add(tracer);
+          g.add(this._makeGlowSprite(col, 18, 0.9));
+          g.userData.sx = pr.x; g.userData.sy = pr.y;
+          this.dynamicGroup.add(g);
+          this.projMeshes.set(pr.id, g);
+          m = g;
+        }
+      }
+      if (!m) {
+        const col = pr.color || '#ffd166';
+        const g = new THREE.Group();
         let head;
         if (pr.kind === 'harpoon' || pr.kind === 'hook') {
           head = new THREE.Mesh(
@@ -4745,7 +4857,12 @@ export class SeaRenderer3D {
         this.projMeshes.set(pr.id, g);
         m = g;
       }
-      m.position.set(pr.x, 11, pr.y);
+      let prY = 11;
+      if (pr.kind === 'flybullet' && m.userData.sx !== undefined) {
+        const trav = Math.hypot(pr.x - m.userData.sx, pr.y - m.userData.sy);
+        prY = 11 + (FLY_HEIGHT * 0.8 - 11) * Math.max(0, 1 - trav / 260);
+      }
+      m.position.set(pr.x, prY, pr.y);
       m.rotation.y = -Math.atan2(pr.vy || 0, pr.vx || 1);
     }
     for (const [id, m] of this.projMeshes.entries()) {
@@ -6204,7 +6321,7 @@ export class SeaRenderer3D {
       if (!p.alive) continue;
       if (!this._canViewerSee(me, p, map, state.roundEvent)) continue;
       const sp = this.smoothPos.get(p.id) || p;
-      const scr = this._worldToScreen(sp.x, p.submerged ? 14 : 52, sp.y);
+      const scr = this._worldToScreen(sp.x, p.submerged ? 14 : 52 + Math.max(0, this.playerRigs.get(p.id)?.diveY || 0), sp.y);
       if (!scr.inFront) continue;
 
       const x = scr.x;
