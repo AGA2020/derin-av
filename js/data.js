@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.0';
+export const GAME_VERSION = 'v13.1';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -111,6 +111,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.1',
+    notes: [
+      '⚡ FPS İYİLEŞTİRMESİ (GERÇEK 3D):',
+      '  • Patlama, duman, köpük ve sıçrama efektleri artık yeniden kullanılıyor: yoğun çatışmadaki ani takılmalar azaldı.',
+      '  • Mermiler ve kanca halatı her atışta yeni grafik verisi yaratmıyor.',
+      '  • Gölgeler her kare yerine 2 karede bir güncelleniyor (fark edilmez, ekran kartını rahatlatır).',
+      '  • Ultra kalitede yüksek çözünürlüklü ekranlarda çizim çözünürlüğü biraz düşürüldü (göze neredeyse aynı, daha akıcı).',
+      '  • 📊 Ölçüm panelinde (I tuşu) çizim ve ekran kartı sayaçları: FPS düşükse sebebi görmek için.'
+    ]
+  },
   {
     ver: 'v13.0',
     notes: [

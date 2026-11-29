@@ -25,7 +25,7 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.0';
+} from './data.js?v=13.1';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.

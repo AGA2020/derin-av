@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=13.0';
-import { hasLineOfSight } from './sim.js?v=13.0';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=13.1';
+import { hasLineOfSight } from './sim.js?v=13.1';
 
 // 🎥 Gerçek 3D (TPS) kamera mesafe modları
 // 💰 Sandık Baskını takım renkleri (lobideki Takım A ALTIN / Takım B TURKUAZ ile aynı)
@@ -790,6 +790,7 @@ export class SeaRenderer3D {
     });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false; // gölge güncellemesi _tickShadowMap'te (2 karede bir)
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
@@ -969,6 +970,9 @@ export class SeaRenderer3D {
     this.diveRingMesh = null;
 
     this.particles = [];
+    this._fxPool = {}; // efekt türü → gizli, yeniden kullanılmaya hazır mesh'ler
+    this._projCache = new Map(); // mermi geometri/materyalleri (paylaşılan, silinmez)
+    this.frameStats = { calls: 0, tris: 0, geos: 0, texs: 0, progs: 0, particles: 0, shadow: false, cpuMs: 0 };
     this._sharedGeo = {
       sphere: new THREE.SphereGeometry(1, 10, 8),
       plane: new THREE.PlaneGeometry(1, 1),
@@ -1020,7 +1024,8 @@ export class SeaRenderer3D {
       this.oceanUniforms.uWaterDetail.value = 0.55;
       this.oceanUniforms.uWaveScale.value = 0.92;
     } else {
-      this.renderer.setPixelRatio(Math.min(dpr, 1.85));
+      // 1.85 → 1.5: ölçümde 1.85'te GPU süresi %37 daha uzundu; yüksek DPI ekranda fark gözle zor seçilir (MSAA da açık)
+      this.renderer.setPixelRatio(Math.min(dpr, 1.5));
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
       this.maxParticles = 220;
@@ -1053,9 +1058,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=13.0'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=13.0'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=13.0'],
+      ['chest', './vendor/models/pirate/chest.glb?v=13.1'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=13.1'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=13.1'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -1243,6 +1248,21 @@ export class SeaRenderer3D {
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(size, size, 1);
+    return sp;
+  }
+
+  // Mermi parıltısı: _makeGlowSprite ile aynı görünüm, ama materyal renk+opaklığa göre paylaşılır
+  _projGlow(color, size, opacity) {
+    const mat = this._sharedMat(`glow:${color}:${opacity}`, () => new THREE.SpriteMaterial({
+      map: this.glowTex,
+      color,
+      transparent: true,
+      opacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
     const sp = new THREE.Sprite(mat);
     sp.scale.set(size, size, 1);
     return sp;
@@ -3686,19 +3706,60 @@ export class SeaRenderer3D {
   // ============================================================
   // 🎆 3D PARTICLES: V-WAKES, MUZZLE SMOKE, SPLASHES & SINKING SHIPS!
   // ============================================================
+  // ♻️ Efekt havuzu: partikül mesh'i + materyali ölünce saklanır, sonraki efektte yeniden kullanılır.
+  // Eskiden her kıvılcım/duman yeni bir materyal yaratıp ömrü bitince dispose ediyordu (çatışmada ~50/sn):
+  // bu hem çöp toplama takılması yapıyor hem de bir türün son materyali silinince shader'ı GPU'dan
+  // atıp sonraki patlamada yeniden derletiyordu.
+  _fxAcquire(key, geo, matOpts, color, opacity) {
+    const pool = this._fxPool[key] || (this._fxPool[key] = []);
+    let m = pool.pop();
+    if (!m) {
+      m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, ...matOpts }));
+      m.userData.fxKey = key;
+      this.fxGroup.add(m);
+    }
+    m.visible = true;
+    m.material.color.set(color);
+    m.material.opacity = opacity;
+    m.rotation.set(0, 0, 0);
+    m.scale.set(1, 1, 1);
+    return m;
+  }
+
+  // Paylaşılan geometri/materyal önbelleği (mermiler, enkaz): bir kez yaratılır, _disposeObject onları atlar
+  _sharedAsset(key, make) {
+    let v = this._projCache.get(key);
+    if (!v) {
+      v = make();
+      v.userData.shared = true;
+      this._projCache.set(key, v);
+    }
+    return v;
+  }
+
+  _sharedMat(key, make) { return this._sharedAsset('m:' + key, make); }
+  _sharedGeom(key, make) { return this._sharedAsset('g:' + key, make); }
+
+  _fxRelease(m) {
+    const pool = this._fxPool[m.userData.fxKey];
+    if (pool && pool.length < 160) {
+      m.visible = false;
+      pool.push(m);
+    } else {
+      this.fxGroup.remove(m);
+      m.material.dispose();
+    }
+  }
+
   _spawnBurst(x, z, color, count = 8, spread = 90, upBoost = 65) {
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= this.maxParticles) break;
       const a = Math.random() * Math.PI * 2;
       const spd = spread * (0.35 + Math.random() * 0.85);
-      const m = new THREE.Mesh(
-        this._sharedGeo.sphere,
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 })
-      );
+      const m = this._fxAcquire('spark', this._sharedGeo.sphere, {}, color, 0.9);
       const sz = 2.4 + Math.random() * 3.4;
       m.scale.setScalar(sz);
       m.position.set(x, 7 + Math.random() * 6, z);
-      this.fxGroup.add(m);
       this.particles.push({
         mesh: m,
         vx: Math.cos(a) * spd,
@@ -3716,13 +3777,9 @@ export class SeaRenderer3D {
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= this.maxParticles) break;
       const a = Math.random() * Math.PI * 2;
-      const m = new THREE.Mesh(
-        this._sharedGeo.sphere,
-        new THREE.MeshBasicMaterial({ color: '#f1f5f9', transparent: true, opacity: 0.55, depthWrite: false })
-      );
+      const m = this._fxAcquire('smoke', this._sharedGeo.sphere, { depthWrite: false }, '#f1f5f9', 0.55);
       m.scale.setScalar(5 + Math.random() * 4);
       m.position.set(x + Math.cos(a) * 6, 12, z + Math.sin(a) * 6);
-      this.fxGroup.add(m);
       this.particles.push({
         mesh: m,
         vx: Math.cos(a) * 26,
@@ -3738,13 +3795,9 @@ export class SeaRenderer3D {
 
   _spawnShockRing(x, z, color = '#ffffff', startR = 12, endR = 95, dur = 0.5) {
     if (this.particles.length >= this.maxParticles) return;
-    const m = new THREE.Mesh(
-      this._sharedGeo.ring,
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
-    );
+    const m = this._fxAcquire('shock', this._sharedGeo.ring, { side: THREE.DoubleSide, depthWrite: false }, color, 0.78);
     m.position.set(x, 2.2, z);
     m.scale.setScalar(startR);
-    this.fxGroup.add(m);
     this.particles.push({
       mesh: m,
       startR,
@@ -3761,14 +3814,10 @@ export class SeaRenderer3D {
     const fast = Math.min(1.45, Math.max(0.75, spd / 185));
     for (const side of [-1, 1]) {
       const a = aim + Math.PI + side * 0.36;
-      const m = new THREE.Mesh(
-        this._sharedGeo.plane,
-        new THREE.MeshBasicMaterial({ map: this.wakeTex, color: '#e8fbff', transparent: true, opacity: 0.48, depthWrite: false })
-      );
+      const m = this._fxAcquire('foam', this._sharedGeo.plane, { map: this.wakeTex, depthWrite: false }, '#e8fbff', 0.48);
       m.rotation.y = -a;
       m.scale.set(22 * fast, 1, 11 * fast);
       m.position.set(x - Math.cos(aim) * 19 + Math.cos(a) * 6, 1.9, z - Math.sin(aim) * 19 + Math.sin(a) * 6);
-      this.fxGroup.add(m);
       this.particles.push({
         mesh: m,
         vx: Math.cos(a) * 28,
@@ -3786,18 +3835,10 @@ export class SeaRenderer3D {
 
   _spawnDamageSmoke(x, z, critical = false) {
     if (this.particles.length >= this.maxParticles) return;
-    const m = new THREE.Mesh(
-      this._sharedGeo.sphere,
-      new THREE.MeshBasicMaterial({
-        color: critical ? '#334155' : '#64748b',
-        transparent: true,
-        opacity: critical ? 0.56 : 0.42,
-        depthWrite: false
-      })
-    );
+    const m = this._fxAcquire('smoke', this._sharedGeo.sphere, { depthWrite: false },
+      critical ? '#334155' : '#64748b', critical ? 0.56 : 0.42);
     m.scale.setScalar(critical ? 5.2 : 3.8);
     m.position.set(x + (Math.random() - 0.5) * 10, 14, z + (Math.random() - 0.5) * 10);
-    this.fxGroup.add(m);
     this.particles.push({
       mesh: m,
       vx: (Math.random() - 0.5) * 16,
@@ -3824,13 +3865,9 @@ export class SeaRenderer3D {
   // 🌊 Wind-Waker style rising 3D splash plume cone!
   _spawnSplashPlume(x, z, color = '#e0f7ff', scale = 1.0) {
     if (this.particles.length >= this.maxParticles) return;
-    const m = new THREE.Mesh(
-      this._sharedGeo.cone,
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, depthWrite: false })
-    );
+    const m = this._fxAcquire('plume', this._sharedGeo.cone, { depthWrite: false }, color, 0.72);
     m.position.set(x, 6, z);
     m.scale.set(10 * scale, 16 * scale, 10 * scale);
-    this.fxGroup.add(m);
     this.particles.push({
       mesh: m,
       baseScale: scale,
@@ -3846,14 +3883,14 @@ export class SeaRenderer3D {
     for (let i = 0; i < count; i++) {
       if (this.debrisPlanks.length >= 26) {
         const old = this.debrisPlanks.shift();
-        this.fxGroup.remove(old.mesh);
-        old.mesh.material.dispose?.();
+        this.fxGroup.remove(old.mesh); // materyal paylaşılan → dispose yok
       }
       const a = (i / count) * Math.PI * 2 + Math.random() * 0.8;
       const spd = 45 + Math.random() * 55;
       const m = new THREE.Mesh(
         this._sharedGeo.box,
-        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#92400e' : '#b45309', roughness: 0.82 })
+        this._sharedMat(i % 2 === 0 ? 'plankA' : 'plankB',
+          () => new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#92400e' : '#b45309', roughness: 0.82 }))
       );
       m.scale.set(11 + Math.random() * 6, 2.2, 3.6 + Math.random() * 2);
       m.position.set(x + Math.cos(a) * 10, 2.2, z + Math.sin(a) * 10);
@@ -3899,8 +3936,7 @@ export class SeaRenderer3D {
       const pt = this.particles[i];
       pt.life -= dt;
       if (pt.life <= 0) {
-        this.fxGroup.remove(pt.mesh);
-        pt.mesh.material.dispose?.();
+        this._fxRelease(pt.mesh);
         this.particles.splice(i, 1);
         continue;
       }
@@ -3966,7 +4002,6 @@ export class SeaRenderer3D {
       dp.life -= dt;
       if (dp.life <= 0) {
         this.fxGroup.remove(dp.mesh);
-        dp.mesh.material.dispose?.();
         this.debrisPlanks.splice(i, 1);
         continue;
       }
@@ -3993,6 +4028,7 @@ export class SeaRenderer3D {
   // 🎬 MAIN RENDER LOOP
   // ============================================================
   render(state, myId, dt, localAim, localPred, touchJoy = null, tpsCfg = null) {
+    const t0 = performance.now();
     this.resize();
     this.time += dt;
     if (!state) return;
@@ -4433,8 +4469,34 @@ export class SeaRenderer3D {
 
     this._stepParticles(dt);
 
+    this._tickShadowMap();
     this.renderer.render(this.scene, this.camera);
     this._renderOverlay2D(state, players, me, map, touchJoy);
+    this._recordFrameStats(t0);
+  }
+
+  // 🌗 Gölge haritası her kare değil, 2 karede bir yeniden çizilir (sahnenin tamamı güneşten bir kez daha
+  // render ediliyordu). Gemiler kare başına birkaç piksel kaydığı için 1 karelik gölge gecikmesi fark edilmez.
+  _tickShadowMap() {
+    const sm = this.renderer.shadowMap;
+    if (!sm.enabled) return;
+    this._shadowFrame = (this._shadowFrame || 0) + 1;
+    if (this._shadowFrame % 2 === 0) sm.needsUpdate = true;
+  }
+
+  // 📊 Ölçüm paneli (I tuşu) için çizim istatistikleri: çağrı/üçgen sayısı, GPU belleği, render'ın CPU süresi
+  _recordFrameStats(t0) {
+    const info = this.renderer.info;
+    const s = this.frameStats;
+    s.calls = info.render.calls;
+    s.tris = info.render.triangles;
+    s.geos = info.memory.geometries;
+    s.texs = info.memory.textures;
+    s.progs = info.programs ? info.programs.length : 0;
+    s.particles = this.particles.length;
+    s.shadow = this.renderer.shadowMap.enabled;
+    const ms = performance.now() - t0;
+    s.cpuMs = s.cpuMs ? s.cpuMs * 0.92 + ms * 0.08 : ms;
   }
 
   _syncPlayers(state, players, me, map, dt = 0.016) {
@@ -4833,13 +4895,8 @@ export class SeaRenderer3D {
 
   _syncProjectiles(projectiles, players = []) {
     const seen = new Set();
-    // Clear previous frame grapple ropes
-    for (const r of this.hookRopes) {
-      this.dynamicGroup.remove(r);
-      r.geometry?.dispose?.();
-      r.material?.dispose?.();
-    }
-    this.hookRopes = [];
+    // 🪝 Kanca halatları: her kare yeni geometri+materyal yaratmak yerine kalıcı çizgiler, uçları yerinde güncellenir
+    let ropeCount = 0;
 
     for (const pr of projectiles) {
       seen.add(pr.id);
@@ -4847,15 +4904,22 @@ export class SeaRenderer3D {
       if (pr.kind === 'hook' && pr.ownerId) {
         const ownerPos = this.smoothPos.get(pr.ownerId) || players.find(pl => pl.id === pr.ownerId);
         if (ownerPos) {
-          const pts = [
-            new THREE.Vector3(ownerPos.x, 12, ownerPos.y),
-            new THREE.Vector3(pr.x, 11, pr.y)
-          ];
-          const rGeo = new THREE.BufferGeometry().setFromPoints(pts);
-          const rMat = new THREE.LineBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.85 });
-          const line = new THREE.Line(rGeo, rMat);
-          this.dynamicGroup.add(line);
-          this.hookRopes.push(line);
+          let line = this.hookRopes[ropeCount];
+          if (!line) {
+            const rGeo = new THREE.BufferGeometry();
+            rGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+            line = new THREE.Line(rGeo, this._sharedMat('hookRope',
+              () => new THREE.LineBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.85 })));
+            line.frustumCulled = false; // uçlar her kare değişiyor, sınır küresi hesaplamayalım
+            this.dynamicGroup.add(line);
+            this.hookRopes.push(line);
+          }
+          const pos = line.geometry.attributes.position;
+          pos.setXYZ(0, ownerPos.x, 12, ownerPos.y);
+          pos.setXYZ(1, pr.x, 11, pr.y);
+          pos.needsUpdate = true;
+          line.visible = true;
+          ropeCount++;
         }
       }
       let m = this.projMeshes.get(pr.id);
@@ -4866,13 +4930,13 @@ export class SeaRenderer3D {
         if (pr.kind === 'flybullet') {
           // 🚀 Uçuş tabancası izli mermisi: ince sarı çizgi + küçük parıltı, yüksekten süzülerek iner
           const tracer = new THREE.Mesh(
-            new THREE.CylinderGeometry(1.1, 1.1, 22, 6),
-            new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending })
+            this._sharedGeom('flyTracer', () => new THREE.CylinderGeometry(1.1, 1.1, 22, 6)),
+            this._sharedMat('flyTracer', () => new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending }))
           );
           tracer.rotation.z = Math.PI / 2;
           tracer.position.x = -8;
           g.add(tracer);
-          g.add(this._makeGlowSprite(col, 18, 0.9));
+          g.add(this._projGlow(col, 18, 0.9));
           g.userData.sx = pr.x; g.userData.sy = pr.y;
           this.dynamicGroup.add(g);
           this.projMeshes.set(pr.id, g);
@@ -4882,37 +4946,32 @@ export class SeaRenderer3D {
       if (!m) {
         const col = pr.color || '#ffd166';
         const g = new THREE.Group();
+        // Geometri/materyal mermi türü + renge göre paylaşılır: her atışta GPU'ya yeni tampon yüklenmez,
+        // mermi yok olunca da dispose edilmez (bkz. _sharedAsset)
+        const headMat = this._sharedMat('projHead:' + col, () => new THREE.MeshBasicMaterial({ color: col }));
         let head;
         if (pr.kind === 'harpoon' || pr.kind === 'hook') {
-          head = new THREE.Mesh(
-            new THREE.CylinderGeometry(2.4, 3.6, 28, 8),
-            new THREE.MeshBasicMaterial({ color: col })
-          );
+          head = new THREE.Mesh(this._sharedGeom('harpoon', () => new THREE.CylinderGeometry(2.4, 3.6, 28, 8)), headMat);
           head.rotation.z = Math.PI / 2;
         } else if (pr.kind === 'net' || pr.kind === 'electric_net') {
-          head = new THREE.Mesh(
-            new THREE.TorusGeometry(12, 2.6, 8, 16),
-            new THREE.MeshBasicMaterial({ color: col })
-          );
+          head = new THREE.Mesh(this._sharedGeom('net', () => new THREE.TorusGeometry(12, 2.6, 8, 16)), headMat);
           head.rotation.x = Math.PI / 2;
         } else {
-          head = new THREE.Mesh(
-            new THREE.SphereGeometry(pr.r ? pr.r * 1.05 : 7, 10, 8),
-            new THREE.MeshBasicMaterial({ color: col })
-          );
+          const rad = Math.round((pr.r ? pr.r * 1.05 : 7) * 4) / 4;
+          head = new THREE.Mesh(this._sharedGeom('ball:' + rad, () => new THREE.SphereGeometry(rad, 10, 8)), headMat);
         }
         g.add(head);
 
         const trailLen = pr.firearm ? 56 : 34;
         const trail = new THREE.Mesh(
-          new THREE.ConeGeometry(pr.firearm ? 5.0 : 3.6, trailLen, 8),
-          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, depthWrite: false })
+          this._sharedGeom(pr.firearm ? 'trailFire' : 'trail', () => new THREE.ConeGeometry(pr.firearm ? 5.0 : 3.6, trailLen, 8)),
+          this._sharedMat('projTrail:' + col, () => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, depthWrite: false }))
         );
         trail.rotation.z = Math.PI / 2;
         trail.position.x = -trailLen * 0.55;
         g.add(trail);
 
-        const glow = this._makeGlowSprite(col, pr.firearm ? 44 : 30, pr.firearm ? 0.85 : 0.65);
+        const glow = this._projGlow(col, pr.firearm ? 44 : 30, pr.firearm ? 0.85 : 0.65);
         g.add(glow);
 
         this.dynamicGroup.add(g);
@@ -4927,6 +4986,7 @@ export class SeaRenderer3D {
       m.position.set(pr.x, prY, pr.y);
       m.rotation.y = -Math.atan2(pr.vy || 0, pr.vx || 1);
     }
+    for (let i = ropeCount; i < this.hookRopes.length; i++) this.hookRopes[i].visible = false;
     for (const [id, m] of this.projMeshes.entries()) {
       if (!seen.has(id)) {
         this._removeFrom(this.dynamicGroup, m);
@@ -5925,6 +5985,7 @@ export class SeaRenderer3D {
     this.camera.position.set(lookX + Math.sin(this.time * 0.14) * 190, 295, lookZ + 410);
     this.camera.lookAt(lookX, 18, lookZ - 50);
     if (this.octx) this.octx.clearRect(0, 0, this.viewW, this.viewH);
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
     this.dynamicGroup.visible = true;
   }
@@ -6245,6 +6306,7 @@ export class SeaRenderer3D {
     this.fxGroup.visible = false;
     if (this.underwaterCeiling) this.underwaterCeiling.visible = false;
     v.group.visible = true;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
     v.group.visible = false;
     this.dynamicGroup.visible = true;
@@ -7170,6 +7232,10 @@ export class SeaRenderer3D {
     this._clearGroup(this.ultraDecorGroup);
     this._clearGroup(this.dynamicGroup);
     this._clearGroup(this.fxGroup);
+    for (const v of this._projCache.values()) v.dispose?.();
+    this._projCache.clear();
+    this._fxPool = {};
+    this.hookRopes = [];
     this.skyDome?.geometry?.dispose?.();
     this.skyDome?.material?.dispose?.();
     this.oceanMat?.dispose?.();

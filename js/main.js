@@ -23,13 +23,13 @@ import {
   getComboPartners,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.0';
-import { sfx } from './audio.js?v=13.0';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.0';
-import { GameSim } from './sim.js?v=13.0';
-import { SeaRenderer } from './render.js?v=13.0';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.0';
-import { SnapshotInterpolator } from './interp.js?v=13.0';
+} from './data.js?v=13.1';
+import { sfx } from './audio.js?v=13.1';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.1';
+import { GameSim } from './sim.js?v=13.1';
+import { SeaRenderer } from './render.js?v=13.1';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.1';
+import { SnapshotInterpolator } from './interp.js?v=13.1';
 import {
   loadProgress,
   saveProgress,
@@ -43,7 +43,7 @@ import {
   rerollQuest,
   dayKey,
   msUntilReset
-} from './progress.js?v=13.0';
+} from './progress.js?v=13.1';
 import {
   FrameStats,
   PingStats,
@@ -54,7 +54,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.0';
+} from './netstats.js?v=13.1';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -3253,7 +3253,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.0');
+        const mod = await import('./render3d.js?v=13.1');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3564,6 +3564,11 @@ function renderNetStats(now) {
     if (guests.length) rows.push(`<div class="ns-sub">Misafirler <small>(ping · fps · paket yetişmedi)</small></div>${guests.join('')}`);
   }
   rows.push(statRow('🖥️ FPS', 'fps', m.fps, `${fmt(m.fps, 0)} <small>en kötü kare ${fmt(m.worstFrame, 0, ' ms')}</small>`));
+  const fs = app.viewMode === '3d' ? app.renderer3d?.frameStats : null;
+  if (fs && fs.calls > 0) {
+    rows.push(statRow('🎨 Çizim', null, fs.calls, `${fs.calls} çağrı · ${fmt(fs.tris / 1000, 0, 'k')} üçgen <small>CPU ${fmt(fs.cpuMs, 1, ' ms')}</small>`));
+    rows.push(statRow('🧱 GPU', null, fs.geos, `<small>${fs.geos} geo · ${fs.texs} doku · ${fs.progs} shader · ${fs.particles} partikül · gölge ${fs.shadow ? 'açık' : 'kapalı'} · ${app.gfxQuality}</small>`));
+  }
   const dx = m.role === 'offline' ? { level: 'na', text: 'Çevrimdışı — ağ ölçümü yok' } : diagnose(m);
   el.innerHTML = `
     <div class="ns-title">📊 Ölçüm <small>${m.role === 'host' ? 'KURUCU' : m.role === 'client' ? 'MİSAFİR' : ''} · ${GAME_VERSION} · I ile kapat</small></div>
