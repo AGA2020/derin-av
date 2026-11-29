@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.6';
+export const GAME_VERSION = 'v12.7';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -111,6 +111,18 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.7',
+    notes: [
+      '🔊 GERÇEK DARBE SESLERİ:',
+      '  • İsabetler artık gerçek kayıtlı yumruk/darbe sesiyle duyulur — her vuruşta 5 farklı ses, tonu hafif değişir.',
+      '  • 🛶 Ağır Kürek gerçek tahta darbesi, 🛡️ savuşturma metal çınlaması, 🪤 tuzak metal kapanma sesi çıkarır.',
+      '  • 💥 Ağır atışlar ve ağır isabetler daha tok vurur; 🌊 tsunami çarpması ve batış tahta kırılmasıyla duyulur.',
+      '  • Aynı anda yağan isabetler (saçma, sekme) üst üste binip kulak tırmalamaz.',
+      '  • Ses dosyalarını açamayan eski tarayıcılarda eski sesler çalmaya devam eder.',
+      '🎨 Sesler: Kenney Impact Sounds (CC0).'
+    ]
+  },
   {
     ver: 'v12.6',
     notes: [

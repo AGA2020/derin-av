@@ -1,4 +1,21 @@
-// Procedural Web Audio API SFX Engine (harici ses dosyası gerektirmez)
+// Procedural Web Audio API SFX Engine + 🔊 Gerçek darbe kayıtları (Kenney Impact Sounds, CC0)
+// Kayıtlar yüklenemezse (ör. .ogg çözemeyen eski Safari) her ses eski sentez haliyle çalmaya devam eder.
+
+const SAMPLE_BASE = './vendor/sfx/impact/';
+const variants = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}_00${i}.ogg`);
+const SAMPLE_GAIN = 0.5;
+// mode 'replace': kayıt çalarsa sentez susar · mode 'layer': kayıt sentezin üstüne eklenir (gövde + gerçek darbe)
+const SAMPLE_MAP = {
+  hit: { files: variants('impactPunch_medium', 5), vol: 0.42, mode: 'replace' },
+  shot_heavy: { files: variants('impactPunch_heavy', 5), vol: 0.6, mode: 'layer' },
+  oar_whack: { files: variants('impactWood_heavy', 5), vol: 1.35, mode: 'replace' },
+  parry: { files: variants('impactMetal_heavy', 3), vol: 0.75, mode: 'layer' },
+  trap: { files: variants('impactPlate_heavy', 3), vol: 0.7, mode: 'layer' },
+  sink: { files: variants('impactPlank_medium', 3), vol: 0.85, mode: 'layer' },
+  tsunamiHit: { files: variants('impactWood_heavy', 5), vol: 0.95, mode: 'layer' }
+};
+// Aynı karede yağan isabetler (saçma, sekme) üst üste binip kulak tırmalamasın
+const SAMPLE_MIN_GAP_MS = 45;
 
 class SoundEngine {
   constructor() {
@@ -10,6 +27,46 @@ class SoundEngine {
     this._musicStep = 0;
     this._musicTimer = null;
     this._ambNodes = null;
+    this._samples = null; // dosya adı -> AudioBuffer
+    this._lastSample = {};
+    this._lastSampleAt = {};
+  }
+
+  // 🔊 Darbe kayıtlarını arka planda indir & çöz (ilk etkileşimde bir kez)
+  _loadSamples() {
+    if (this._samples || !this.ctx || typeof fetch !== 'function') return;
+    this._samples = new Map();
+    const files = [...new Set(Object.values(SAMPLE_MAP).flatMap(e => e.files))];
+    for (const f of files) {
+      fetch(SAMPLE_BASE + f)
+        .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+        .then(ab => new Promise((res, rej) => this.ctx.decodeAudioData(ab, res, rej)))
+        .then(buf => this._samples.set(f, buf))
+        .catch(() => {}); // çözülemezse sentez yedeği çalar
+    }
+  }
+
+  // true: kayıt çaldı (veya az önce çaldığı için bu sefer sessiz geçildi) · false: kayıt yok, sentez çalsın
+  _playSample(type, vol) {
+    const ent = SAMPLE_MAP[type];
+    if (!ent || !this._samples) return false;
+    const ready = ent.files.filter(f => this._samples.has(f));
+    if (!ready.length) return false;
+    const nowMs = performance.now();
+    if (nowMs - (this._lastSampleAt[type] || 0) < SAMPLE_MIN_GAP_MS) return true;
+    this._lastSampleAt[type] = nowMs;
+    let i = Math.floor(Math.random() * ready.length);
+    if (ready.length > 1 && ready[i] === this._lastSample[type]) i = (i + 1) % ready.length;
+    const pick = ready[i];
+    this._lastSample[type] = pick;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this._samples.get(pick);
+    src.playbackRate.value = 0.93 + Math.random() * 0.14; // her vuruş biraz farklı tınlasın
+    const g = this.ctx.createGain();
+    g.gain.value = SAMPLE_GAIN * ent.vol * (vol / 0.6);
+    src.connect(g).connect(this.ctx.destination);
+    src.start();
+    return true;
   }
 
   unlock() {
@@ -23,6 +80,7 @@ class SoundEngine {
     if (this.ambientOn && !this.muted && !this._ambNodes) {
       this._startOceanAmbient();
     }
+    this._loadSamples();
     this._syncMusicLoop();
   }
 
@@ -161,6 +219,8 @@ class SoundEngine {
     const now = this.ctx.currentTime;
 
     try {
+      const ent = SAMPLE_MAP[type];
+      if (ent && this._playSample(type, vol) && ent.mode === 'replace') return;
       switch (type) {
         case 'shot_heavy': {
           // Gemi Pompalısı / Zıpkın Topu (tek kullanımlık büyük patlama)

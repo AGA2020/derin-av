@@ -21,13 +21,13 @@ import {
   FLIGHT,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=12.6';
-import { sfx } from './audio.js?v=12.6';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.6';
-import { GameSim } from './sim.js?v=12.6';
-import { SeaRenderer } from './render.js?v=12.6';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=12.6';
-import { SnapshotInterpolator } from './interp.js?v=12.6';
+} from './data.js?v=12.7';
+import { sfx } from './audio.js?v=12.7';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.7';
+import { GameSim } from './sim.js?v=12.7';
+import { SeaRenderer } from './render.js?v=12.7';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=12.7';
+import { SnapshotInterpolator } from './interp.js?v=12.7';
 import {
   loadProgress,
   saveProgress,
@@ -41,7 +41,7 @@ import {
   rerollQuest,
   dayKey,
   msUntilReset
-} from './progress.js?v=12.6';
+} from './progress.js?v=12.7';
 import {
   FrameStats,
   PingStats,
@@ -52,7 +52,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=12.6';
+} from './netstats.js?v=12.7';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -3197,7 +3197,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=12.6');
+        const mod = await import('./render3d.js?v=12.7');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
