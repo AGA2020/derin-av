@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.1';
+export const GAME_VERSION = 'v12.2';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -27,7 +27,13 @@ export const BOAT_SKINS = [
   { id: 'emerald', name: 'Zümrüt', icon: '🐉', hull: '#22c55e', wake: '125, 250, 175' },
   { id: 'galaksi', name: 'Derin Uzay', icon: '🌌', hull: '#6366f1', wake: '165, 180, 255', lockedBy: 'win_5' },
   { id: 'altin_ejder', name: 'Altın Ejderha', icon: '🐲', hull: '#f59e0b', wake: '254, 240, 138', lockedBy: 'sinks_50' },
-  { id: 'kraken_mor', name: 'Kraken Zırhı', icon: '🐙', hull: '#d946ef', wake: '240, 171, 252', lockedBy: 'kraken_slayer' }
+  { id: 'kraken_mor', name: 'Kraken Zırhı', icon: '🐙', hull: '#d946ef', wake: '240, 171, 252', lockedBy: 'kraken_slayer' },
+  // 📈 Kaptan Seviyesi ödülleri
+  { id: 'gun_batimi', name: 'Gün Batımı', icon: '🌅', hull: '#fb923c', wake: '255, 190, 140', lockedByLevel: 4 },
+  { id: 'buz_kristali', name: 'Buz Kristali', icon: '❄️', hull: '#7dd3fc', wake: '225, 245, 255', lockedByLevel: 8 },
+  { id: 'obsidyen', name: 'Obsidyen', icon: '🖤', hull: '#334155', wake: '148, 163, 184', lockedByLevel: 12 },
+  { id: 'lav_akintisi', name: 'Lav Akıntısı', icon: '🌋', hull: '#dc2626', wake: '254, 160, 90', lockedByLevel: 18 },
+  { id: 'mercan_resifi', name: 'Mercan Resifi', icon: '🪸', hull: '#f472b6', wake: '251, 207, 232', lockedByLevel: 25 }
 ];
 export const BOAT_SKIN_MAP = Object.fromEntries(BOAT_SKINS.map(s => [s.id, s]));
 
@@ -85,6 +91,20 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.2',
+    notes: [
+      '📈 KAPTAN SEVİYESİ & XP SİSTEMİ:',
+      '  • Her maç sonunda batırma, kazanılan tur, kurtarma, pusu ve hasarına göre XP kazanırsın — maç sonu ekranında ayrıntılı XP dökümü!',
+      '  • 50 seviye ve 9 denizci rütbesi: Miço → Tayfa → Lostromo → Kaptan → Amiral → Deniz Efsanesi.',
+      '  • 🌐 Gerçek oyuncularla oynanan online maçlarda +%25 XP bonusu.',
+      '  • 🎨 Seviye 4, 8, 12, 18 ve 25 ile açılan 5 yeni tekne kıyafeti!',
+      '  • Lobide herkesin seviye rozeti görünür.',
+      '🎯 GÜNLÜK GÖREVLER:',
+      '  • Her gün 3 yeni görev (herkese aynı görevler — arkadaşlarınla birlikte kovala!).',
+      '  • Üçünü de bitirene +200 XP Günlük Sandık; günde 1 kez beğenmediğin görevi değiştirebilirsin.'
+    ]
+  },
   {
     ver: 'v12.1',
     notes: [

@@ -20,13 +20,27 @@ import {
   SEA_MAPS,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=12.1';
-import { sfx } from './audio.js?v=12.1';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.1';
-import { GameSim } from './sim.js?v=12.1';
-import { SeaRenderer } from './render.js?v=12.1';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=12.1';
-import { SnapshotInterpolator } from './interp.js?v=12.1';
+} from './data.js?v=12.2';
+import { sfx } from './audio.js?v=12.2';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.2';
+import { GameSim } from './sim.js?v=12.2';
+import { SeaRenderer } from './render.js?v=12.2';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=12.2';
+import { SnapshotInterpolator } from './interp.js?v=12.2';
+import {
+  loadProgress,
+  saveProgress,
+  levelInfo,
+  rankFor,
+  RANKS,
+  MAX_LEVEL,
+  DAILY_QUEST_MAP,
+  DAILY_BONUS_XP,
+  applyMatch,
+  rerollQuest,
+  dayKey,
+  msUntilReset
+} from './progress.js?v=12.2';
 import {
   FrameStats,
   PingStats,
@@ -37,7 +51,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=12.1';
+} from './netstats.js?v=12.2';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -239,6 +253,227 @@ function recordCareerMatch(st, awards) {
   c.chars[meStat.charId] = (c.chars[meStat.charId] || 0) + 1;
   try { localStorage.setItem(CAREER_KEY, JSON.stringify(c)); } catch (_) {}
   syncCareerAchievements(c, false);
+
+  const humans = (st.players || []).filter(p => !p.isBot).length;
+  app.lastXpResult = recordProgressMatch({
+    won: iWon,
+    sinks: meStat.sinks || 0,
+    damage: meStat.damage || 0,
+    ambushes: meStat.ambushes || 0,
+    rescues: meStat.rescues || 0,
+    barrels: meStat.barrels || 0,
+    powerups: meStat.powerups || 0,
+    survived: meStat.survived || 0,
+    preySurvived: meStat.preySurvived || 0,
+    roundsWon: meStat.roundsWon || 0,
+    mvp: awards[0]?.id === app.myId,
+    online: (app.mode === 'host' || app.mode === 'client') && humans >= 2
+  }, `${key}@${Date.now()}`); // aynı maçın 2. kez sayılmasını yukarıdaki matchRecordedKey kilidi önler
+}
+
+// ============================================================
+// 📈 KAPTAN SEVİYESİ, XP & GÜNLÜK GÖREVLER (tarayıcıda kalıcı)
+// ============================================================
+
+function getProgress() {
+  return loadProgress(localStorage, dayKey());
+}
+
+function getMyLevel() {
+  return levelInfo(getProgress().xp).level;
+}
+
+function isSkinLocked(sk, unlockedAch, lvl) {
+  if (sk.lockedBy && !unlockedAch.has(sk.lockedBy)) return true;
+  if (sk.lockedByLevel && lvl < sk.lockedByLevel) return true;
+  return false;
+}
+
+function skinLockText(sk) {
+  if (sk.lockedByLevel) return `Kaptan Seviyesi ${sk.lockedByLevel} gerekir`;
+  const req = sk.lockedBy ? ACHIEVEMENT_MAP[sk.lockedBy] : null;
+  return req ? `${req.icon} ${req.name} (${req.desc})` : 'Kilitli';
+}
+
+function fmtXp(n) {
+  return Math.round(n).toLocaleString('tr-TR');
+}
+
+function lvlBadge(lvl, cls = '') {
+  return `<span class="lvl-badge ${cls}" title="Kaptan Seviyesi">${lvl}</span>`;
+}
+
+function shareMyLevel() {
+  const lvl = getMyLevel();
+  if (app.mode === 'client') {
+    app.net?.send({ type: 'setLevel', lvl });
+  } else if (app.sim && app.myId) {
+    app.sim.setLevel(app.myId, lvl);
+    if (app.mode === 'host') broadcastLobby();
+  }
+}
+
+function recordProgressMatch(m, matchKey) {
+  const prog = getProgress();
+  const res = applyMatch(prog, m, matchKey);
+  if (!res) return app.lastXpResult || null;
+  saveProgress(localStorage, prog);
+  res.daily = prog.daily;
+
+  // Toast'lar sırayla gösterilir (tek toast alanı var)
+  const msgs = res.completed.map(q => `🎯 GÖREV TAMAMLANDI: ${q.icon} ${q.text} (+${q.xp} XP)`);
+  if (res.bonusXp) msgs.push(`🎁 GÜNLÜK SANDIK! 3/3 görev bitti (+${res.bonusXp} XP)`);
+  if (res.leveledUp) {
+    const newSkins = BOAT_SKINS.filter(sk => sk.lockedByLevel && sk.lockedByLevel > res.before.level && sk.lockedByLevel <= res.after.level);
+    const newRank = RANKS.find(r => r.level > res.before.level && r.level <= res.after.level);
+    res.newSkins = newSkins;
+    res.newRank = newRank ? rankFor(res.after.level) : null;
+    const extra = newSkins.length ? ` · Yeni kıyafet: ${newSkins.map(sk => `${sk.icon} ${sk.name}`).join(', ')}` : '';
+    msgs.push(`⬆️ SEVİYE ATLADIN! Kaptan Seviyesi ${res.after.level}${res.newRank ? ` · Yeni rütbe: ${res.newRank.icon} ${res.newRank.name}` : ''}${extra}`);
+    shareMyLevel();
+  }
+  msgs.forEach((msg, i) => setTimeout(() => {
+    if (i === msgs.length - 1 && res.leveledUp) sfx.play('win');
+    showToast(msg);
+  }, 600 + i * 2800));
+  return res;
+}
+
+function renderMatchXp(res) {
+  const el = $('match-xp-panel');
+  if (!el) return;
+  if (!res) { el.style.display = 'none'; return; }
+  const rank = rankFor(res.after.level);
+  const startPct = res.leveledUp ? 0 : Math.round(res.before.pct * 100);
+  const endPct = Math.round(res.after.pct * 100);
+  const pills = res.matchXp.lines.map(l => `<span class="xp-line">${l.label} <b>${l.xp > 0 ? '+' : ''}${l.xp}</b></span>`).join('');
+  const quests = res.completed.map(q => `<span class="xp-line quest">🎯 ${q.icon} ${q.text} <b>+${q.xp}</b></span>`).join('');
+  const bonus = res.bonusXp ? `<span class="xp-line bonus">🎁 Günlük Sandık (3/3 görev) <b>+${res.bonusXp}</b></span>` : '';
+  el.innerHTML = `
+    <div class="xp-head">
+      <div class="xp-lvl">${lvlBadge(res.after.level, res.leveledUp ? 'pop' : '')}
+        <div>
+          <div class="xp-rank">${rank.icon} ${rank.name}${res.leveledUp ? ' <span class="xp-up">⬆️ SEVİYE ATLADIN!</span>' : ''}</div>
+          <div class="xp-sub">${res.after.maxed ? 'Azami seviye!' : `${fmtXp(res.after.into)} / ${fmtXp(res.after.need)} XP`}</div>
+        </div>
+      </div>
+      <div class="xp-gain">+${fmtXp(res.gained)} XP</div>
+    </div>
+    <div class="xp-bar big"><i style="width:${startPct}%"></i></div>
+    <div class="xp-lines">${pills}${quests}${bonus}</div>
+    ${res.newSkins?.length ? `<div class="xp-unlock">🎨 Yeni kıyafet açıldı: ${res.newSkins.map(sk => `${sk.icon} ${sk.name}`).join(', ')} — lobide seçebilirsin!</div>` : ''}
+  `;
+  el.style.display = 'block';
+  const bar = el.querySelector('.xp-bar i');
+  setTimeout(() => { if (bar) bar.style.width = `${endPct}%`; }, 350);
+}
+
+function renderHomeProgress() {
+  const el = $('home-progress');
+  if (!el) return;
+  const prog = getProgress();
+  const info = levelInfo(prog.xp);
+  const rank = rankFor(info.level);
+  const done = prog.daily.quests.filter(q => q.done).length;
+  el.innerHTML = `
+    <div class="hp-left">
+      ${lvlBadge(info.level)}
+      <div class="hp-meta">
+        <div class="hp-rank">${rank.icon} ${rank.name} <span>· Seviye ${info.level}</span></div>
+        <div class="xp-bar"><i style="width:${Math.round(info.pct * 100)}%"></i></div>
+        <div class="hp-xp">${info.maxed ? 'Azami seviye!' : `${fmtXp(info.into)} / ${fmtXp(info.need)} XP`}</div>
+      </div>
+    </div>
+    <button id="btn-daily-home" class="btn-mini daily-pill ${done < prog.daily.quests.length ? 'has-todo' : ''}">🎯 Görevler ${done}/${prog.daily.quests.length}</button>
+  `;
+  $('btn-daily-home').onclick = openDailyModal;
+}
+
+function fmtCountdown(ms) {
+  const totalMin = Math.ceil(ms / 60000);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return h > 0 ? `${h}sa ${m}dk` : `${m}dk`;
+}
+
+function renderDailyBody() {
+  const prog = getProgress();
+  const info = levelInfo(prog.xp);
+  const rank = rankFor(info.level);
+  const d = prog.daily;
+  const doneCount = d.quests.filter(q => q.done).length;
+
+  const questRows = d.quests.map(q => {
+    const def = DAILY_QUEST_MAP[q.id];
+    const pct = Math.round((q.progress / def.target) * 100);
+    const canReroll = !d.rerolled && !q.done;
+    return `
+      <div class="quest-row ${q.done ? 'done' : ''}">
+        <div class="quest-ico">${q.done ? '✅' : def.icon}</div>
+        <div class="quest-meta">
+          <div class="quest-text">${def.text}</div>
+          <div class="xp-bar"><i style="width:${pct}%"></i></div>
+          <div class="quest-prog">${fmtXp(q.progress)} / ${fmtXp(def.target)}</div>
+        </div>
+        <div class="quest-side">
+          <div class="quest-xp">+${def.xp} XP</div>
+          ${canReroll ? `<button class="btn-mini quest-reroll" data-reroll="${q.id}" title="Günde 1 kez görevi değiştir">🔄 Değiştir</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const rewards = [
+    ...BOAT_SKINS.filter(sk => sk.lockedByLevel).map(sk => ({ level: sk.lockedByLevel, text: `${sk.icon} ${sk.name} kıyafeti`, color: sk.hull })),
+    ...RANKS.filter(r => r.level > 1).map(r => ({ level: r.level, text: `${r.icon} ${r.name} rütbesi` }))
+  ].sort((a, b) => a.level - b.level);
+  const road = rewards.map(r => `
+    <div class="road-item ${info.level >= r.level ? 'got' : ''}">
+      <span class="road-lvl">Lv ${r.level}</span>
+      ${r.color ? `<span class="skin-dot" style="--sk-col:${r.color}"></span>` : ''}
+      <span class="road-text">${r.text}</span>
+      <span class="road-state">${info.level >= r.level ? '✓' : '🔒'}</span>
+    </div>
+  `).join('');
+
+  $('daily-body').innerHTML = `
+    <div class="daily-level">
+      ${lvlBadge(info.level, 'big')}
+      <div class="hp-meta">
+        <div class="hp-rank">${rank.icon} ${rank.name} <span>· Seviye ${info.level} / ${MAX_LEVEL}</span></div>
+        <div class="xp-bar big"><i style="width:${Math.round(info.pct * 100)}%"></i></div>
+        <div class="hp-xp">${info.maxed ? 'Azami seviye!' : `${fmtXp(info.into)} / ${fmtXp(info.need)} XP · Toplam ${fmtXp(prog.xp)} XP`}</div>
+      </div>
+    </div>
+    <div class="ach-head"><span>🎯 Bugünün Görevleri</span><span>${doneCount} / ${d.quests.length} · ⏳ ${fmtCountdown(msUntilReset())} sonra yenilenir</span></div>
+    <div class="quest-list">${questRows}</div>
+    <div class="daily-bonus ${d.bonusClaimed ? 'got' : ''}">
+      ${d.bonusClaimed ? '🎁 Günlük Sandık alındı! Yarın yeni görevlerle görüşürüz.' : `🎁 3 görevin hepsini bitir → <b>+${DAILY_BONUS_XP} XP</b> Günlük Sandık`}
+    </div>
+    <div class="daily-hint">💡 XP her maç sonunda kazanılır: batırma, kazanılan tur, kurtarma, pusu ve hasar. Gerçek oyuncularla online maçlarda <b>+%25</b> bonus!${d.rerolled ? '' : ' Beğenmediğin 1 görevi bugün değiştirebilirsin.'}</div>
+    <div class="ach-head"><span>🗺️ Seviye Ödülleri</span><span>Seviye ${info.level}</span></div>
+    <div class="road-list">${road}</div>
+  `;
+  document.querySelectorAll('[data-reroll]').forEach(btn => {
+    btn.onclick = () => {
+      const p = getProgress();
+      if (rerollQuest(p, btn.dataset.reroll)) {
+        saveProgress(localStorage, p);
+        sfx.play('ui');
+        showToast('🔄 Görev değiştirildi! (Bugünlük hakkın kullanıldı)');
+        renderDailyBody();
+        renderHomeProgress();
+      } else {
+        sfx.play('empty');
+      }
+    };
+  });
+}
+
+function openDailyModal() {
+  renderDailyBody();
+  $('overlay-daily').classList.add('active');
+  sfx.play('ui');
 }
 
 function loadTelemetry(key = TELEM_KEY) {
@@ -283,6 +518,12 @@ function recordRoundTelemetry(ev) {
   if (isPvp) app.net?.publishRetained(`${TELEM_PREFIX}/${getHostUid()}`, t);
 }
 
+function careerLevelText() {
+  const lv = getMyLevel();
+  const r = rankFor(lv);
+  return `${lv} · ${r.icon} ${r.name}`;
+}
+
 function openCareerModal() {
   const c = loadCareer();
   syncCareerAchievements(c, true);
@@ -308,6 +549,7 @@ function openCareerModal() {
   }).join('');
   $('career-body').innerHTML = `
     <div class="career-grid">
+      <div class="career-box"><span>📈 Kaptan Seviyesi</span><b>${careerLevelText()}</b></div>
       <div class="career-box"><span>Oynanan Maç</span><b>${c.matches}</b></div>
       <div class="career-box"><span>Galibiyet</span><b>${c.wins} (%${wr})</b></div>
       <div class="career-box"><span>👑 MVP Sayısı</span><b>${c.mvps}</b></div>
@@ -494,6 +736,7 @@ function setScreen(name) {
   ['screen-home', 'screen-lobby', 'screen-game'].forEach(id => {
     $(id).classList.toggle('active', id === `screen-${name}`);
   });
+  if (name === 'home') renderHomeProgress();
   const gameEl = $('screen-game');
   const lobbyEl = $('screen-lobby');
   const homeEl = $('screen-home');
@@ -643,7 +886,7 @@ function initNet(isHost, roomCode) {
       $('net-status').dataset.state = status;
       if (status === 'connected') {
         if (!isHost) {
-          app.net.send({ type: 'join', name: app.myName, skinId: app.mySkin, uid: getHostUid() });
+          app.net.send({ type: 'join', name: app.myName, skinId: app.mySkin, lvl: getMyLevel(), uid: getHostUid() });
           // ⏱️ Sunucu bağlandıktan sonra 4.5 sn içinde Host'tan yanıt gelmezse oda kapanmıştır!
           // (Diğer sunucuya hâlâ bağlanılıyorsa kurucu orada olabilir → biraz daha bekle)
           clearTimeout(app.joinTimeout);
@@ -696,6 +939,7 @@ function createHostSim() {
     }
   });
   app.sim.addHuman(app.myId, app.myName);
+  app.sim.setLevel(app.myId, getMyLevel());
   if (app.mySkin) app.sim.pickSkin(app.myId, app.mySkin);
   // 🚪 Lobiden atılanlar (bu oda oturumu boyunca). clientId her bağlantıda yenilendiği için
   // tarayıcının kalıcı uid'si de tutulur; gizli sekme / temizlenmiş depolama ile aşılabilir (yumuşak ban).
@@ -844,6 +1088,7 @@ function handleHostReceive(msg) {
       }
       if (uid) app.peerUids?.set(sender, uid);
       if (msg.skinId) app.sim.pickSkin(sender, msg.skinId);
+      if (msg.lvl) app.sim.setLevel(sender, msg.lvl);
       broadcastLobby();
       if (app.sim.phase !== 'lobby') broadcastState();
       renderLobby();
@@ -853,6 +1098,13 @@ function handleHostReceive(msg) {
       app.sim.pickSkin(sender, msg.skinId);
       broadcastLobby();
       renderLobby();
+      break;
+    }
+    case 'setLevel': {
+      if (app.sim.setLevel(sender, msg.lvl)) {
+        broadcastLobby();
+        renderLobby();
+      }
       break;
     }
     case 'leave': {
@@ -1277,7 +1529,7 @@ function renderLobby() {
       <div class="slot-card ${isMe ? 'me' : ''}">
         <div class="slot-avatar" style="background:${ch.color}22;border-color:${ch.color}">${getCharPortraitSvg(s.charId)}</div>
         <div class="slot-info">
-          <div class="slot-name">${s.name} ${isMe ? '<span class="tag-me">SEN</span>' : ''} ${s.isBot ? '<span class="tag-bot">BOT</span>' : ''} ${(s.wins || 0) > 0 ? `<span class="tag-wins" title="Bu akşamki maç galibiyeti">🏆 ${s.wins}</span>` : ''}</div>
+          <div class="slot-name">${!s.isBot && s.lvl ? lvlBadge(s.lvl, 'sm') : ''}${s.name} ${isMe ? '<span class="tag-me">SEN</span>' : ''} ${s.isBot ? '<span class="tag-bot">BOT</span>' : ''} ${(s.wins || 0) > 0 ? `<span class="tag-wins" title="Bu akşamki maç galibiyeti">🏆 ${s.wins}</span>` : ''}</div>
           <div class="slot-char">${ch.name} · ${ch.roleTag}</div>
         </div>
         ${isHostLike && s.isBot ? `<button class="btn-mini danger" data-del-bot="${s.idx}">Çıkar</button>` : ''}
@@ -1335,10 +1587,10 @@ function renderLobby() {
   if (skinRow) {
     syncCareerAchievements(loadCareer(), true);
     const unlockedAch = getUnlockedAchievements();
+    const myLvl = getMyLevel();
     skinRow.innerHTML = BOAT_SKINS.map(sk => {
-      const isLocked = Boolean(sk.lockedBy && !unlockedAch.has(sk.lockedBy));
-      const req = isLocked ? ACHIEVEMENT_MAP[sk.lockedBy] : null;
-      const tip = isLocked && req ? `🔒 Açmak için: ${req.name} — ${req.desc}` : `${sk.icon} ${sk.name}`;
+      const isLocked = isSkinLocked(sk, unlockedAch, myLvl);
+      const tip = isLocked ? `🔒 Açmak için: ${skinLockText(sk)}` : `${sk.icon} ${sk.name}`;
       return `
         <button class="skin-chip ${sk.id === mySkinId ? 'selected' : ''} ${isLocked ? 'locked' : ''}" data-skin="${sk.id}" data-locked="${isLocked ? '1' : '0'}" title="${tip}" style="--sk-col:${sk.hull || '#38bdf8'}">
           <span class="skin-dot"></span>${isLocked ? '🔒 ' : ''}${sk.icon} ${sk.name}
@@ -1350,9 +1602,8 @@ function renderLobby() {
         const skinId = btn.dataset.skin;
         if (btn.dataset.locked === '1') {
           const sk = BOAT_SKINS.find(s => s.id === skinId);
-          const req = sk?.lockedBy ? ACHIEVEMENT_MAP[sk.lockedBy] : null;
           sfx.play('empty');
-          showToast(req ? `🔒 Kilitli Kıyafet! Açmak için: ${req.icon} ${req.name} (${req.desc})` : '🔒 Bu kıyafet kilitli!');
+          showToast(sk ? `🔒 Kilitli Kıyafet! Açmak için: ${skinLockText(sk)}` : '🔒 Bu kıyafet kilitli!');
           return;
         }
         app.mySkin = skinId;
@@ -2473,6 +2724,9 @@ function computeMatchAwards(st) {
 }
 
 function renderMatchEnd(st) {
+  // Maç sonu ilk anda eski (tur sonu) anlık görüntüyle gelebilir — kesin sonuç (matchStats) gelene kadar bekle,
+  // yoksa kariyer & XP aynı maçı iki kez sayar.
+  if (st.phase !== 'match_end' || !st.matchStats) return;
   const meKey = `${st.mode}_${st.round}_${st.scores?.A}_${st.scores?.B}_${st.matchWinnerTeam}_${st.matchWinnerName}`;
   setIfChanged('matchEnd', meKey, () => {
     const isSolo = st.mode === 'ffa' || st.mode === 'crown';
@@ -2487,6 +2741,7 @@ function renderMatchEnd(st) {
 
     const awards = computeMatchAwards(st);
     recordCareerMatch(st, awards);
+    renderMatchXp(app.lastXpResult);
     const mvp = awards[0];
     if (mvp) {
       const mch = CHAR_MAP[mvp.charId] || CHARACTERS[0];
@@ -2738,7 +2993,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=12.1');
+        const mod = await import('./render3d.js?v=12.2');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3436,6 +3691,10 @@ function init() {
   $('btn-join').onclick = () => joinOnlineRoom();
   $('btn-quick-solo').onclick = startQuickSolo;
   $('btn-career-home').onclick = openCareerModal;
+  $('btn-daily-lobby').onclick = openDailyModal;
+  $('btn-close-daily').onclick = () => $('overlay-daily').classList.remove('active');
+  $('overlay-daily').onclick = (e) => { if (e.target === $('overlay-daily')) $('overlay-daily').classList.remove('active'); };
+  renderHomeProgress();
   $('btn-close-career').onclick = () => $('overlay-career').classList.remove('active');
   $('overlay-career').onclick = (e) => { if (e.target === $('overlay-career')) $('overlay-career').classList.remove('active'); };
 

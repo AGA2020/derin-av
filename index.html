@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=12.1" />
+  <link rel="stylesheet" href="./styles.css?v=12.2" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -29,6 +29,8 @@
           <label for="input-name">Kaptan Adın</label>
           <input id="input-name" type="text" maxlength="14" placeholder="Örn: Karasakal" autocomplete="off" />
         </div>
+
+        <div id="home-progress" class="home-progress"></div>
 
         <div class="home-actions">
           <button id="btn-host" class="btn primary big">⚓ Online Oda Kur</button>
@@ -73,6 +75,7 @@
           <button id="btn-lobby-roam" class="btn-mini roam-toggle-btn" title="Paneli kapat ve Isınma Koyunda yüz (TAB / ESC)">🏊‍♂️ Koya Dön (TAB)</button>
           <button id="btn-view-lobby" class="btn-mini btn-view-toggle is-3d" title="📐 2.5D / 🎥 Gerçek 3D (TPS) Değiştir (V)">🎥 Gerçek 3D</button>
           <button id="btn-gfx-lobby" class="btn-mini btn-gfx-pill q-ultra" title="Grafik Kalitesi (Düşük / Orta / Ultra)">✨ Ultra</button>
+          <button id="btn-daily-lobby" class="btn-mini daily-pill" title="Kaptan Seviyesi & Günlük Görevler">🎯 Görevler</button>
           <button id="btn-guide-lobby" class="btn-mini">📖 Rehber</button>
           <span id="net-status" class="net-pill">Bağlanıyor...</span>
           <button id="btn-lobby-fs" class="btn-mini" title="Tam Ekran">⛶</button>
@@ -320,6 +323,7 @@
         <h2 id="match-end-title">🏆 TAKIM A ŞAMPİYON!</h2>
         <div id="match-end-score" class="big-score">FİNAL SKORU</div>
         <div id="match-mvp-banner" class="mvp-banner" style="display:none"></div>
+        <div id="match-xp-panel" class="xp-panel" style="display:none"></div>
         <div id="match-end-stats" class="stats-list"></div>
         <div class="modal-actions">
           <button id="btn-rematch" class="btn primary big">🔄 Tekrar Oyna</button>
@@ -334,7 +338,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v12.1</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v12.2</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -594,6 +598,18 @@
     </div>
   </div>
 
+  <!-- 📈 KAPTAN SEVİYESİ & GÜNLÜK GÖREVLER -->
+  <div id="overlay-daily" class="overlay">
+    <div class="modal compact-modal daily-modal">
+      <div class="draft-badge">KAPTAN PROFİLİ · HER GECE YARISI YENİLENİR</div>
+      <h2>🎯 Günlük Görevler</h2>
+      <div id="daily-body"></div>
+      <div class="modal-actions" style="margin-top:16px">
+        <button id="btn-close-daily" class="btn primary">Kapat</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 🔒 GİZLİ DENGE & TELEMETRİ RAPORU (?admin=1 veya sürüm rozetine 5 tık) -->
   <div id="overlay-admin" class="overlay">
     <div class="modal guide-modal">
@@ -622,7 +638,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
-  <script type="module" src="./js/main.js?v=12.1"></script>
+  <script type="module" src="./js/main.js?v=12.2"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

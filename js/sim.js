@@ -22,7 +22,7 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS
-} from './data.js?v=12.1';
+} from './data.js?v=12.2';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -280,6 +280,7 @@ export class GameSim {
     slot.id = id;
     slot.name = (name || 'Denizci').slice(0, 14);
     slot.isBot = false;
+    slot.lvl = 0;
     slot.charId = this._pickUnusedChar(slot.idx);
     slot.items = [];
     slot.readyItems = false;
@@ -306,6 +307,7 @@ export class GameSim {
     slot.id = `bot_${slotIdx}_${Math.floor(Math.random() * 999)}`;
     slot.name = BOT_NAMES[slotIdx % BOT_NAMES.length];
     slot.isBot = true;
+    slot.lvl = 0;
     slot.charId = this._pickUnusedChar(slotIdx);
     return true;
   }
@@ -351,6 +353,14 @@ export class GameSim {
     const slot = this.slots.find(s => s.id === playerId);
     if (!slot) return false;
     slot.charId = charId;
+    return true;
+  }
+
+  // 📈 Oyuncunun kalıcı Kaptan Seviyesi (lobide rozet olarak gösterilir)
+  setLevel(playerId, lvl) {
+    const slot = this.slots.find(s => s.id === playerId);
+    if (!slot) return false;
+    slot.lvl = Math.max(1, Math.min(50, Math.floor(Number(lvl) || 1)));
     return true;
   }
 
@@ -501,6 +511,8 @@ export class GameSim {
       barrels: 0,
       powerups: 0,
       survived: 0,
+      preySurvived: 0,
+      roundsWon: 0,
       deaths: 0
     };
   }
@@ -3934,11 +3946,15 @@ export class GameSim {
     this.roundWinnerName = winnerName;
     this.roundReason = reason;
     // Hayatta kalarak turu tamamlayanlara +1 survived istatistiği
+    const soloWin = winnerRole === 'ffa' || winnerRole === 'crown';
     for (const p of this.players) {
+      const st = this._stat(p.id);
+      if (!st) continue;
       if (p.alive) {
-        const st = this._stat(p.id);
-        if (st) st.survived += 1;
+        st.survived += 1;
+        if (p.role === 'prey') st.preySurvived += 1;
       }
+      if (soloWin ? p.id === winnerTeam : (winnerTeam && p.team === winnerTeam)) st.roundsWon += 1;
     }
     if (winnerRole !== 'ffa' && winnerRole !== 'crown' && (winnerTeam === 'A' || winnerTeam === 'B')) {
       this.scores[winnerTeam] += 1;
@@ -5049,6 +5065,7 @@ export class GameSim {
         isBot: s.isBot,
         charId: s.charId,
         skinId: s.skinId || 'auto',
+        lvl: s.isBot ? 0 : (s.lvl || 0),
         items: [...s.items],
         readyItems: s.readyItems,
         skills: [...(s.skills || [])],

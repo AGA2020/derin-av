@@ -16,8 +16,29 @@ import {
   ROUND_EVENTS,
   SKILL_TREE,
   SKILL_NODE_MAP,
-  SEA_MAPS
+  SEA_MAPS,
+  BOAT_SKINS
 } from '../js/data.js';
+import {
+  xpToNext,
+  levelInfo,
+  rankFor,
+  MAX_LEVEL,
+  DAILY_QUESTS,
+  DAILY_QUEST_MAP,
+  DAILY_BONUS_XP,
+  XP_CAP_PER_MATCH,
+  pickDailyQuests,
+  normalizeProgress,
+  defaultProgress,
+  loadProgress,
+  saveProgress,
+  computeMatchXp,
+  applyMatch,
+  rerollQuest,
+  dayKey,
+  msUntilReset
+} from '../js/progress.js';
 import { GameSim, LAG_COMP } from '../js/sim.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
@@ -711,6 +732,12 @@ for (let m = 0; m < 80; m++) {
     }
 
     check(sim.phase === 'match_end', `[KAOS m=${m} ${mode}/${SEA_MAPS[mapIdx].id}/lives=${lives}/ev=${evDef.id}] Maç bitmedi (takılı kaldı! phase=${sim.phase}, round=${sim.round})`);
+    // 📈 Seviye/görev sistemi için yeni maç istatistikleri
+    for (const ms of Object.values(sim.matchStats)) {
+      if (!isNum(ms.roundsWon) || !isNum(ms.preySurvived) || ms.preySurvived > ms.survived || ms.roundsWon > sim.round) {
+        recordChaosErr(`[KAOS m=${m} ${mode}] Maç istatistiği hatalı: ${ms.name} roundsWon=${ms.roundsWon} preySurvived=${ms.preySurvived} survived=${ms.survived}`);
+      }
+    }
     // Snapshot serileştirme + Rematch + backToLobby stres testi
     JSON.stringify(sim.getStateSnapshot());
     JSON.stringify(sim.getLobbySnapshot());
@@ -1645,6 +1672,140 @@ try {
   window.mqtt = prevMqtt;
 } catch (err) {
   failures.push(`[P2P] Doğrudan bağlantı testi çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 12. KAPTAN SEVİYESİ, XP & GÜNLÜK GÖREVLER
+// ============================================================
+console.log('=== 12: Kaptan Seviyesi & Günlük Görevler ===');
+try {
+  // Seviye eğrisi
+  check(xpToNext(1) === 250 && xpToNext(2) === 300, '[SEVİYE] XP eğrisi beklenen değerde değil');
+  check(levelInfo(0).level === 1 && levelInfo(249).level === 1 && levelInfo(250).level === 2, '[SEVİYE] Seviye 2 eşiği hatalı');
+  check(levelInfo(250).into === 0 && levelInfo(260).into === 10 && levelInfo(260).need === 300, '[SEVİYE] Seviye içi XP hatalı');
+  const huge = levelInfo(10_000_000);
+  check(huge.level === MAX_LEVEL && huge.maxed && huge.pct === 1, '[SEVİYE] Azami seviyede durmalı');
+  check(levelInfo(-50).level === 1 && levelInfo(NaN).level === 1, '[SEVİYE] Negatif/NaN XP seviye 1 olmalı');
+  let prevLvl = 1;
+  let monotonic = true;
+  for (let xp = 0; xp < 80000; xp += 137) { const l = levelInfo(xp).level; if (l < prevLvl) monotonic = false; prevLvl = l; }
+  check(monotonic, '[SEVİYE] XP artınca seviye düşmemeli');
+  check(rankFor(1).name === 'Miço' && rankFor(10).name === 'Lostromo' && rankFor(49).name === 'Amiral' && rankFor(50).name === 'Deniz Efsanesi', '[SEVİYE] Rütbeler hatalı');
+
+  // Seviye ödülü kıyafetler
+  const lvlSkins = BOAT_SKINS.filter(sk => sk.lockedByLevel);
+  check(lvlSkins.length === 5 && lvlSkins.every(sk => sk.lockedByLevel > 1 && sk.lockedByLevel <= MAX_LEVEL && /^#[0-9a-f]{6}$/i.test(sk.hull)), '[SEVİYE] Seviye kıyafetleri hatalı');
+  check(new Set(BOAT_SKINS.map(sk => sk.id)).size === BOAT_SKINS.length, '[SEVİYE] Kıyafet kimlikleri benzersiz olmalı');
+
+  // Görev havuzu & günlük seçim
+  const statKeys = new Set(['matches', 'wins', 'sinks', 'damage', 'ambushes', 'rescues', 'barrels', 'powerups', 'survived', 'preySurvived', 'roundsWon', 'mvps', 'onlineMatches']);
+  check(DAILY_QUESTS.every(q => statKeys.has(q.key) && q.target > 0 && q.xp > 0), '[GÖREV] Havuzda geçersiz görev var');
+  check(new Set(DAILY_QUESTS.map(q => q.id)).size === DAILY_QUESTS.length, '[GÖREV] Görev kimlikleri benzersiz olmalı');
+  let pickOk = true;
+  const seenIds = new Set();
+  const start = new Date(2026, 0, 1);
+  for (let i = 0; i < 400; i++) {
+    const day = dayKey(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+    const ids = pickDailyQuests(day);
+    ids.forEach(id => seenIds.add(id));
+    const keys = ids.map(id => DAILY_QUEST_MAP[id]?.key);
+    if (ids.length !== 3 || new Set(keys).size !== 3 || keys.some(k => !k)) pickOk = false;
+    if (JSON.stringify(ids) !== JSON.stringify(pickDailyQuests(day))) pickOk = false;
+  }
+  check(pickOk, '[GÖREV] Günlük seçim 3 farklı istatistikli ve deterministik olmalı');
+  check(seenIds.size === DAILY_QUESTS.length, `[GÖREV] 400 günde tüm görevler çıkmalı (çıkan: ${seenIds.size}/${DAILY_QUESTS.length})`);
+  check(dayKey(new Date(2026, 10, 29, 23, 59)) === '2026-11-29', '[GÖREV] Gün anahtarı yerel tarih olmalı');
+  check(msUntilReset(new Date(2026, 10, 29, 23, 0, 0)) === 3600000, '[GÖREV] Gece yarısı geri sayımı hatalı');
+
+  // Maç XP hesabı
+  const plain = computeMatchXp({});
+  check(plain.total === 60, `[XP] Boş maç sadece katılım XP'si vermeli (verilen: ${plain.total})`);
+  const good = { won: true, sinks: 3, roundsWon: 2, survived: 2, preySurvived: 1, rescues: 1, ambushes: 1, barrels: 1, powerups: 2, damage: 600, mvp: true };
+  const goodXp = computeMatchXp(good);
+  check(goodXp.total === goodXp.lines.reduce((a, l) => a + l.xp, 0), '[XP] Döküm toplamı eşleşmeli');
+  const onlineXp = computeMatchXp({ ...good, online: true });
+  check(onlineXp.total === goodXp.total + Math.round(goodXp.total * 0.25), '[XP] Online bonusu %25 olmalı');
+  const capXp = computeMatchXp({ won: true, sinks: 400, damage: 99999, online: true });
+  check(capXp.total === XP_CAP_PER_MATCH && capXp.total === capXp.lines.reduce((a, l) => a + l.xp, 0), '[XP] Maç başı üst sınır uygulanmalı');
+
+  // Maç uygulama + görev ilerlemesi + günlük sandık
+  const day = '2026-11-29';
+  const prog = defaultProgress(day);
+  prog.daily.quests = [
+    { id: 'play3', progress: 0, done: false },
+    { id: 'sink4', progress: 0, done: false },
+    { id: 'win1', progress: 0, done: false }
+  ];
+  const r1 = applyMatch(prog, { won: false, sinks: 2 }, 'k1');
+  check(r1 && r1.completed.length === 0 && prog.daily.quests[0].progress === 1 && prog.daily.quests[1].progress === 2, '[GÖREV] İlk maç ilerlemesi hatalı');
+  check(applyMatch(prog, { won: true, sinks: 9 }, 'k1') === null, '[GÖREV] Aynı maç anahtarı iki kez sayılmamalı');
+  const r2 = applyMatch(prog, { won: true, sinks: 5 }, 'k2');
+  check(r2.completed.map(c => c.id).sort().join(',') === 'sink4,win1' && prog.daily.quests[1].progress === 4, '[GÖREV] Batırma/galibiyet görevleri tamamlanmalı ve hedefte durmalı');
+  check(r2.bonusXp === 0 && !prog.daily.bonusClaimed, '[GÖREV] 3/3 olmadan sandık verilmemeli');
+  const xpBefore = prog.xp;
+  const r3 = applyMatch(prog, { won: false }, 'k3');
+  check(r3.completed.length === 1 && r3.bonusXp === DAILY_BONUS_XP && prog.daily.bonusClaimed, '[GÖREV] 3/3 bitince Günlük Sandık verilmeli');
+  check(prog.xp - xpBefore === r3.gained && r3.gained === r3.matchXp.total + DAILY_QUEST_MAP.play3.xp + DAILY_BONUS_XP, '[GÖREV] Kazanılan XP toplamı hatalı');
+  const r4 = applyMatch(prog, { won: true }, 'k4');
+  check(r4.bonusXp === 0 && r4.completed.length === 0, '[GÖREV] Sandık ve görevler ikinci kez verilmemeli');
+  check(prog.matches === 4, '[GÖREV] Maç sayacı hatalı');
+  check(r4.after.level >= r4.before.level, '[SEVİYE] Seviye geriye gitmemeli');
+
+  // Seviye atlama bayrağı
+  const lp = defaultProgress(day);
+  lp.xp = 240;
+  const lr = applyMatch(lp, { won: true }, 'lv');
+  check(lr.leveledUp && lr.before.level === 1 && lr.after.level >= 2, '[SEVİYE] Seviye atlama algılanmalı');
+
+  // Görev değiştirme (günde 1)
+  const rp = defaultProgress(day);
+  const firstId = rp.daily.quests[0].id;
+  check(rerollQuest(rp, firstId) && rp.daily.quests[0].id !== firstId && rp.daily.rerolled, '[GÖREV] Görev değiştirilebilmeli');
+  check(DAILY_QUEST_MAP[rp.daily.quests[0].id].key !== DAILY_QUEST_MAP[firstId].key, '[GÖREV] Değiştirme aynı görevin kolay sürümünü vermemeli');
+  let rerollAllOk = true;
+  for (let i = 0; i < 120; i++) {
+    const dk = dayKey(new Date(2026, 0, 1 + i));
+    for (let qi = 0; qi < 3; qi++) {
+      const pp = defaultProgress(dk);
+      const oldKey = DAILY_QUEST_MAP[pp.daily.quests[qi].id].key;
+      if (!rerollQuest(pp, pp.daily.quests[qi].id) || DAILY_QUEST_MAP[pp.daily.quests[qi].id].key === oldKey) rerollAllOk = false;
+    }
+  }
+  check(rerollAllOk, '[GÖREV] Her gün her görev farklı türle değiştirilebilmeli');
+  check(new Set(rp.daily.quests.map(q => DAILY_QUEST_MAP[q.id].key)).size === 3, '[GÖREV] Değiştirilen görev farklı istatistikte olmalı');
+  check(!rerollQuest(rp, rp.daily.quests[1].id), '[GÖREV] Günde yalnızca 1 değiştirme hakkı olmalı');
+  const rp2 = defaultProgress(day);
+  rp2.daily.quests[0].done = true;
+  check(!rerollQuest(rp2, rp2.daily.quests[0].id), '[GÖREV] Bitmiş görev değiştirilememeli');
+
+  // Kayıt/yükleme, gün değişimi ve bozuk veri toleransı
+  const mem = new Map();
+  const storage = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+  const sp = loadProgress(storage, day);
+  applyMatch(sp, { won: true, sinks: 1 }, 's1');
+  saveProgress(storage, sp);
+  const back = loadProgress(storage, day);
+  check(back.xp === sp.xp && back.matches === 1 && JSON.stringify(back.daily) === JSON.stringify(sp.daily), '[KAYIT] İlerleme kaydedilip aynen yüklenmeli');
+  const nextDay = loadProgress(storage, '2026-11-30');
+  check(nextDay.xp === sp.xp && nextDay.daily.day === '2026-11-30' && nextDay.daily.quests.every(q => q.progress === 0 && !q.done) && !nextDay.daily.rerolled && !nextDay.daily.bonusClaimed, '[KAYIT] Yeni günde XP korunmalı, görevler sıfırlanmalı');
+  mem.set('derinav_progress_v1', '{bozuk json');
+  const broken = loadProgress(storage, day);
+  check(broken.xp === 0 && broken.daily.quests.length === 3, '[KAYIT] Bozuk kayıt sıfırdan başlamalı');
+  const weird = normalizeProgress({ xp: '500', daily: { day, quests: [{ id: 'yok', progress: 1 }] } }, day);
+  check(weird.xp === 500 && weird.daily.quests.every(q => DAILY_QUEST_MAP[q.id]), '[KAYIT] Bilinmeyen görev kimliği yeni görevlerle değişmeli');
+  const clamp = normalizeProgress({ xp: 10, daily: { day, quests: [{ id: 'play3', progress: 99 }, { id: 'sink4', progress: -4 }, { id: 'win1', progress: 'x' }] } }, day);
+  check(clamp.daily.quests[0].progress === 3 && clamp.daily.quests[1].progress === 0 && clamp.daily.quests[2].progress === 0, '[KAYIT] Görev ilerlemesi sınırlar içinde tutulmalı');
+
+  // Lobi seviye rozeti (sim)
+  const ls = new GameSim();
+  ls.addHuman('h1', 'AGA');
+  check(ls.setLevel('h1', 17) && ls.getLobbySnapshot().slots.find(sl => sl.id === 'h1').lvl === 17, '[LOBİ] Seviye lobi paketinde görünmeli');
+  check(ls.setLevel('h1', 9999) && ls.slots.find(sl => sl.id === 'h1').lvl === 50 && ls.setLevel('h1', 'x') && ls.slots.find(sl => sl.id === 'h1').lvl === 1, '[LOBİ] Seviye 1..50 arasında sınırlanmalı');
+  check(!ls.setLevel('yok', 5), '[LOBİ] Olmayan oyuncuya seviye yazılmamalı');
+  ls.fillEmptyWithBots();
+  check(ls.getLobbySnapshot().slots.filter(sl => sl.isBot).every(sl => sl.lvl === 0), '[LOBİ] Botların seviye rozeti olmamalı');
+} catch (err) {
+  failures.push(`[SEVİYE] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');
