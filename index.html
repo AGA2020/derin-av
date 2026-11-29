@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=12.7" />
+  <link rel="stylesheet" href="./styles.css?v=13.0" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -90,12 +90,18 @@
             <button class="qmode-btn" data-qmode="1v1" title="1v1 Düello">⚔️ 1v1</button>
             <button class="qmode-btn" data-qmode="ffa" title="Herkes Tek (Deathmatch)">💀 FFA</button>
             <button class="qmode-btn" data-qmode="crown" title="Altın Taç (Hazine Kapmaca)">👑 Taç</button>
+            <button class="qmode-btn" data-qmode="raid" title="Sandık Baskını (2v2): rakip sandıktan altın kap, kendi sandığına getir">💰 Baskın</button>
           </div>
           <div id="lobby-quick-lives" class="quick-lives-bar">
             <span class="qlives-label">Can:</span>
             <button class="qlives-btn" data-qlives="1" title="1 Kalp (Klasik)">❤️ 1</button>
             <button class="qlives-btn" data-qlives="2" title="2 Kalp">❤️❤️ 2</button>
             <button class="qlives-btn" data-qlives="3" title="3 Kalp (Mario)">❤️❤️❤️ 3</button>
+          </div>
+          <div id="lobby-quick-teamsize" class="quick-lives-bar">
+            <span class="qlives-label">Takım:</span>
+            <button class="qlives-btn" data-qteam="2" title="Takım başına 2 kişi (4 oyuncu)">👥 2v2</button>
+            <button class="qlives-btn" data-qteam="3" title="Takım başına 3 kişi (6 oyuncu) — 5. kişi gelince kendiliğinden açılır, eksik tarafa bot girer">👥 3v3</button>
           </div>
 
           <div class="team-panel team-a">
@@ -346,7 +352,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v12.7</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.0</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -370,6 +376,7 @@
             <button class="seg-btn" data-val="1v1">⚔️ 1v1 Düello</button>
             <button class="seg-btn" data-val="ffa">💀 Herkes Tek (FFA)</button>
             <button class="seg-btn" data-val="crown">👑 Altın Taç</button>
+            <button class="seg-btn" data-val="raid">💰 Sandık Baskını</button>
           </div>
         </div>
 
@@ -501,8 +508,8 @@
       <div class="guide-panel active" data-guide-panel="basics">
         <div class="guide-cards">
           <div class="guide-card">
-            <h4>🔄 4 Oyun Modu &amp; Rol Değişimi</h4>
-            <p><b>2v2</b> ve <b>1v1</b>'de her tur Av &amp; Avcı değişir. <b>Herkes Tek (FFA)</b> son ayakta kalanı, <b>👑 Altın Taç</b> ise tacı tutup 100 puana ilk ulaşanı seçer! FFA ve Altın Taç'a <b>6 kişiye kadar</b> girilebilir.</p>
+            <h4>🔄 5 Oyun Modu &amp; Rol Değişimi</h4>
+            <p><b>2v2</b> ve <b>1v1</b>'de her tur Av &amp; Avcı değişir. <b>Herkes Tek (FFA)</b> son ayakta kalanı, <b>👑 Altın Taç</b> ise tacı tutup 100 puana ilk ulaşanı seçer! FFA ve Altın Taç'a <b>6 kişiye kadar</b> girilebilir; takım modları 5. kişi gelince kendiliğinden <b>3v3</b> olur (eksik tarafa bot girer). <b>💰 Sandık Baskını</b> (2v2): rakip sandıktan altın kap, kendi sandığına getir — 3 teslim eden turu alır; altın taşıyan herkese görünür ve dalamaz.</p>
           </div>
           <div class="guide-card">
             <h4>🎒 2 İtem, Yetenek Ağacı &amp; Kalpler</h4>
@@ -679,7 +686,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=12.7"></script>
+  <script type="module" src="./js/main.js?v=13.0"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

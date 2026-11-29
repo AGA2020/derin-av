@@ -20,14 +20,16 @@ import {
   SEA_MAPS,
   FLIGHT,
   getActiveCombo,
-  getComboPartners
-} from './data.js?v=12.7';
-import { sfx } from './audio.js?v=12.7';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.7';
-import { GameSim } from './sim.js?v=12.7';
-import { SeaRenderer } from './render.js?v=12.7';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=12.7';
-import { SnapshotInterpolator } from './interp.js?v=12.7';
+  getComboPartners,
+  isMapAllowed,
+  allowedMapIndices
+} from './data.js?v=13.0';
+import { sfx } from './audio.js?v=13.0';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.0';
+import { GameSim } from './sim.js?v=13.0';
+import { SeaRenderer } from './render.js?v=13.0';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.0';
+import { SnapshotInterpolator } from './interp.js?v=13.0';
 import {
   loadProgress,
   saveProgress,
@@ -41,7 +43,7 @@ import {
   rerollQuest,
   dayKey,
   msUntilReset
-} from './progress.js?v=12.7';
+} from './progress.js?v=13.0';
 import {
   FrameStats,
   PingStats,
@@ -52,7 +54,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=12.7';
+} from './netstats.js?v=13.0';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -1102,7 +1104,7 @@ function handleHostReceive(msg) {
         break;
       }
       if (app.sim.addHuman(sender, msg.name) < 0) {
-        const cap = app.sim.isSoloMode() ? 6 : app.sim.settings.mode === '1v1' ? 2 : 4;
+        const cap = app.sim.settings.mode === '1v1' ? 2 : 6;
         app.net?.send({ type: 'roomFull', to: sender, cap });
         break;
       }
@@ -1229,7 +1231,7 @@ function handleClientReceive(msg) {
       if (msg.to !== app.myId) break;
       if (app.joinTimeout) { clearTimeout(app.joinTimeout); app.joinTimeout = null; }
       leaveRoom();
-      showToast(`🚫 Oda dolu (${msg.cap || 4} kişi). FFA / Altın Taç modunda 6 kişiye kadar girilebilir.`);
+      showToast(`🚫 Oda dolu (${msg.cap || 6} kişi).`);
       break;
     }
     case 'lobby': {
@@ -1508,21 +1510,36 @@ function renderLobby() {
   const mode = st.settings?.mode || '2v2';
   const isFfa = mode === 'ffa' || mode === 'crown';
   const isCrown = mode === 'crown';
+  const isRaid = mode === 'raid';
+  const ts = st.settings?.teamSize === 3 ? 3 : 2;
+  const tsLabel = `${ts}v${ts}`;
   $('lobby-mode-kicker').textContent = mode === '1v1'
     ? 'İKİ İTEMLİ OYUN · 1v1 DÜELLO'
-    : isCrown
+    : isRaid
+      ? `İKİ İTEMLİ OYUN · 💰 SANDIK BASKINI (${tsLabel})`
+      : isCrown
       ? 'İKİ İTEMLİ OYUN · 👑 ALTIN TAÇ'
       : isFfa
         ? 'İKİ İTEMLİ OYUN · HERKES TEK'
-        : 'İKİ İTEMLİ OYUN · 2v2 TAKIM LOBİSİ';
+        : `İKİ İTEMLİ OYUN · ${tsLabel} TAKIM LOBİSİ`;
   $('btn-switch-team').style.display = isFfa ? 'none' : '';
   $('team-a-title').textContent = isFfa ? 'OYUNCULAR (1-3)' : 'TAKIM A (ALTIN)';
-  $('team-a-role').textContent = isCrown ? '👑 100 Puan Kazanır' : isFfa ? '💀 Herkes Tek' : '1. Tur: Avcılar 🎯';
+  $('team-a-role').textContent = isRaid ? '💰 Sol Sandık' : isCrown ? '👑 100 Puan Kazanır' : isFfa ? '💀 Herkes Tek' : '1. Tur: Avcılar 🎯';
   $('team-b-title').textContent = isFfa ? 'OYUNCULAR (4-6)' : 'TAKIM B (TURKUAZ)';
-  $('team-b-role').textContent = isCrown ? '👑 Tacı Kap & Koru!' : isFfa ? '💀 Son Kalan Kazanır' : '1. Tur: Avlar 🌊';
+  $('team-b-role').textContent = isRaid ? '💰 Sağ Sandık' : isCrown ? '👑 Tacı Kap & Koru!' : isFfa ? '💀 Son Kalan Kazanır' : '1. Tur: Avlar 🌊';
   document.querySelectorAll('[data-qmode]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.qmode === mode);
     btn.disabled = !isHostLike;
+    if (btn.dataset.qmode === '2v2') btn.textContent = `👥 ${tsLabel}`;
+  });
+  // 👥 Takım Boyutu: sadece takım modlarında; 4'ten fazla insan varken 2v2 kilitli
+  const isTeamMode = mode === '2v2' || isRaid;
+  const humanCount = (st.slots || []).filter(s => s.id && !s.isBot).length;
+  const tsBar = $('lobby-quick-teamsize');
+  if (tsBar) tsBar.style.display = isTeamMode ? '' : 'none';
+  document.querySelectorAll('[data-qteam]').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.qteam) === ts);
+    btn.disabled = !isHostLike || (btn.dataset.qteam === '2' && humanCount > 4);
   });
   const curLives = String(st.settings?.lives || 1);
   document.querySelectorAll('[data-qlives]').forEach(btn => {
@@ -1738,7 +1755,9 @@ function renderDraftUI() {
   if (!mySlot) return;
 
   const isCrown = st.settings?.mode === 'crown';
-  const isFfa = st.settings?.mode === 'ffa' || isCrown;
+  const isRaid = st.settings?.mode === 'raid';
+  // 💰 Sandık Baskını: takımlar A/B ama herkes simetrik (FFA eşya havuzu)
+  const isFfa = st.settings?.mode === 'ffa' || isCrown || isRaid;
   // Rol host'tan gelir (uzatmada yazı-tura); eski host'larla uyum için tur numarasına geri düş
   const teamAIsHunter = st.hunterTeam ? st.hunterTeam === 'A' : st.round % 2 === 1;
   const myRole = isFfa
@@ -1768,7 +1787,9 @@ function renderDraftUI() {
       draftModal.classList.toggle('role-hunter', roleCls === 'hunter');
       draftModal.classList.toggle('role-prey', roleCls === 'prey');
     }
-    roleBox.innerHTML = (isCrown
+    roleBox.innerHTML = (isRaid
+      ? `<strong>💰 SANDIK BASKINI</strong> — Rakip sandıktan altın kap, kendi sandığına getir. <b>3 teslim</b> eden kazanır.`
+      : isCrown
       ? `<strong>👑 ALTIN TAÇ</strong> — Tacı kap, <b>100 puana</b> ilk ulaşan kazanır.`
       : isFfa
         ? `<strong>💀 HERKES TEK</strong> — Son ayakta kalan kazanır.`
@@ -1958,7 +1979,7 @@ function renderDraftUI() {
   const readyKey = st.slots.map(s => `${s.id}:${s.readyItems}`).join('|') + `_${st.round}`;
   setIfChanged('draftReady', readyKey, () => {
     $('draft-ready-list').innerHTML = st.slots.map(s => {
-      const r = isFfa ? 'FFA' : ((s.team === 'A') ? (teamAIsHunter ? 'Avcı' : 'Av') : (teamAIsHunter ? 'Av' : 'Avcı'));
+      const r = isRaid ? `Takım ${s.team}` : isFfa ? 'FFA' : ((s.team === 'A') ? (teamAIsHunter ? 'Avcı' : 'Av') : (teamAIsHunter ? 'Av' : 'Avcı'));
       return `<span class="ready-pill ${s.readyItems ? 'ok' : ''}">${s.name} (${r}) ${s.readyItems ? '✓' : '...'}</span>`;
     }).join('');
   });
@@ -2015,17 +2036,21 @@ function updateHudFromState(st) {
   const me = st.players?.find(p => p.id === app.myId);
   if (me) {
     const ch = CHAR_MAP[me.charId] || CHARACTERS[0];
-    const roleKey = `${st.mode}_${me.role}_${me.alive}_${me.lives}_${me.respawnTimer}_${me.hasCrown}`;
+    const isRaid = st.mode === 'raid';
+    const raidSc = st.raid?.scores || { A: 0, B: 0 };
+    const roleKey = `${st.mode}_${me.role}_${me.alive}_${me.lives}_${me.respawnTimer}_${me.hasCrown}_${me.hasGold}_${raidSc.A}_${raidSc.B}`;
     setIfChanged('role', roleKey, () => {
       $('hud-role-pill').textContent = me.alive
-        ? (isCrown
+        ? (isRaid
+          ? (me.hasGold ? '💰 ALTIN SENDE — SANDIĞINA GÖTÜR!' : `💰 A ${raidSc.A} – ${raidSc.B} B · ${st.raid?.goal || 3} teslim kazanır`)
+          : isCrown
           ? (me.hasCrown ? '👑 TAÇ SENDE!' : '👑 ALTIN TAÇ')
           : me.role === 'ffa'
             ? '💀 HERKES TEK'
             : me.role === 'hunter'
               ? '🎯 AVCISIN'
               : '🌊 AVSIN')
-        : ((me.lives > 0 || isCrown)
+        : ((me.lives > 0 || isCrown || isRaid)
           ? `❤️ DOĞUYOR (${me.respawnTimer.toFixed(1)}s)`
           : '🌊 İZLEYİCİ');
       $('hud-role-pill').className = `hud-role-pill ${me.role === 'ffa' ? 'hunter' : me.role} ${me.alive ? '' : 'dead'}`;
@@ -2039,8 +2064,8 @@ function updateHudFromState(st) {
         const spEl = $('role-start-splash');
         if (spEl) {
           const isH = me.role === 'hunter' || me.role === 'ffa';
-          const title = isCrown ? '👑 ALTIN TAÇ!' : me.role === 'ffa' ? '💀 HERKES TEK!' : me.role === 'hunter' ? '🎯 AVCISIN!' : '🌊 AVSIN!';
-          const sub = isCrown ? 'Tacı kap ve 100 puana ulaş!' : me.role === 'ffa' ? 'Son ayakta kalan kazanır!' : me.role === 'hunter' ? 'Avları yakala ve suya göm!' : 'Kaç, saklan ve süre bitene kadar hayatta kal!';
+          const title = st.mode === 'raid' ? '💰 SANDIK BASKINI!' : isCrown ? '👑 ALTIN TAÇ!' : me.role === 'ffa' ? '💀 HERKES TEK!' : me.role === 'hunter' ? '🎯 AVCISIN!' : '🌊 AVSIN!';
+          const sub = st.mode === 'raid' ? `Takım ${me.team}: rakip sandıktan altın kap, sandığına getir!` : isCrown ? 'Tacı kap ve 100 puana ulaş!' : me.role === 'ffa' ? 'Son ayakta kalan kazanır!' : me.role === 'hunter' ? 'Avları yakala ve suya göm!' : 'Kaç, saklan ve süre bitene kadar hayatta kal!';
           spEl.className = `role-start-splash ${isH ? 'hunter' : 'prey'} show`;
           spEl.innerHTML = `<div class="rss-map">${map.icon || '🗺️'} ${map.name.toUpperCase()}</div><div class="rss-title">${title}</div><div class="rss-sub">${sub}</div>`;
           clearTimeout(spEl._t);
@@ -2115,6 +2140,7 @@ function updateHudFromState(st) {
     const effList = [];
     if (me.alive) {
       if (me.hasCrown) effList.push({ cls: 'buff', txt: `👑 TAÇ (${st.crownScores?.[me.id] || 0}/100)` });
+      if (me.hasGold) effList.push({ cls: 'debuff', txt: '💰 ALTIN TAŞIYORSUN (GÖRÜNÜRSÜN · DALAMAZSIN)' });
       if (me.bounty) effList.push({ cls: 'debuff', txt: '💰 KELLE ÖDÜLÜN VAR!' });
       if (me.mirrorTimer > 0) effList.push({ cls: 'shield', txt: `🪞 AYNA ${me.mirrorTimer.toFixed(1)}s` });
       if (me.inShallow) effList.push({ cls: 'buff', txt: '🏖️ SIĞ SU (DALIŞ YOK)' });
@@ -2650,14 +2676,18 @@ function renderIntroVS(st) {
     const heroBox = $('intro-role-hero');
     if (heroBox) {
       const heroCls = isSolo ? 'hunter' : myRole;
-      const heroMain = st.mode === 'crown'
+      const heroMain = st.mode === 'raid'
+        ? `💰 SANDIK BASKINI — TAKIM ${me?.team || ''}`
+        : st.mode === 'crown'
         ? '👑 ALTIN TAÇ TURU'
         : st.mode === 'ffa'
           ? '💀 HERKES TEK (FFA)'
           : myRole === 'hunter'
             ? '🎯 BU TUR AVCISIN!'
             : '🌊 BU TUR AVSIN!';
-      const heroSub = st.mode === 'crown'
+      const heroSub = st.mode === 'raid'
+        ? `Rakip sandıktan altın kap, kendi sandığına getir — ${st.raid?.goal || 3} teslim eden turu alır!`
+        : st.mode === 'crown'
         ? 'Tacı kap, 100 puana ilk ulaşan kazanır!'
         : st.mode === 'ffa'
           ? 'Herkes rakip — son ayakta kalan kazanır!'
@@ -2674,6 +2704,22 @@ function renderIntroVS(st) {
       body.innerHTML = `
         <div class="vs-ffa-title">${st.mode === 'crown' ? '👑 ALTIN TAÇ — 100 PUANA İLK ULAŞAN KAZANIR!' : '💀 HERKES TEK — SON AYAKTA KALAN KAZANIR!'}</div>
         <div class="vs-ffa-grid">${(st.players || []).map(renderCard).join('')}</div>
+      `;
+    } else if (st.mode === 'raid') {
+      const teamA = (st.players || []).filter(p => p.team === 'A');
+      const teamB = (st.players || []).filter(p => p.team === 'B');
+      const mineA = me?.team === 'A';
+      body.className = 'vs-body teams';
+      body.innerHTML = `
+        <div class="vs-side hunter ${mineA ? 'my-side' : 'enemy-side'}">
+          <div class="vs-side-head">💰 TAKIM A ${mineA ? '<span class="vs-my-team-badge">SENİN TAKIMIN</span>' : ''}</div>
+          <div class="vs-side-cards">${teamA.map(renderCard).join('')}</div>
+        </div>
+        <div class="vs-center-emblem">VS</div>
+        <div class="vs-side prey ${!mineA ? 'my-side' : 'enemy-side'}">
+          <div class="vs-side-head">💰 TAKIM B ${!mineA ? '<span class="vs-my-team-badge">SENİN TAKIMIN</span>' : ''}</div>
+          <div class="vs-side-cards">${teamB.map(renderCard).join('')}</div>
+        </div>
       `;
     } else {
       const hunters = (st.players || []).filter(p => p.role === 'hunter');
@@ -2707,6 +2753,16 @@ function renderRoundEnd(st) {
     $('round-end-next').textContent = `${st.mode === 'crown' ? 'Yeni Altın Taç turu' : 'Yeni Deathmatch turu'} başlıyor! (${Math.max(0, Math.ceil(st.phaseTimer))}s)`;
     return;
   }
+  if (st.mode === 'raid') {
+    const sc = st.raid?.scores || { A: 0, B: 0 };
+    $('round-end-title').textContent = st.roundWinnerTeam
+      ? `💰 ${st.roundWinnerTeam === 'A' ? 'TAKIM A (ALTIN)' : 'TAKIM B (TURKUAZ)'} BASKINI KAZANDI!`
+      : '💰 BERABERE!';
+    $('round-end-reason').textContent = `${st.roundReason} (Altın: A ${sc.A} – ${sc.B} B)`;
+    $('round-end-score').textContent = `TAKIM A  ${st.scores.A}  -  ${st.scores.B}  TAKIM B`;
+    $('round-end-next').textContent = `Sonraki baskın turu başlıyor! (${Math.max(0, Math.ceil(st.phaseTimer))}s)`;
+    return;
+  }
   const winTeamLabel = st.roundWinnerTeam === 'A' ? 'TAKIM A (ALTIN)' : 'TAKIM B (TURKUAZ)';
   const winRoleLabel = st.roundWinnerRole === 'hunter' ? 'AVCILAR KAZANDI!' : 'AVLAR KAZANDI!';
   $('round-end-title').textContent = `${winTeamLabel} — ${winRoleLabel}`;
@@ -2726,7 +2782,7 @@ function computeMatchAwards(st) {
   // Calculate MVP score for each player
   for (const s of list) {
     const ffaBonus = (st.mode === 'ffa' || st.mode === 'crown') ? (st.ffaScores?.[s.id] || 0) * 140 : 0;
-    s.mvpScore = ffaBonus + s.sinks * 120 + s.rescues * 95 + s.ambushes * 55 + s.barrels * 40 + s.survived * 50 + s.powerups * 20 + Math.round(s.damage * 0.45);
+    s.mvpScore = ffaBonus + (s.golds || 0) * 160 + s.sinks * 120 + s.rescues * 95 + s.ambushes * 55 + s.barrels * 40 + s.survived * 50 + s.powerups * 20 + Math.round(s.damage * 0.45);
   }
   list.sort((a, b) => b.mvpScore - a.mvpScore);
 
@@ -3197,7 +3253,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=12.7');
+        const mod = await import('./render3d.js?v=13.0');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3721,8 +3777,9 @@ function renderLobbyRulesSummary(st) {
     storm: true,
     rescue: true
   };
+  const openMaps = allowedMapIndices(s.mode, s.teamSize).length;
   const mapLabel = s.mapMode === 'rotate'
-    ? '🔄 Dönüşümlü'
+    ? (openMaps < SEA_MAPS.length ? `🔄 Dönüşümlü (${openMaps} harita)` : '🔄 Dönüşümlü')
     : (SEA_MAPS[Number(s.mapMode)]?.name || 'Harita');
   const hpLabel = `%${Math.round((s.hpMult || 1) * 100)} Can`;
   const gunLabel = s.firearmMode === 'single' ? '🔥 Tek Atım' : '⏳ Silah 20s Dolum';
@@ -3735,7 +3792,8 @@ function renderLobbyRulesSummary(st) {
       : '🎲 Rastgele Olay';
   const botLabel = s.botLevel === 'easy' ? '🙂 Bot: Kolay' : s.botLevel === 'hard' ? '😈 Bot: Zor' : '🤖 Bot: Normal';
   const hasBots = (st.slots || []).some(sl => sl.isBot);
-  const modeLabel = s.mode === '1v1' ? '⚔️ 1v1' : s.mode === 'crown' ? '👑 Altın Taç' : s.mode === 'ffa' ? '💀 FFA' : '👥 2v2';
+  const tsl = s.teamSize === 3 ? '3v3' : '2v2';
+  const modeLabel = s.mode === '1v1' ? '⚔️ 1v1' : s.mode === 'raid' ? `💰 Sandık Baskını ${tsl}` : s.mode === 'crown' ? '👑 Altın Taç' : s.mode === 'ffa' ? '💀 FFA' : `👥 ${tsl}`;
   const livesVal = s.lives || 1;
   const pills = [
     modeLabel,
@@ -3769,6 +3827,22 @@ function renderSettingsModal() {
     grp.querySelectorAll('.seg-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.val === cur);
     });
+    // 🔒 Harita–Mod Kilidi: bu mod/takım boyutunda kilitli haritaları işaretle
+    if (key === 'mapMode') {
+      const n = allowedMapIndices(s.mode, s.teamSize).length;
+      grp.querySelectorAll('.seg-btn').forEach(btn => {
+        if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+        if (btn.dataset.val === 'rotate') {
+          btn.textContent = `🔄 Dönüşümlü (${n === SEA_MAPS.length ? 'Tüm ' : ''}${n} Harita)`;
+          return;
+        }
+        const map = SEA_MAPS[Number(btn.dataset.val)];
+        const locked = !isMapAllowed(map, s.mode, s.teamSize);
+        btn.classList.toggle('map-locked', locked);
+        btn.textContent = locked ? `🔒 ${btn.dataset.label.replace(/^\S+\s/, '')}` : btn.dataset.label;
+        btn.title = locked ? `Bu modda kapalı: ${map?.lockNote || 'denge'}` : (map?.subtitle || '');
+      });
+    }
   });
   document.querySelectorAll('.toggle-chip').forEach(btn => {
     const key = btn.dataset.toggle;
@@ -4015,6 +4089,15 @@ function init() {
       btn.onclick = () => {
         if (!app.sim) return;
         const raw = btn.dataset.val;
+        if (key === 'mapMode' && raw !== 'rotate') {
+          const st = app.sim.settings;
+          const map = SEA_MAPS[Number(raw)];
+          if (!isMapAllowed(map, st.mode, st.teamSize)) {
+            showToast(`🔒 ${map?.name || 'Harita'} bu modda kapalı — ${map?.lockNote || 'denge için'}.`);
+            sfx.play('empty');
+            return;
+          }
+        }
         const val = (key === 'mapMode' || key === 'firearmMode' || key === 'mode' || key === 'eventMode' || key === 'botLevel') ? raw : Number(raw);
         if (!app.sim.updateSettings({ [key]: val })) warnModeFull(val);
         broadcastLobby();
@@ -4165,6 +4248,21 @@ function init() {
       broadcastLobby();
       renderLobby();
       sfx.play('ui');
+    };
+  });
+
+  // 👥 Lobide Takım Boyutu (2v2 / 3v3)
+  document.querySelectorAll('[data-qteam]').forEach(btn => {
+    btn.onclick = () => {
+      if (!app.sim) return;
+      if (!app.sim.updateSettings({ teamSize: Number(btn.dataset.qteam) })) {
+        showToast('⚠️ Lobide 4\'ten fazla kişi var — 2v2\'ye inmek için önce biri çıkmalı.');
+        sfx.play('empty');
+      } else {
+        sfx.play('ui');
+      }
+      broadcastLobby();
+      renderLobby();
     };
   });
 

@@ -17,6 +17,8 @@ import {
   SKILL_TREE,
   SKILL_NODE_MAP,
   SEA_MAPS,
+  isMapAllowed,
+  allowedMapIndices,
   BOAT_SKINS
 } from '../js/data.js';
 import {
@@ -39,7 +41,7 @@ import {
   dayKey,
   msUntilReset
 } from '../js/progress.js';
-import { GameSim, LAG_COMP } from '../js/sim.js';
+import { GameSim, LAG_COMP, RAID } from '../js/sim.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
@@ -183,7 +185,7 @@ for (const itemDef of FFA_ITEMS) {
   check(idxs.every(i => i >= 0) && new Set(idxs).size === 6, `[FFA6] 6 insan oyuncu ayrı slota oturmalı: ${idxs}`);
   check(s6.addHuman('a7', 'a7') === -1, '[FFA6] 7. oyuncu reddedilmeli (oda dolu)!');
   check(new Set(s6.slots.map(sl => sl.charId)).size === 6, '[FFA6] 6 oyuncunun çarları farklı olmalı!');
-  check(s6.updateSettings({ mode: '2v2' }) === false && s6.settings.mode === 'ffa', '[FFA6] 6 kişiyle 2v2’ye geçiş reddedilmeli!');
+  check(s6.updateSettings({ mode: '2v2' }) === true && s6.settings.teamSize === 3, '[FFA6] 6 kişiyle takım moduna geçiş 3v3 açmalı!');
   check(s6.updateSettings({ mode: 'crown' }) === true && s6.settings.mode === 'crown', '[FFA6] FFA → Altın Taç geçişi 6 kişiyle serbest olmalı!');
   s6.updateSettings({ mode: 'ffa' });
   s6.startMatch();
@@ -210,9 +212,11 @@ for (const itemDef of FFA_ITEMS) {
   const s5 = new GameSim();
   s5.updateSettings({ mode: 'ffa' });
   ['b1', 'b2', 'b3', 'b4', 'b5'].forEach(id => s5.addHuman(id, id));
-  check(s5.updateSettings({ mode: '2v2' }) === false, '[FFA6] 5 kişiyle 2v2 reddedilmeli!');
+  check(s5.updateSettings({ mode: '2v2' }) === true && s5.settings.teamSize === 3
+    && s5.getActiveSlots().filter(sl => sl.id && !sl.isBot).length === 5, '[3v3] 5 kişiyle takım modu seçilince 3v3 açılmalı');
+  check(s5.updateSettings({ teamSize: 2 }) === false && s5.settings.teamSize === 3, '[3v3] 5 kişiyle 2v2’ye inilememeli');
   s5.removeHuman('b1');
-  check(s5.updateSettings({ mode: '2v2' }) === true, '[FFA6] 4 kişiye inince 2v2 serbest olmalı!');
+  check(s5.updateSettings({ teamSize: 2 }) === true && s5.settings.teamSize === 2, '[FFA6] 4 kişiye inince 2v2 serbest olmalı!');
   const humansIn = s5.getActiveSlots().filter(sl => sl.id && !sl.isBot).map(sl => sl.id).sort().join(',');
   check(humansIn === 'b2,b3,b4,b5' && !s5.slots[4].id && !s5.slots[5].id, `[FFA6] 2v2’ye geçişte insanlar ilk 4 slota taşınmalı: ${humansIn}`);
 
@@ -599,7 +603,7 @@ for (const mode of ['2v2', '1v1']) {
 // ============================================================
 console.log('=== 3/4: 80 Tam Maçlık Kaos & Stres Simülasyonu ===');
 
-const MODES = ['2v2', '1v1', 'ffa', 'crown'];
+const MODES = ['2v2', '1v1', 'ffa', 'crown', 'raid'];
 const LIVES_OPTS = [1, 2, 3];
 const DUR_OPTS = [45, 60, 85, 120, 180];
 let totalMatchesDone = 0;
@@ -625,11 +629,14 @@ for (let m = 0; m < 80; m++) {
     sim.addHuman('h1', 'AGA');
     if (m % 2 === 0) {
       sim.addHuman('h2', 'Arkadas');
-      if (mode === '2v2' || mode === '1v1') sim.switchTeam('h2');
+      if (mode === '2v2' || mode === '1v1' || mode === 'raid') sim.switchTeam('h2');
     }
     const bigSolo = (mode === 'ffa' || mode === 'crown') && m % 8 >= 4; // 👥 5-6 kişilik FFA/Taç maçları
     if (bigSolo) sim.updateSettings({ mode });
     if (bigSolo) for (const id of ['h3', 'h4', 'h5', ...(m % 16 >= 8 ? ['h6'] : [])]) sim.addHuman(id, id);
+    // 👥 v12.9: 5 kişilik takım lobisi kendiliğinden 3v3 olur (eksik tarafa bot)
+    const bigTeam = (mode === '2v2' || mode === 'raid') && m % 8 >= 4;
+    if (bigTeam) { sim.updateSettings({ mode }); for (const id of ['h3', 'h4', 'h5']) sim.addHuman(id, id); }
     sim.updateSettings({
       mode,
       mapMode: String(mapIdx),
@@ -646,6 +653,7 @@ for (let m = 0; m < 80; m++) {
     });
     sim.fillEmptyWithBots();
     sim.startMatch();
+    if (bigTeam && sim._humanCount() > 4) check(sim.settings.teamSize === 3 && sim.getActiveSlots(true).length === 6, `[KAOS m=${m}] 5 kişilik ${mode} lobisi 3v3 olmalı`);
 
     let ticks = 0;
     let lastRound = 0;
@@ -802,6 +810,22 @@ try {
     const fsnap = fsim.getStateSnapshot();
     check(fsnap.players.find(p => p.id === 'h1').fly > 0 && fsnap.projectiles.some(pr => pr.kind === 'flybullet'), '[RENDERER] Uçuş snapshotı uçan oyuncu ve uçuş mermisi taşımalı');
     renderer.render(fsnap, 'h1', 0.016, 0, { x: fme.x, y: fme.y, vx: 0, vy: 0, round: 1 });
+    checksPassed++;
+  }
+  // 💰 v12.8: Sandık Baskını (sandıklar, taşıyıcı, suya düşen altın) 2D yedek renderer'da çökmeden çizilmeli
+  {
+    const rsim = new GameSim();
+    rsim.addHuman('h1', 'AGA');
+    rsim.updateSettings({ mode: 'raid', mapMode: '7', randomItems: true, skillTree: false, eventMode: 'off' });
+    rsim.fillEmptyWithBots();
+    rsim.startMatch();
+    for (let i = 0; i < 200 && rsim.phase !== 'playing'; i++) rsim.step(0.05);
+    const rme = rsim.players.find(p => p.id === 'h1');
+    rsim.raid.carriers[rme.id] = rme.team === 'A' ? 'B' : 'A';
+    rsim.raid.loose.push({ id: 9001, owner: 'A', x: 800, y: 500, life: 5, grace: 0 });
+    const rsnap = rsim.getStateSnapshot();
+    check(rsnap.raid && rsnap.raid.loose.length === 1 && rsnap.players.find(p => p.id === 'h1').hasGold, '[RENDERER] Baskın snapshotı sandık, düşen altın ve taşıyıcıyı taşımalı');
+    renderer.render(rsnap, 'h1', 0.016, 0, { x: rme.x, y: rme.y, vx: 0, vy: 0, round: 1 });
     checksPassed++;
   }
   renderer.renderHomeBg(fakeCanvas, 0.016);
@@ -1967,6 +1991,245 @@ try {
   check(botShots >= 2, `[V12.5] Bot uçarken seri atış yapmalı (atış=${botShots})`);
 } catch (err) {
   failures.push(`[V12.5 UÇUŞ] Test çöktü: ${err.stack || err.message}`);
+}
+
+console.log('=== 13: Sandık Baskını (2v2 Altın Kapmaca) ===');
+try {
+  // Kapasite: 5 kişiyle Baskın'a geçilemez
+  const cap = new GameSim();
+  cap.updateSettings({ mode: 'ffa' });
+  for (const id of ['a', 'b', 'c', 'd', 'e']) cap.addHuman(id, id);
+  check(cap.updateSettings({ mode: 'raid' }) === true && cap.settings.teamSize === 3, '[BASKIN] 5 kişiyle Baskın 3v3 olarak açılmalı');
+  check(cap.updateSettings({ mode: '1v1' }) === false && cap.settings.mode === 'raid', '[BASKIN] 5 kişiyle 1v1’e geçilmemeli');
+
+  const rs = new GameSim();
+  rs.addHuman('r1', 'Baskinci');
+  check(rs.updateSettings({ mode: 'raid', mapMode: '0', randomItems: true, skillTree: false, eventMode: 'off' }) && rs.settings.mode === 'raid', '[BASKIN] Mod seçilebilmeli');
+  rs.fillEmptyWithBots();
+  rs.startMatch();
+  for (let i = 0; i < 200 && rs.phase !== 'playing'; i++) rs.step(0.05);
+  check(rs.phase === 'playing' && rs.raid, '[BASKIN] Tur başlamalı ve baskın durumu kurulmalı');
+  const ch = rs.raid.chests;
+  check(ch.A.x < WORLD_W / 2 && ch.B.x > WORLD_W / 2, '[BASKIN] Takım A sandığı solda, B sağda olmalı');
+  check(rs.players.length === 4 && rs.players.every(p => p.role === 'ffa'), '[BASKIN] 4 oyuncu, herkes simetrik rol');
+  check(rs.players.filter(p => p.team === 'A').every(p => p.x < WORLD_W / 2) && rs.players.filter(p => p.team === 'B').every(p => p.x > WORLD_W / 2), '[BASKIN] Takımlar kendi sandığının tarafında doğmalı');
+  check(rs.phaseTimer >= RAID.minRoundSec - 1, `[BASKIN] Tur süresi en az ${RAID.minRoundSec} sn olmalı`);
+  check(rs.getHunterTeam() === null, '[BASKIN] Avcı takım olmamalı');
+  for (const map of SEA_MAPS) {
+    const rr = rs._setupRaid(map);
+    check(['A', 'B'].every(t => !rs._hitsObstacle(rr.chests[t].x, rr.chests[t].y, RAID.chestR, map)), `[BASKIN] ${map.id} sandığı engel içinde olmamalı`);
+  }
+
+  const me = rs.players.find(p => p.id === 'r1');
+  const myTeam = me.team;
+  const foeTeam = myTeam === 'A' ? 'B' : 'A';
+  const foe = rs.players.find(p => p.team === foeTeam);
+  for (const o of rs.players) if (o !== me) { o.alive = false; o.respawnTimer = 999; }
+  const park = (p, x, y) => { p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.submerged = false; p.alive = true; p.respawnTimer = 0; p.hp = p.maxHp; p.flyTimer = 0; };
+  rs.setInput('r1', { mx: 0, my: 0, aim: 0 });
+
+  // Rakip sandıktan kap
+  park(me, ch[foeTeam].x, ch[foeTeam].y);
+  rs.step(0.05);
+  check(rs.raid.carriers[me.id] === foeTeam, '[BASKIN] Rakip sandığa değince altın kapılmalı');
+  check(rs.getStateSnapshot().players.find(p => p.id === 'r1').hasGold === true, '[BASKIN] Snapshot taşıyıcıyı göstermeli');
+  check(me.revealTimer > 0, '[BASKIN] Taşıyıcı herkese görünür olmalı');
+  me.diveCd = 0; me.breath = me.maxBreath; me.inShallow = false; me.onIce = false;
+  rs.toggleDive(me.id);
+  check(!me.submerged, '[BASKIN] Altınla dalınamamalı');
+
+  // Kendi sandığına teslim
+  park(me, ch[myTeam].x, ch[myTeam].y);
+  rs.step(0.05);
+  check(rs.raid.scores[myTeam] === 1 && !rs.raid.carriers[me.id], '[BASKIN] Kendi sandığına teslim 1 puan vermeli');
+  check(rs._stat(me.id).golds === 1, '[BASKIN] Teslim istatistiği tutulmalı');
+
+  // Batınca altın suya düşer, rakip dokununca geri döner
+  park(me, ch[foeTeam].x, ch[foeTeam].y);
+  rs.step(0.05);
+  park(me, 800, 500);
+  me.shield = 0; me.firstHitAvail = false; me.mirrorTimer = 0;
+  rs._applyDamage(me, 99999, null);
+  if (me.alive) { me.hp = 0; rs._applyDamage(me, 99999, null); }
+  check(!me.alive && rs.raid.loose.length === 1 && rs.raid.loose[0].owner === foeTeam && !rs.raid.carriers[me.id], '[BASKIN] Batan taşıyıcının altını suya düşmeli');
+  const g = rs.raid.loose[0];
+  park(foe, g.x, g.y);
+  rs.setInput(foe.id, { mx: 0, my: 0, aim: 0 });
+  for (let i = 0; i < 14; i++) { park(foe, g.x, g.y); rs.step(0.05); }
+  check(rs.raid.loose.length === 0 && !rs.raid.carriers[foe.id], '[BASKIN] Sahibi takım dokununca altın sandığına dönmeli');
+  foe.alive = false; foe.respawnTimer = 999;
+
+  // Kimse dokunmazsa kendiliğinden döner
+  rs.raid.loose.push({ id: 99901, owner: foeTeam, x: 800, y: 300, life: 0.1, grace: 0 });
+  rs.step(0.05); rs.step(0.05); rs.step(0.05);
+  check(!rs.raid.loose.some(l => l.id === 99901), '[BASKIN] Sahipsiz altın süre dolunca dönmeli');
+
+  // 3. teslim turu bitirir
+  for (let i = 0; i < 80 && !me.alive; i++) rs.step(0.05);
+  rs.raid.scores[myTeam] = RAID.goal - 1;
+  park(me, ch[foeTeam].x, ch[foeTeam].y);
+  rs.step(0.05);
+  park(me, ch[myTeam].x, ch[myTeam].y);
+  rs.step(0.05);
+  check(rs.phase === 'round_end' && rs.roundWinnerTeam === myTeam && rs.scores[myTeam] === 1, `[BASKIN] ${RAID.goal}. teslim turu kazandırmalı`);
+
+  // Süre biterse eşit skor berabere
+  for (let i = 0; i < 400 && rs.phase !== 'playing'; i++) {
+    for (const sl of rs.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) rs.setPlayerItems(sl.id, rs._botPickItems('ffa'), true);
+    rs.step(0.05);
+  }
+  check(rs.phase === 'playing' && rs.raid.scores.A === 0 && rs.raid.scores.B === 0, '[BASKIN] Yeni turda altın skoru sıfırlanmalı');
+  for (const o of rs.players) { o.alive = false; o.respawnTimer = 999; }
+  rs.raid.scores.A = 1; rs.raid.scores.B = 1;
+  rs.raid.sinks = { A: 0, B: 0 };
+  rs.phaseTimer = 0.01;
+  rs.step(0.05);
+  check(rs.phase === 'round_end' && rs.roundWinnerTeam === null, '[BASKIN] Altın ve batırma eşitse berabere olmalı');
+  for (let i = 0; i < 400 && rs.phase !== 'playing'; i++) {
+    for (const sl of rs.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) rs.setPlayerItems(sl.id, rs._botPickItems('ffa'), true);
+    rs.step(0.05);
+  }
+  for (const o of rs.players) { o.alive = false; o.respawnTimer = 999; }
+  rs.raid.scores.A = 2; rs.raid.scores.B = 2;
+  rs.raid.sinks = { A: 1, B: 4 };
+  rs.phaseTimer = 0.01;
+  rs.step(0.05);
+  check(rs.phase === 'round_end' && rs.roundWinnerTeam === 'B', '[BASKIN] Altın eşitse daha çok batıran takım kazanmalı');
+  check(rs.storm.active === false, '[BASKIN] Fırtına çemberi kapalı olmalı (sandıklar kenarda)');
+
+  // Botlar tam maçı kendi başına oynayıp altın taşıyabilmeli
+  const bs = new GameSim();
+  bs.updateSettings({ mode: 'raid', mapMode: '2', roundEvents: false });
+  bs.fillEmptyWithBots();
+  bs.startMatch();
+  let botGold = 0;
+  for (let i = 0; i < 14000 && bs.phase !== 'match_end'; i++) {
+    bs.step(0.05);
+    if (bs.raid) botGold = Math.max(botGold, bs.raid.scores.A + bs.raid.scores.B);
+  }
+  check(botGold >= 1, `[BASKIN] Botlar en az 1 altın teslim etmeli (teslim=${botGold})`);
+  check(bs.round >= 2 && bs.scores.A + bs.scores.B >= 1, `[BASKIN] Bot maçı tur bitirip ilerlemeli (tur=${bs.round})`);
+} catch (err) {
+  failures.push(`[BASKIN] Test çöktü: ${err.stack || err.message}`);
+}
+
+console.log('=== 14: Takım Modlarında 3v3 (5. Oyuncu + Bot) ===');
+try {
+  // 4 kişi 2v2 lobide; 5. kişi gelince lobi kendiliğinden 3v3'e açılır
+  const t = new GameSim();
+  ['p1', 'p2', 'p3', 'p4'].forEach(id => t.addHuman(id, id));
+  check(t.settings.teamSize === 2 && t.getActiveSlots().length === 4, '[3v3] 4 kişide 2v2 kalmalı');
+  const idx5 = t.addHuman('p5', 'p5');
+  check(idx5 >= 0 && t.settings.teamSize === 3 && t.getActiveSlots().length === 6, `[3v3] 5. kişi gelince 3v3 açılmalı (slot ${idx5})`);
+  check(t.getLobbySnapshot().slots.length === 6 && t.getLobbySnapshot().settings.teamSize === 3, '[3v3] Lobi snapshotı 6 slot ve takım boyutunu taşımalı');
+  check(t.addHuman('p6', 'p6') >= 0 && t.addHuman('p7', 'p7') === -1, '[3v3] 6. kişi girmeli, 7. reddedilmeli');
+  t.removeHuman('p6');
+  t.startMatch();
+  const teamA = t.getActiveSlots(true).filter(sl => sl.team === 'A');
+  const teamB = t.getActiveSlots(true).filter(sl => sl.team === 'B');
+  check(teamA.length === 3 && teamB.length === 3, `[3v3] Takımlar 3/3 olmalı (${teamA.length}/${teamB.length})`);
+  const bots = t.getActiveSlots(true).filter(sl => sl.isBot);
+  check(bots.length === 1, `[3v3] 5 insanla tam 1 bot eklenmeli (bot=${bots.length})`);
+  for (let i = 0; i < 300 && t.phase !== 'playing'; i++) {
+    for (const sl of t.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) t.setPlayerItems(sl.id, t._botPickItems(t.getTeamRole(sl.team)), true);
+    t.step(0.05);
+  }
+  check(t.phase === 'playing' && t.players.length === 6, `[3v3] 6 oyunculu tur başlamalı (faz ${t.phase})`);
+  check(t.players.filter(pl => pl.role === 'hunter').length === 3 && t.players.filter(pl => pl.role === 'prey').length === 3, '[3v3] 3 avcı - 3 av olmalı');
+  const posKeys = new Set(t.players.map(pl => `${Math.round(pl.x)},${Math.round(pl.y)}`));
+  check(posKeys.size === 6, '[3v3] 6 oyuncu farklı noktalarda doğmalı');
+
+  // Her haritada her tarafın 3 doğma noktası engelsiz ve sahada olmalı
+  for (const m of SEA_MAPS) {
+    for (const side of ['hunter', 'prey']) {
+      const sps = t._sideSpawns(m, side);
+      check(sps.length === 3, `[3v3] ${m.id}/${side}: 3 doğma noktası olmalı`);
+      for (const sp of sps) {
+        check(!t._hitsObstacle(sp.x, sp.y, 20, m) && sp.x > 40 && sp.x < WORLD_W - 40 && sp.y > 40 && sp.y < WORLD_H - 40, `[3v3] ${m.id}/${side}: doğma noktası engelde (${sp.x},${sp.y})`);
+      }
+      const third = sps[2];
+      check(side === 'hunter' ? third.x < WORLD_W / 2 : third.x > WORLD_W / 2, `[3v3] ${m.id}/${side}: 3. nokta kendi yarısında olmalı`);
+    }
+  }
+
+  // Host 3 kişiyle elle 3v3 açabilir; 2v2'ye dönünce 5./6. slottakiler ilk 4 slota taşınır
+  const h = new GameSim();
+  ['q1', 'q2', 'q3'].forEach(id => h.addHuman(id, id));
+  check(h.updateSettings({ teamSize: 3 }) === true && h.getActiveSlots().length === 6, '[3v3] Host elle 3v3 açabilmeli');
+  h.switchTeam('q1');
+  h.switchTeam('q2');
+  const movedTo = h.slots.filter(sl => sl.id && !sl.isBot).map(sl => sl.idx);
+  h.updateSettings({ teamSize: 2 });
+  const humansAfter = h.getActiveSlots().filter(sl => sl.id && !sl.isBot).length;
+  check(humansAfter === 3 && !h.slots[4].id && !h.slots[5].id, `[3v3] 2v2'ye dönünce insanlar ilk 4 slota taşınmalı (önce ${movedTo})`);
+
+  // 3v3 bot maçları (avcı/av ve Sandık Baskını) takılmadan ilerlemeli
+  for (const mode of ['2v2', 'raid']) {
+    const b = new GameSim();
+    b.updateSettings({ mode, teamSize: 3, mapMode: mode === 'raid' ? '4' : '5', totalRounds: 2 });
+    b.fillEmptyWithBots();
+    b.startMatch();
+    let ticks = 0;
+    while (b.phase !== 'match_end' && ticks < 16000) { b.step(0.05); ticks++; }
+    check(b.phase === 'match_end' && b.players.length === 6, `[3v3] ${mode} 3v3 bot maçı bitmeli (faz ${b.phase}, ${ticks} kare)`);
+    JSON.stringify(b.getStateSnapshot());
+  }
+} catch (err) {
+  failures.push(`[3v3] Test çöktü: ${err.stack || err.message}`);
+}
+
+console.log('=== 15: Harita–Mod Kilidi ===');
+try {
+  const idxOf = id => SEA_MAPS.findIndex(m => m.id === id);
+  const raid3 = allowedMapIndices('raid', 3).map(i => SEA_MAPS[i].id);
+  check(JSON.stringify(raid3) === JSON.stringify(['korsan_enkazi', 'akinti_koyu', 'hayalet_sis', 'buzul_bogazi']), `[KİLİT] 3v3 Baskın havuzu yanlış (${raid3})`);
+  check(!allowedMapIndices('raid', 2).includes(idxOf('volkanik_resif')) && allowedMapIndices('raid', 2).length === SEA_MAPS.length - 1, '[KİLİT] 2v2 Baskında sadece Volkanik kapalı olmalı');
+  for (const mode of ['2v2', '1v1', 'ffa', 'crown']) {
+    for (const ts of [2, 3]) check(allowedMapIndices(mode, ts).length === SEA_MAPS.length, `[KİLİT] ${mode}/${ts} tüm haritalar açık olmalı`);
+  }
+  check(isMapAllowed({ id: 'x', onlyModes: ['raid@3'] }, 'raid', 3) && !isMapAllowed({ id: 'x', onlyModes: ['raid@3'] }, 'raid', 2)
+    && !isMapAllowed({ id: 'x', onlyModes: ['raid@3'] }, 'ffa', 2), '[KİLİT] onlyModes (moda özel harita) çalışmalı');
+  for (const m of SEA_MAPS) {
+    if (m.excludeModes) check(typeof m.lockNote === 'string' && m.lockNote.length > 5, `[KİLİT] ${m.id} kilit sebebi (lockNote) yazmalı`);
+  }
+
+  // Kilitli harita seçilemez; mod değişince sabit harita kilitliyse Dönüşümlü'ye döner
+  const k = new GameSim();
+  k.updateSettings({ mode: 'raid' });
+  k.updateSettings({ mapMode: String(idxOf('volkanik_resif')) });
+  check(k.settings.mapMode === 'rotate', '[KİLİT] Baskında Volkanik seçilememeli');
+  k.updateSettings({ mode: 'ffa' });
+  k.updateSettings({ mapMode: String(idxOf('volkanik_resif')) });
+  check(k.settings.mapMode === String(idxOf('volkanik_resif')), '[KİLİT] FFA’da Volkanik seçilebilmeli');
+  k.updateSettings({ mode: 'raid' });
+  check(k.settings.mapMode === 'rotate', '[KİLİT] Baskına geçince kilitli sabit harita Dönüşümlü’ye dönmeli');
+  k.updateSettings({ mapMode: String(idxOf('korsan_limani')) });
+  check(k.settings.mapMode === String(idxOf('korsan_limani')), '[KİLİT] 2v2 Baskında Korsan Limanı seçilebilmeli');
+  k.updateSettings({ teamSize: 3 });
+  check(k.settings.mapMode === 'rotate', '[KİLİT] 3v3’e geçince Korsan Limanı Dönüşümlü’ye dönmeli');
+
+  // 5. kişi gelip lobi kendiliğinden 3v3 olursa da kilit uygulanmalı
+  const a = new GameSim();
+  a.updateSettings({ mode: 'raid', mapMode: String(idxOf('mercan_plaji')) });
+  ['u1', 'u2', 'u3', 'u4', 'u5'].forEach(id => a.addHuman(id, id));
+  check(a.settings.teamSize === 3 && a.settings.mapMode === 'rotate', '[KİLİT] Otomatik 3v3’te kilitli harita Dönüşümlü’ye dönmeli');
+
+  // Dönüşüm sadece açık haritalardan çekilmeli (uzatma turları dahil)
+  const r = new GameSim();
+  r.updateSettings({ mode: 'raid', teamSize: 3, totalRounds: 8 });
+  r.fillEmptyWithBots();
+  r.startMatch();
+  const allowed = new Set(allowedMapIndices('raid', 3));
+  check(r.mapOrder.length === allowed.size && r.mapOrder.every(i => allowed.has(i)), '[KİLİT] Harita sırası sadece açık haritalardan oluşmalı');
+  const seen = new Set();
+  for (let round = 1; round <= 10; round++) { r.round = round; r.startDraft(); seen.add(r.mapIndex); }
+  check([...seen].every(i => allowed.has(i)) && seen.size === allowed.size, `[KİLİT] 3v3 Baskın turları kilitli haritaya düşmemeli (${[...seen]})`);
+  // Ayar bir şekilde kilitli haritada kalsa bile (eski kayıt vb.) maç kilitli haritada başlamamalı
+  r.settings.mapMode = String(idxOf('volkanik_resif'));
+  r.round = 1; r.startDraft();
+  check(allowed.has(r.mapIndex), '[KİLİT] Kilitli sabit harita maçta dönüşüme düşmeli');
+} catch (err) {
+  failures.push(`[KİLİT] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

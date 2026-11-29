@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=12.7';
-import { hasLineOfSight } from './sim.js?v=12.7';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=13.0';
+import { hasLineOfSight } from './sim.js?v=13.0';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -304,7 +304,9 @@ export class SeaRenderer {
     this._drawKraken(ctx, state.kraken);
     this._drawEdgeTentacles(ctx, state.edgeTentacles || []);
     this._drawTsunami(ctx, state.tsunami);
+    this._mode = state.mode;
     this._drawCrown(ctx, state.crown);
+    this._drawRaid(ctx, state.raid, me);
     this._drawMegaChest(ctx, state.megaChest);
     this._drawPings(ctx, state.pings || [], me);
     this._drawSinkEffects(ctx, state.sinkEffects || []);
@@ -1388,6 +1390,17 @@ export class SeaRenderer {
     }
 
     // 👑 Altın Taç & 💰 Kelle Ödülü parıltı halkaları!
+    if (p.hasGold) {
+      ctx.save();
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([4, 4]);
+      ctx.rotate(-this.time * 3);
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     if (p.hasCrown) {
       ctx.save();
       ctx.strokeStyle = '#ffd166';
@@ -1410,10 +1423,10 @@ export class SeaRenderer {
     }
 
     // Name & ❤️ Mario Hearts (eğer 1'den fazla kalp seçiliyse!)
-    ctx.fillStyle = p.hasCrown ? '#ffd166' : (p.role === 'hunter' ? '#ffd166' : p.role === 'ffa' ? ch.accent : '#80ffdb');
+    ctx.fillStyle = p.hasCrown ? '#ffd166' : this._mode === 'raid' ? (p.team === 'A' ? '#ffb703' : '#06d6a0') : (p.role === 'hunter' ? '#ffd166' : p.role === 'ffa' ? ch.accent : '#80ffdb');
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    const prefix = p.hasCrown ? '👑 ' : (p.bounty ? '💰 ' : '');
+    const prefix = p.hasCrown ? '👑 ' : (p.hasGold || p.bounty) ? '💰 ' : '';
     ctx.fillText(prefix + (p.name || ''), 0, -28);
     if ((p.maxLives || 1) > 1) {
       const hStr = '❤️'.repeat(Math.max(0, p.lives || 0)) + '🖤'.repeat(Math.max(0, (p.maxLives || 1) - (p.lives || 0)));
@@ -2644,6 +2657,48 @@ export class SeaRenderer {
     }
   }
 
+  // 💰 Sandık Baskını: takım sandıkları + suya düşen altınlar
+  _drawRaid(ctx, raid, me) {
+    if (!raid) return;
+    for (const team of ['A', 'B']) {
+      const c = raid.chests?.[team];
+      if (!c) continue;
+      const hex = team === 'A' ? '#ffb703' : '#06d6a0';
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.strokeStyle = hex;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(25, 16, 4, 0.85)';
+      ctx.fillRect(-16, -11, 32, 22);
+      ctx.strokeRect(-16, -11, 32, 22);
+      ctx.font = '20px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('💰', 0, 1);
+      ctx.font = '900 12px system-ui, sans-serif';
+      ctx.fillStyle = hex;
+      const mine = me && me.team === team;
+      ctx.fillText(`${mine ? '🏠 SANDIĞIN' : 'RAKİP SANDIK'} ${raid.scores?.[team] || 0}/${raid.goal || 3}`, 0, -60);
+      ctx.restore();
+    }
+    for (const g of raid.loose || []) {
+      if (g.life <= 2 && Math.sin(this.time * 18) < -0.3) continue;
+      ctx.save();
+      ctx.translate(g.x, g.y + Math.sin(this.time * 4 + g.id) * 2);
+      ctx.font = '18px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('💰', 0, 0);
+      ctx.font = '800 11px system-ui, sans-serif';
+      ctx.fillStyle = me && me.team === g.owner ? '#7dd3fc' : '#ffd166';
+      ctx.fillText(`${me && me.team === g.owner ? 'GERİ AL' : 'KAP'} ${Math.ceil(g.life)}s`, 0, -20);
+      ctx.restore();
+    }
+  }
+
   _drawCrown(ctx, crown) {
     if (!crown || crown.holderId) return;
     const bob = Math.sin(this.time * 4.5) * 4;
@@ -3084,6 +3139,22 @@ export class SeaRenderer {
       ctx.arc(state.kraken.x * sx, state.kraken.y * sy, 5.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    }
+
+    // 💰 Sandık Baskını sandıkları & düşen altınlar
+    if (state.raid) {
+      for (const team of ['A', 'B']) {
+        const c = state.raid.chests?.[team];
+        if (!c) continue;
+        ctx.fillStyle = team === 'A' ? '#ffb703' : '#06d6a0';
+        ctx.fillRect(c.x * sx - 5, c.y * sy - 4, 10, 8);
+      }
+      ctx.fillStyle = '#ffd166';
+      for (const g of state.raid.loose || []) {
+        ctx.beginPath();
+        ctx.arc(g.x * sx, g.y * sy, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Golden Crown on minimap

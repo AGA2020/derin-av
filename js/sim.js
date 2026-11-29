@@ -22,8 +22,10 @@ import {
   POWERUP_TYPES,
   POWERUP_MAP,
   SEA_MAPS,
-  FLIGHT
-} from './data.js?v=12.7';
+  FLIGHT,
+  isMapAllowed,
+  allowedMapIndices
+} from './data.js?v=13.0';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -39,7 +41,14 @@ export const LAG_COMP = {
 const BOT_NAMES = ['Korsan Bot', 'Reis Bot', 'Yunus Bot', 'Martı Bot', 'Tayfa Bot', 'Fırtına Bot'];
 // 2v2 / 1v1 takım modları ilk 4 slotu kullanır; FFA & Altın Taç 6 slotun hepsini açar.
 const TEAM_SLOT_COUNT = 4;
-const MODE_CAPACITY = { '2v2': 4, '1v1': 2, ffa: 6, crown: 6 };
+// Takım modları (2v2 avcı/av & Sandık Baskını) Takım Boyutu 3 ile 3v3'e çıkar: 6 slot (A: 0,1,4 · B: 2,3,5)
+const MODE_CAPACITY = { '2v2': 6, '1v1': 2, ffa: 6, crown: 6, raid: 6 };
+const TEAM_MODES = ['2v2', 'raid'];
+
+// 💰 SANDIK BASKINI (2v2 takım modu): rakip sandıktan altın kap, kendi sandığına getir.
+//  goal: turu kazanmak için gereken teslim · chestR: sandık temas yarıçapı · carrySlow: taşıyıcı hız çarpanı
+//  looseLife: suya düşen altının kendiliğinden sandığına dönme süresi · minRoundSec: tur süresi tabanı
+export const RAID = { goal: 3, chestR: 46, goldR: 22, carrySlow: 0.88, looseLife: 9, dropGrace: 0.45, minRoundSec: 150 };
 
 // 🤖 Bot zorluk seviyeleri (sadece bot karar mantığını etkiler, oyun kuralları aynı kalır)
 //  react: düşünme anında tehlikeye tepki verme şansı · dodge: avcı çarpmasından kaçma şansı
@@ -123,7 +132,8 @@ export class GameSim {
     this.onEvent = onEvent || (() => {});
     this.phase = 'lobby'; // lobby | draft | intro | playing | round_end | match_end
     this.settings = {
-      mode: '2v2', // '2v2' | '1v1' | 'ffa'
+      mode: '2v2', // '2v2' | '1v1' | 'ffa' | 'crown' | 'raid'
+      teamSize: 2, // 👥 Takım modlarında 2 (2v2) | 3 (3v3 — 5. oyuncu gelince kendiliğinden açılır, eksik tarafa bot)
       totalRounds: 4,
       roundDuration: ROUND_DURATION,
       hpMult: 1.0,
@@ -156,6 +166,7 @@ export class GameSim {
     this.sessionWins = {}; // 🏆 Bu akşamki oda içi maç galibiyetleri (playerId -> count)
     this.crown = null; // 👑 Altın Taç modu objesi { x, y, holderId, dropGrace }
     this.crownScores = {}; // playerId -> 0..100 puan
+    this.raid = null; // 💰 Sandık Baskını { scores, chests, loose, carriers }
     this.breakables = []; // 🪵 Kırılabilir deniz barikatları
     this.lighthouseAngle = 0; // 🗼 Dönen deniz feneri açısı
     this.geyserTimer = 4.5; // 🌋 Lav gayzeri sayacı
@@ -234,7 +245,7 @@ export class GameSim {
 
   // Bu turun avcı takımı ('A' | 'B'); FFA/Taç modunda null. İstemciler rolü buradan okur.
   getHunterTeam() {
-    if (this.isSoloMode()) return null;
+    if (this.isSoloMode() || this.settings.mode === 'raid') return null;
     return this.getTeamRole('A') === 'hunter' ? 'A' : 'B';
   }
 
@@ -242,18 +253,125 @@ export class GameSim {
     return this._slotsForMode(this.settings.mode, forMatch);
   }
 
-  _slotsForMode(mode, forMatch = false) {
+  _slotsForMode(mode, forMatch = false, teamSize = this.settings.teamSize) {
     if (mode === '1v1') {
       return [this.slots[0], this.slots[2]];
     }
     if (mode === 'ffa' || mode === 'crown') {
       return forMatch ? this.slots.filter(s => Boolean(s.id)) : this.slots;
     }
+    // 👥 3v3: 6 slotun hepsi (A: 0,1,4 · B: 2,3,5)
+    if (teamSize === 3) return this.slots;
     return this.slots.slice(0, TEAM_SLOT_COUNT);
+  }
+
+  isTeamMode(mode = this.settings.mode) {
+    return TEAM_MODES.includes(mode);
+  }
+
+  _humanCount() {
+    return this.slots.filter(s => s.id && !s.isBot).length;
+  }
+
+  // Aktif olmayan slotlardaki insanları aktif boş/bot slotlara taşı, kalan botları temizle
+  _reseatToActive() {
+    const active = this.getActiveSlots();
+    for (const ex of this.slots) {
+      if (active.includes(ex) || !ex.id) continue;
+      if (!ex.isBot) {
+        const free = active.find(s => !s.id) || active.find(s => s.isBot);
+        if (free) {
+          free.id = ex.id;
+          free.name = ex.name;
+          free.isBot = false;
+          free.lvl = ex.lvl;
+          free.charId = ex.charId;
+          free.skinId = ex.skinId;
+          free.items = [];
+          free.readyItems = false;
+        }
+      }
+      ex.id = null;
+      ex.name = '';
+      ex.isBot = false;
+    }
+  }
+
+  // 👥 Takım Boyutu (sadece lobide): 4'ten fazla insan varken 2v2'ye inilemez
+  setTeamSize(n) {
+    if (this.phase !== 'lobby') return false;
+    const size = Number(n) === 3 ? 3 : 2;
+    if (size === 2 && this.isTeamMode() && this._humanCount() > TEAM_SLOT_COUNT) return false;
+    if (this.settings.teamSize === size) return true;
+    this.settings.teamSize = size;
+    this._reseatToActive();
+    this._enforceMapLock();
+    return true;
+  }
+
+  // 🔒 Bu mod/takım boyutunda açık haritalar
+  allowedMaps(mode = this.settings.mode, teamSize = this.settings.teamSize) {
+    return allowedMapIndices(mode, teamSize);
+  }
+
+  isMapAllowedNow(idx, mode = this.settings.mode, teamSize = this.settings.teamSize) {
+    return isMapAllowed(SEA_MAPS[Number(idx)], mode, teamSize);
+  }
+
+  // Seçili sabit harita bu modda kilitliyse Dönüşümlü'ye dön
+  _enforceMapLock() {
+    const mm = this.settings.mapMode;
+    if (mm !== 'rotate' && !this.isMapAllowedNow(mm)) {
+      this.settings.mapMode = 'rotate';
+      return false;
+    }
+    return true;
+  }
+
+  // Takım modunda 3. kişiler için 3. doğma noktası (iki mevcut noktanın arasında/yakınında, engelsiz) — harita başına önbellekli
+  _sideSpawns(map, side) {
+    const base = side === 'hunter' ? map.hunterSpawns : map.preySpawns;
+    if (!this._sideSpawnCache) this._sideSpawnCache = new Map();
+    const key = `${map.id}_${side}`;
+    const cached = this._sideSpawnCache.get(key);
+    if (cached) return cached;
+    const dir = side === 'hunter' ? 1 : -1;
+    const minY = map.beach ? map.beach.sandY + 60 : 90;
+    const [a, b] = base;
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const ok = (x, y) => x > 70 && x < WORLD_W - 70 && y > minY && y < WORLD_H - 70
+      && !this._hitsObstacle(x, y, 34, map)
+      && dist(x, y, a.x, a.y) >= 70 && dist(x, y, b.x, b.y) >= 70;
+    const cands = [
+      [mx - dir * 45, my], [mx + dir * 175, my], [a.x + dir * 70, a.y - 90], [b.x + dir * 70, b.y + 90],
+      [mx + dir * 230, my - 80], [mx + dir * 230, my + 80]
+    ];
+    let third = null;
+    for (const [x, y] of cands) {
+      if (ok(x, y)) { third = { x: Math.round(x), y: Math.round(y) }; break; }
+    }
+    if (!third) {
+      // Son çare: kendi yarısında iki noktaya en yakın engelsiz ızgara noktası
+      let bestD = Infinity;
+      for (let x = 90; x <= WORLD_W - 90; x += 20) {
+        if ((x - WORLD_W / 2) * dir > 0) continue;
+        for (let y = minY + 10; y <= WORLD_H - 80; y += 20) {
+          if (!ok(x, y)) continue;
+          const d = dist(x, y, mx, my);
+          if (d < bestD) { bestD = d; third = { x, y }; }
+        }
+      }
+    }
+    const out = third ? [a, b, third] : [a, b];
+    this._sideSpawnCache.set(key, out);
+    return out;
   }
 
   getTeamRole(team) {
     if (this.isSoloMode()) return 'ffa';
+    // 💰 Sandık Baskını: iki takım da simetrik (herkes FFA eşya havuzu + çarpma SPACE), takımlar A/B kalır
+    if (this.settings.mode === 'raid') return 'ffa';
     // 🪙 Uzatma turu: avcı takım yazı-tura ile seçilir (eskiden 5. tur hep Takım A'ya avcılık veriyordu)
     if (this.overtimeHunterTeam && this.round > this.settings.totalRounds) {
       return team === this.overtimeHunterTeam ? 'hunter' : 'prey';
@@ -276,6 +394,13 @@ export class GameSim {
     // Prefer empty active slot; if full, replace a bot in active slots
     let slot = active.find(s => !s.id);
     if (!slot) slot = active.find(s => s.isBot);
+    // 👥 Takım modunda 5. kişi gelirse lobi kendiliğinden 3v3'e açılır (eksik tarafa maç başında bot)
+    if (!slot && this.phase === 'lobby' && this.isTeamMode() && this.settings.teamSize !== 3) {
+      this.settings.teamSize = 3;
+      const wide = this.getActiveSlots();
+      slot = wide.find(s => !s.id) || wide.find(s => s.isBot);
+      this._enforceMapLock();
+    }
     if (!slot) return -1;
 
     slot.id = id;
@@ -390,6 +515,7 @@ export class GameSim {
   canSwitchMode(mode) {
     const cap = MODE_CAPACITY[mode];
     if (!cap) return false;
+    // (Takım modları 3v3 ile 6 kişiye kadar sığar)
     return this.slots.filter(s => s.id && !s.isBot).length <= cap;
   }
 
@@ -397,34 +523,19 @@ export class GameSim {
   updateSettings(patch) {
     if (this.phase !== 'lobby' || !patch) return true;
     let ok = true;
-    if (['2v2', '1v1', 'ffa', 'crown'].includes(String(patch.mode))) {
+    if (['2v2', '1v1', 'ffa', 'crown', 'raid'].includes(String(patch.mode))) {
       const nextMode = String(patch.mode);
       if (nextMode !== this.settings.mode && !this.canSwitchMode(nextMode)) {
         ok = false;
       } else {
         this.settings.mode = nextMode;
+        // 4'ten fazla insanla takım moduna geçilirse 3v3 açılır
+        if (this.isTeamMode(nextMode) && this._humanCount() > TEAM_SLOT_COUNT) this.settings.teamSize = 3;
         // Yeni modda kullanılmayan slotlardaki insanları boş/bot slotlara taşı, kalan botları temizle
-        const active = this._slotsForMode(nextMode);
-        for (const ex of this.slots) {
-          if (active.includes(ex) || !ex.id) continue;
-          if (!ex.isBot) {
-            const free = active.find(s => !s.id) || active.find(s => s.isBot);
-            if (free) {
-              free.id = ex.id;
-              free.name = ex.name;
-              free.isBot = false;
-              free.charId = ex.charId;
-              free.skinId = ex.skinId;
-              free.items = [];
-              free.readyItems = false;
-            }
-          }
-          ex.id = null;
-          ex.name = '';
-          ex.isBot = false;
-        }
+        this._reseatToActive();
       }
     }
+    if (patch.teamSize !== undefined && !this.setTeamSize(patch.teamSize)) ok = false;
     if ([2, 4, 6, 8].includes(Number(patch.totalRounds))) {
       this.settings.totalRounds = Number(patch.totalRounds);
       this.totalRounds = this.settings.totalRounds;
@@ -439,7 +550,9 @@ export class GameSim {
       this.settings.lives = Number(patch.lives);
     }
     if (['rotate', '0', '1', '2', '3', '4', '5', '6', '7'].includes(String(patch.mapMode))) {
-      this.settings.mapMode = String(patch.mapMode);
+      // 🔒 Bu modda kilitli harita seçilemez
+      const mm = String(patch.mapMode);
+      if (mm === 'rotate' || this.isMapAllowedNow(mm)) this.settings.mapMode = mm;
     }
     if (['single', 'long_cd'].includes(String(patch.firearmMode))) {
       this.settings.firearmMode = String(patch.firearmMode);
@@ -462,6 +575,8 @@ export class GameSim {
         this.settings.roundEvents = evVal !== 'off';
       }
     }
+    // 🔒 Mod/takım boyutu değiştiyse ve seçili harita artık kilitliyse Dönüşümlü'ye dön
+    this._enforceMapLock();
     return ok;
   }
 
@@ -477,7 +592,8 @@ export class GameSim {
     this.round = 1;
     this.overtimeHunterTeam = null;
     // 🗺️ Harita sırasını her maçta karıştır: 4 turluk maçta da 6 haritanın hepsi eşit sıklıkta gelir
-    this.mapOrder = SEA_MAPS.map((_, i) => i);
+    // 🔒 Sadece bu modda/takım boyutunda açık haritalar dönüşüme girer
+    this.mapOrder = [...this.allowedMaps()];
     for (let i = this.mapOrder.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [this.mapOrder[i], this.mapOrder[j]] = [this.mapOrder[j], this.mapOrder[i]];
@@ -530,6 +646,7 @@ export class GameSim {
 
   backToLobby() {
     this.phase = 'lobby';
+    this.raid = null;
     this.mapIndex = 3;
     this.players = [];
     this.projectiles = [];
@@ -1065,7 +1182,9 @@ export class GameSim {
     this.phase = 'draft';
     this.mapIndex = this.settings.mapMode === 'rotate'
       ? (this.mapOrder ? this.mapOrder[(this.round - 1) % this.mapOrder.length] : (this.round - 1) % SEA_MAPS.length)
-      : Number(this.settings.mapMode) % SEA_MAPS.length;
+      : (this.isMapAllowedNow(this.settings.mapMode)
+        ? Number(this.settings.mapMode) % SEA_MAPS.length
+        : (this.mapOrder || this.allowedMaps())[(this.round - 1) % (this.mapOrder || this.allowedMaps()).length]);
     this.phaseTimer = DRAFT_DURATION;
     this.roundWinnerRole = null;
     this.roundWinnerTeam = null;
@@ -1277,6 +1396,7 @@ export class GameSim {
     } else {
       this.crown = null;
     }
+    this.raid = this.settings.mode === 'raid' ? this._setupRaid(map) : null;
 
     const ffaSpawns = [
       map.hunterSpawns[0],
@@ -1288,15 +1408,21 @@ export class GameSim {
     let hIdx = 0;
     let pIdx = 0;
     let fIdx = 0;
+    let aIdx = 0;
+    let bIdx = 0;
 
     this.players = activeSlots.map(s => {
       const isFfa = this.isSoloMode();
       const role = isFfa ? 'ffa' : this.getTeamRole(s.team);
       const teamId = isFfa ? `F${s.idx}` : s.team;
       const ch = CHAR_MAP[s.charId] || CHARACTERS[0];
+      const hSp = this._sideSpawns(map, 'hunter');
+      const pSp = this._sideSpawns(map, 'prey');
       const sp = isFfa
         ? ffaSpawns[fIdx++ % ffaSpawns.length]
-        : (role === 'hunter' ? map.hunterSpawns[hIdx++ % 2] : map.preySpawns[pIdx++ % 2]);
+        : this.raid
+          ? (s.team === 'A' ? hSp[aIdx++ % hSp.length] : pSp[bIdx++ % pSp.length]) // 💰 A solda, B sağda
+          : (role === 'hunter' ? hSp[hIdx++ % hSp.length] : pSp[pIdx++ % pSp.length]);
       const itemStates = s.items.map(itemId => {
         const def = ALL_ITEMS[itemId];
         const longCdMode = def.firearm && this.settings.firearmMode === 'long_cd';
@@ -1335,7 +1461,7 @@ export class GameSim {
         y: sp.y,
         vx: 0,
         vy: 0,
-        aim: role === 'hunter' ? 0 : Math.PI,
+        aim: (role === 'hunter' || (this.raid && s.team === 'A')) ? 0 : Math.PI,
         r: 20,
         breath: maxBreath,
         maxBreath,
@@ -1423,7 +1549,9 @@ export class GameSim {
     const map = this.currentMap;
     this.phase = 'playing';
     this.phaseTimer = this.settings.roundDuration || ROUND_DURATION;
+    if (this.raid) this.phaseTimer = Math.max(this.phaseTimer, RAID.minRoundSec);
     this._pushFeed(`TUR ${this.round} BAŞLADI — ${map.name}!`, 'info');
+    if (this.raid) this._pushFeed(`💰 Rakip sandıktan altın kap, kendi sandığına getir — ${RAID.goal} teslim eden kazanır!`, 'info');
     this.onEvent({ type: 'sfx', name: 'round_start' });
     this.onEvent({ type: 'phase', phase: 'playing', round: this.round });
   }
@@ -2280,6 +2408,11 @@ export class GameSim {
       this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
       return;
     }
+    if (this.raid && this.raid.carriers[p.id]) {
+      this._addFloatText(p.x, p.y - 28, '💰 ALTINLA DALINMAZ!', '#ffd166');
+      this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
+      return;
+    }
     if (p.inShallow) {
       this._addFloatText(p.x, p.y - 28, '🏖️ SIĞ SUDA DALINMAZ!', '#ffd166');
       this.onEvent({ type: 'sfx', name: 'empty', targetId: p.id });
@@ -2612,6 +2745,14 @@ export class GameSim {
         this._addPulse(this.crown.x, this.crown.y, 130, 'flash', 'N');
         this._pushFeed(`👑 ${target.name} battı — ALTIN TAÇ SUYA DÜŞTÜ!`, 'firearm');
       }
+      // 💰 Altın taşıyıcısı battıysa altın suya düşer
+      if (this.raid && this.raid.carriers[target.id]) {
+        this._raidDropGold(target, `💰 ${target.name} battı — ALTIN SUYA DÜŞTÜ!`);
+      }
+      if (this.raid) {
+        const killer = this.players.find(pl => pl.id === attackerId);
+        if (killer && killer.team !== target.team) this.raid.sinks[killer.team] = (this.raid.sinks[killer.team] || 0) + 1;
+      }
       const tStat = this._stat(target.id);
       if (tStat) tStat.deaths += 1;
       const attacker = this.players.find(p => p.id === attackerId);
@@ -2672,9 +2813,9 @@ export class GameSim {
       const byText = attacker ? `${attacker.name} tarafından` : (sourceLabel || 'Derin girdap');
 
       // ❤️ MARIO KALP SİSTEMİ & 👑 ALTIN TAÇ YENİDEN DOĞMA!
-      if (target.lives > 0 || this.settings.mode === 'crown') {
+      if (target.lives > 0 || this.settings.mode === 'crown' || this.raid) {
         target.respawnTimer = 2.6;
-        if (this.settings.mode === 'crown' && target.lives <= 0) {
+        if ((this.settings.mode === 'crown' || this.raid) && target.lives <= 0) {
           target.lives = target.maxLives;
         }
         const heartsTxt = target.maxLives > 1
@@ -2766,7 +2907,7 @@ export class GameSim {
 
     // 🌪️ Son bölümde Dev Fırtına Çemberi daralır! (süreye göre dengeli: 14sn–40sn arası)
     const stormWindow = Math.min(40, Math.round((this.settings.roundDuration || ROUND_DURATION) * 0.30));
-    if (this.settings.storm && this.phaseTimer <= stormWindow) {
+    if (this.settings.storm && !this.raid && this.phaseTimer <= stormWindow) {
       if (!this.storm.announced) {
         this.storm.announced = true;
         this.storm.active = true;
@@ -3124,6 +3265,9 @@ export class GameSim {
       this._updateTsunami(dt, this.currentMap);
     }
 
+    // 💰 SANDIK BASKINI SİMÜLASYONU
+    if (this.raid && this._stepRaid(dt)) return;
+
     // 👑 ALTIN TAÇ MODU SİMÜLASYONU
     if (this.crown) {
       if (this.crown.dropGrace > 0) this.crown.dropGrace = Math.max(0, this.crown.dropGrace - dt);
@@ -3409,6 +3553,7 @@ export class GameSim {
       if (p.onLand && !p.submerged) maxSpd *= 1.12; // 🏃 Karada/iskelede daha çevik koşu!
       if (p.role === 'hunter') maxSpd *= 1.03; // Hafif avcı takip hızı avantajı
       if (this.crown && this.crown.holderId === p.id) maxSpd *= 0.87; // 👑 Taç taşıyıcısı %13 yavaşlar
+      if (this.raid && this.raid.carriers[p.id]) maxSpd *= RAID.carrySlow; // 💰 Altın taşıyıcısı %12 yavaşlar
       if (p.submerged) maxSpd *= 0.66 * pSk.subSpeedBonus; // Su altında yavaş gizlenme ve pusu hızı
       // Üst üste binen hız bonusları tekneyi kontrolsüz roket yapmasın (maks baz hızın %162'si)
       maxSpd = Math.min(maxSpd, ch.speed * 1.62);
@@ -3885,6 +4030,29 @@ export class GameSim {
 
     // Check Round Win Conditions (kalan kalbi > 0 olanlar hâlâ oyundadır!)
     const inRound = (p) => p.alive || (p.lives > 0);
+    if (this.raid) {
+      if (this.phaseTimer <= 0) {
+        const a = this.raid.scores.A;
+        const b = this.raid.scores.B;
+        const ka = this.raid.sinks.A || 0;
+        const kb = this.raid.sinks.B || 0;
+        if (a === b && ka !== kb) {
+          // ⚖️ Altın eşit: bu turda daha çok rakip batıran takım kazanır (sonsuz uzatmayı önler)
+          const w = ka > kb ? 'A' : 'B';
+          this._endRound('raid', w, `Süre doldu — altın ${a}-${b} eşit, Takım ${w} daha çok batırdı (${Math.max(ka, kb)}-${Math.min(ka, kb)})!`);
+        } else if (a === b && this.round > this.settings.totalRounds) {
+          // 🪙 Uzatma turunda her şey eşitse yazı-tura: maç sonsuza dek uzamasın
+          const w = Math.random() < 0.5 ? 'A' : 'B';
+          this._endRound('raid', w, `Uzatmada her şey eşit — yazı-tura Takım ${w}'yi seçti!`);
+        } else if (a === b) {
+          this._endRound('raid', null, `Süre doldu — ${a}-${b} berabere!`, 'Berabere');
+        } else {
+          const w = a > b ? 'A' : 'B';
+          this._endRound('raid', w, `Süre doldu — Takım ${w} ${Math.max(a, b)}-${Math.min(a, b)} önde bitirdi!`);
+        }
+      }
+      return;
+    }
     if (this.settings.mode === 'crown') {
       if (this.phaseTimer <= 0) {
         const ranked = [...this.players].sort((a, b) => (this.crownScores[b.id] || 0) - (this.crownScores[a.id] || 0));
@@ -3977,7 +4145,11 @@ export class GameSim {
 
   _respawnPlayer(p, map) {
     // Düşmanlardan en uzak güvenli başlangıç noktasını seç!
-    const candidates = [...map.hunterSpawns, ...map.preySpawns, ...(this.isSoloMode() ? this._soloExtraSpawns(map) : [])];
+    const candidates = this.raid
+      ? [...this._sideSpawns(map, p.team === 'A' ? 'hunter' : 'prey')] // 💰 kendi sandığının yanında doğ
+      : this.isSoloMode()
+        ? [...map.hunterSpawns, ...map.preySpawns, ...this._soloExtraSpawns(map)]
+        : [...this._sideSpawns(map, 'hunter'), ...this._sideSpawns(map, 'prey')];
     const enemies = this.players.filter(o => o.alive && o.team !== p.team);
     let bestSp = candidates[0];
     let bestScore = -1;
@@ -4112,6 +4284,142 @@ export class GameSim {
       }))
     });
     this.onEvent({ type: 'phase', phase: 'round_end', round: this.round });
+  }
+
+  // ============================================================
+  // 💰 SANDIK BASKINI
+  // ============================================================
+  _setupRaid(map) {
+    const minY = map.beach ? map.beach.sandY + 60 : 80;
+    const place = (spawns, dir) => {
+      const bx = spawns.reduce((a, sp) => a + sp.x, 0) / spawns.length + dir * 95;
+      const by = spawns.reduce((a, sp) => a + sp.y, 0) / spawns.length;
+      const offsets = [[0, 0], [dir * 40, 0], [0, -70], [0, 70], [dir * 80, -60], [dir * 80, 60], [dir * 130, 0], [-dir * 40, 0]];
+      // Önce açık su, olmazsa yürünebilir kara/iskele (ör. Korsan Limanı rıhtımları) — engel içine asla
+      for (const allowLand of [false, true]) {
+        for (const [ox, oy] of offsets) {
+          const x = clamp(bx + ox, 90, WORLD_W - 90);
+          const y = clamp(by + oy, minY, WORLD_H - 90);
+          if (this._hitsObstacle(x, y, RAID.chestR + 6, map)) continue;
+          if (!allowLand && this._isOnLand(x, y, map)) continue;
+          return { x: Math.round(x), y: Math.round(y) };
+        }
+      }
+      return { x: Math.round(clamp(bx, 90, WORLD_W - 90)), y: Math.round(clamp(by, minY, WORLD_H - 90)) };
+    };
+    return {
+      scores: { A: 0, B: 0 },
+      sinks: { A: 0, B: 0 }, // bu turda batırılan rakip sayısı (süre bitince altın eşitse eşitliği bozar)
+      chests: { A: place(map.hunterSpawns, 1), B: place(map.preySpawns, -1) },
+      loose: [], // suya düşen altınlar { id, owner, x, y, life, grace }
+      carriers: {} // playerId -> sahibi olan takım ('A'|'B') — yani kimin sandığından çalındı
+    };
+  }
+
+  _raidDropGold(p, feedText) {
+    const owner = this.raid.carriers[p.id];
+    if (!owner) return;
+    delete this.raid.carriers[p.id];
+    const map = this.currentMap;
+    const g = {
+      id: this._nextEntityId++,
+      owner,
+      x: clamp(p.x, 70, WORLD_W - 70),
+      y: clamp(p.y, map.beach ? map.beach.sandY + 45 : 70, WORLD_H - 70),
+      life: RAID.looseLife,
+      grace: RAID.dropGrace
+    };
+    this._resolveObstacleCollision(g, RAID.goldR, map, false);
+    g.x = clamp(g.x, 70, WORLD_W - 70);
+    g.y = clamp(g.y, map.beach ? map.beach.sandY + 45 : 70, WORLD_H - 70);
+    this.raid.loose.push(g);
+    this._addPulse(g.x, g.y, 110, 'flash', 'N');
+    if (feedText) this._pushFeed(feedText, 'firearm');
+    this.onEvent({ type: 'sfx', name: 'splash' });
+  }
+
+  // true dönerse tur bitti
+  _stepRaid(dt) {
+    const raid = this.raid;
+    const touch = (p, x, y, r) => dist(p.x, p.y, x, y) <= p.r + r;
+    const canHandle = (p) => p.alive && !p.submerged && !(p.flyTimer > 0) && p.respawnTimer <= 0;
+
+    // Taşıyıcılar: görünür, dalamaz; uçmaya başlarsa altını düşürür
+    for (const id of Object.keys(raid.carriers)) {
+      const p = this.players.find(pl => pl.id === id);
+      if (!p || !p.alive) { delete raid.carriers[id]; continue; }
+      if (p.flyTimer > 0) {
+        this._raidDropGold(p, `💰 ${p.name} havalanınca altını düşürdü!`);
+        continue;
+      }
+      p.revealTimer = Math.max(p.revealTimer || 0, 0.4);
+      if (p.submerged) this._surfacePlayer(p, true);
+      // 🏁 Teslim: kendi sandığına değdi
+      const home = raid.chests[p.team];
+      if (home && touch(p, home.x, home.y, RAID.chestR)) {
+        delete raid.carriers[id];
+        raid.scores[p.team] = (raid.scores[p.team] || 0) + 1;
+        const st = this._stat(p.id);
+        if (st) st.golds = (st.golds || 0) + 1;
+        this._addPulse(home.x, home.y, 150, 'heal', p.team);
+        this._addFloatText(home.x, home.y - 40, `💰 TESLİM! ${raid.scores[p.team]}/${RAID.goal}`, '#ffd166');
+        this._pushFeed(`💰 ${p.name} altını teslim etti! Takım ${p.team}: ${raid.scores[p.team]}/${RAID.goal}`, 'firearm');
+        this.onEvent({ type: 'sfx', name: 'boost' });
+        if (raid.scores[p.team] >= RAID.goal) {
+          this._endRound('raid', p.team, `Takım ${p.team} ${RAID.goal} altını sandığına taşıdı!`);
+          return true;
+        }
+        this._triggerBanner('💰 ALTIN TESLİM!', `${p.name} — Takım ${p.team}: ${raid.scores[p.team]}/${RAID.goal}`, '#ffd166');
+      }
+    }
+
+    // Suya düşen altınlar: sahibi takım dokunursa sandığına döner, rakip dokunursa yeniden kapar
+    for (let i = raid.loose.length - 1; i >= 0; i--) {
+      const g = raid.loose[i];
+      g.grace = Math.max(0, g.grace - dt);
+      g.life -= dt;
+      if (g.life <= 0) {
+        raid.loose.splice(i, 1);
+        this._pushFeed(`💰 Suda kalan altın Takım ${g.owner} sandığına geri döndü.`, 'info');
+        continue;
+      }
+      if (g.grace > 0) continue;
+      for (const p of this.players) {
+        if (!canHandle(p) || !touch(p, g.x, g.y, RAID.goldR)) continue;
+        if (p.team === g.owner) {
+          raid.loose.splice(i, 1);
+          this._addFloatText(g.x, g.y - 28, '💰 GERİ ALINDI!', '#7dd3fc');
+          this._pushFeed(`🛡️ ${p.name} altını Takım ${g.owner} sandığına geri götürdü!`, 'info');
+          this.onEvent({ type: 'sfx', name: 'ui' });
+          break;
+        }
+        if (!raid.carriers[p.id]) {
+          raid.loose.splice(i, 1);
+          raid.carriers[p.id] = g.owner;
+          p.revealTimer = Math.max(p.revealTimer || 0, 0.4);
+          this._addFloatText(p.x, p.y - 34, '💰 ALTINI KAPTI!', '#ffd166');
+          this._pushFeed(`💰 ${p.name} suya düşen altını yeniden kaptı!`, 'firearm');
+          this.onEvent({ type: 'sfx', name: 'boost' });
+          break;
+        }
+      }
+    }
+
+    // Rakip sandıktan altın kapma
+    for (const p of this.players) {
+      if (!canHandle(p) || raid.carriers[p.id]) continue;
+      const enemyTeam = p.team === 'A' ? 'B' : 'A';
+      const ch = raid.chests[enemyTeam];
+      if (!ch || !touch(p, ch.x, ch.y, RAID.chestR)) continue;
+      raid.carriers[p.id] = enemyTeam;
+      p.revealTimer = Math.max(p.revealTimer || 0, 0.4); // kaptığı an herkese görünür
+      this._addPulse(ch.x, ch.y, 120, 'flash', p.team);
+      this._addFloatText(p.x, p.y - 34, '💰 ALTIN KAPILDI!', '#ffd166');
+      this._triggerBanner('💰 ALTIN KAPILDI!', `${p.name}, Takım ${enemyTeam} sandığından altın aldı!`, '#ffd166');
+      this._pushFeed(`💰 ${p.name}, Takım ${enemyTeam} sandığından altın kaptı!`, 'firearm');
+      this.onEvent({ type: 'sfx', name: 'boost' });
+    }
+    return false;
   }
 
   _eruptGeyser(z) {
@@ -4263,8 +4571,12 @@ export class GameSim {
       }
       // Beraberlik! Uzatma Final Turu — avcı takımı yazı-tura belirler
       this.totalRounds = this.round + 1;
-      this.overtimeHunterTeam = Math.random() < 0.5 ? 'A' : 'B';
-      this._pushFeed(`🪙 Uzatma turu! Yazı-tura: Avcı Takım ${this.overtimeHunterTeam}`, 'info');
+      if (this.settings.mode === 'raid') {
+        this._pushFeed('💰 Beraberlik! Uzatma turu — altın baskını devam ediyor!', 'info');
+      } else {
+        this.overtimeHunterTeam = Math.random() < 0.5 ? 'A' : 'B';
+        this._pushFeed(`🪙 Uzatma turu! Yazı-tura: Avcı Takım ${this.overtimeHunterTeam}`, 'info');
+      }
     }
     this.round += 1;
     this.startDraft();
@@ -4605,6 +4917,21 @@ export class GameSim {
       }
     }
 
+    // 💰 Sandık Baskını: altın taşı, hırsızı kovala, düşen altını topla, sandığı savun ya da baskına git
+    if (this.raid) {
+      const plan = this._botRaidPlan(bot, enemies, visible);
+      if (plan.target) {
+        target = plan.target;
+        bestD = dist(bot.x, bot.y, target.x, target.y);
+      }
+      if (plan.goal && (plan.urgent || !target || bestD > 300)) {
+        const mv = this._botMoveTo(bot, map, plan.goal.x, plan.goal.y);
+        if (target && bestD < 460) this._botOpportunisticShot(bot, lvl, target, bestD, map);
+        this.inputs[bot.id] = { mx: clamp(mv.mx, -1, 1), my: clamp(mv.my, -1, 1), aim: bot.aim };
+        return;
+      }
+    }
+
     // Bot takım arkadaşının kurtarma şamandırasına koşsun (yakında tehdit yoksa!)
     let allyBuoy = this.rescueBuoys.find(rb => rb.team === bot.team);
     // Akıllı av botu, avcıların beklediği şamandıraya intihar koşusu yapmaz
@@ -4684,6 +5011,74 @@ export class GameSim {
       my += Math.sin(inward) * 2.0;
     }
     this.inputs[bot.id] = { mx: clamp(mx, -1, 1), my: clamp(my, -1, 1), aim: bot.aim, fh };
+  }
+
+  // ───────────────────────── 💰 SANDIK BASKINI BOT PLANI ─────────────────────────
+  // { goal: {x,y}|null, urgent: hedefe kavga etmeden git, target: kovalanacak düşman }
+  _botRaidPlan(bot, enemies, visible) {
+    const raid = this.raid;
+    const myTeam = bot.team;
+    const enemyTeam = myTeam === 'A' ? 'B' : 'A';
+    const home = raid.chests[myTeam];
+    const away = raid.chests[enemyTeam];
+    // 1) Altın bende: eve koş
+    if (raid.carriers[bot.id]) return { goal: home, urgent: true, target: null };
+    // 2) Bizim altınımızı taşıyan hırsız var: onu kovala
+    const thief = enemies.find(e => raid.carriers[e.id] === myTeam);
+    if (thief) return { goal: { x: thief.x, y: thief.y }, urgent: false, target: thief };
+    // 3) Suya düşmüş altın: bizimkiyse geri al, rakibinkiyse yeniden kap
+    let bestG = null;
+    let bestGD = Infinity;
+    for (const g of raid.loose) {
+      const d = dist(bot.x, bot.y, g.x, g.y);
+      if (d < bestGD) { bestGD = d; bestG = g; }
+    }
+    if (bestG && bestGD < 700) {
+      const threat = visible.some(e => dist(e.x, e.y, bot.x, bot.y) < 200);
+      return { goal: { x: bestG.x, y: bestG.y }, urgent: !threat, target: null };
+    }
+    // 4) Sandığımıza yaklaşan düşman var ve sandığa en yakın takım üyesi bensem: savun
+    const mem = bot.botState.mem || {};
+    const nearHome = enemies.some(e => (visible.includes(e) || mem[e.id]) && dist(e.x, e.y, home.x, home.y) < 420);
+    if (nearHome) {
+      const myD = dist(bot.x, bot.y, home.x, home.y);
+      const allyCloser = this.players.some(o => o.alive && o.team === myTeam && o.id !== bot.id && !raid.carriers[o.id]
+        && dist(o.x, o.y, home.x, home.y) < myD);
+      if (!allyCloser) return { goal: home, urgent: false, target: null };
+    }
+    // 5) Baskın: rakip sandığa git
+    return { goal: away, urgent: false, target: null };
+  }
+
+  _botMoveTo(bot, map, gx, gy) {
+    const ga = angleBetween(bot.x, bot.y, gx, gy);
+    let moveA = ga;
+    if (!this._botPathClear(map, bot.x, bot.y, bot.x + Math.cos(ga) * 110, bot.y + Math.sin(ga) * 110, bot.r + 4)) {
+      moveA = this._botChooseDir(bot, map, (ang, fx, fy) => -dist(fx, fy, gx, gy) / 100);
+    }
+    bot.aim = moveA;
+    return { mx: Math.cos(moveA), my: Math.sin(moveA) };
+  }
+
+  // Yolda giderken menzildeki düşmana ateşli silahla ateş et (yönünü bozmadan)
+  _botOpportunisticShot(bot, lvl, target, bestD, map) {
+    const st = bot.botState;
+    if (st.thinkCd > 0) return;
+    st.thinkCd = 0.32 * lvl.thinkMult;
+    if (!hasLineOfSight(map, bot.x, bot.y, target.x, target.y)) return;
+    for (let i = 0; i < 2; i++) {
+      const it = bot.items[i];
+      if (!it || it.usesLeft <= 0 || it.cd > 0) continue;
+      const def = ALL_ITEMS[it.id];
+      if (def.firearm && bestD < (def.id === 'blunderbuss' ? 235 : 460)) {
+        this.triggerItem(bot.id, i, this._botAim(bot, target, lvl, def.speed));
+        return;
+      }
+      if (def.melee && bestD < def.range + 24) {
+        this.triggerItem(bot.id, i, this._botAim(bot, target, lvl, 0));
+        return;
+      }
+    }
   }
 
   // ───────────────────────── 🤖 BOT BEYNİ YARDIMCILARI ─────────────────────────
@@ -5288,6 +5683,12 @@ export class GameSim {
       ffaScores: { ...this.ffaScores },
       crown: this.crown ? { x: Math.round(this.crown.x), y: Math.round(this.crown.y), holderId: this.crown.holderId } : null,
       crownScores: this.crown ? Object.fromEntries(Object.entries(this.crownScores).map(([k, v]) => [k, Math.round(v)])) : null,
+      raid: this.raid ? {
+        goal: RAID.goal,
+        scores: { ...this.raid.scores },
+        chests: { A: { x: this.raid.chests.A.x, y: this.raid.chests.A.y }, B: { x: this.raid.chests.B.x, y: this.raid.chests.B.y } },
+        loose: this.raid.loose.map(g => ({ id: g.id, owner: g.owner, x: Math.round(g.x), y: Math.round(g.y), life: Number(g.life.toFixed(1)) }))
+      } : null,
       breakables: this.breakables.map(br => ({ id: br.id, x: br.x, y: br.y, r: br.r, hp: Math.round(br.hp), maxHp: br.maxHp, ice: Boolean(br.ice) })),
       kraken: this.kraken ? {
         id: this.kraken.id,
@@ -5429,6 +5830,7 @@ export class GameSim {
         bounty: Boolean(p.bounty),
         streak: p.streak || 0,
         hasCrown: Boolean(this.crown && this.crown.holderId === p.id),
+        hasGold: Boolean(this.raid && this.raid.carriers[p.id]),
         sinks: p.sinks,
         deathRecap: !p.alive && p.deathRecap ? p.deathRecap : null
       })),

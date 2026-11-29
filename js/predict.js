@@ -9,7 +9,7 @@
 // Böylece gecikmeli sunucu konumu oyuncuyu "geçmişe" çekmez; kalan küçük
 // model farkı görsel ofsetle yumuşakça erir.
 
-import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=12.7';
+import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=13.0';
 
 const SHIP_R = 20;
 const HISTORY_MAX_SEC = 2;
@@ -315,6 +315,7 @@ export function estimateMaxSpeed(me, st) {
   if (st.roundEvent === 'kasirga_hizi') s *= 1.2;
   if (me.role === 'hunter') s *= 1.03;
   if (me.hasCrown) s *= 0.87;
+  if (me.hasGold) s *= 0.88; // 💰 Sandık Baskını altın taşıyıcısı (sim RAID.carrySlow ile aynı)
   if (me.submerged) s *= 0.66;
   s = Math.min(s, ch.speed * 1.62);
   if (me.rootTimer || me.stunTimer) s = 0;

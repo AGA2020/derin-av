@@ -7,10 +7,17 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=12.7';
-import { hasLineOfSight } from './sim.js?v=12.7';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=13.0';
+import { hasLineOfSight } from './sim.js?v=13.0';
 
 // 🎥 Gerçek 3D (TPS) kamera mesafe modları
+// 💰 Sandık Baskını takım renkleri (lobideki Takım A ALTIN / Takım B TURKUAZ ile aynı)
+const RAID_TEAM_HEX = { A: '#ffb703', B: '#06d6a0' };
+function roleHexFor(p, mode) {
+  if (mode === 'raid') return RAID_TEAM_HEX[p.team] || '#ffd166';
+  return p.role === 'hunter' ? '#ffb703' : (p.role === 'ffa' ? '#ff6b6b' : '#06d6a0');
+}
+
 const TPS_DIST_MODES = {
   yakin: { dist: 0.84, fov: -2, lift: -4 },
   normal: { dist: 1.0, fov: 0, lift: 0 },
@@ -1046,9 +1053,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=12.7'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=12.7'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=12.7'],
+      ['chest', './vendor/models/pirate/chest.glb?v=13.0'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=13.0'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=13.0'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -3659,7 +3666,7 @@ export class SeaRenderer3D {
     if (me.id === target.id) return true;
     if (target.team === me.team) return true;
     if (target.revealTimer && target.revealTimer > 0) return true;
-    if (target.hasCrown || target.bounty) return true;
+    if (target.hasCrown || target.bounty || target.hasGold) return true;
     const ch = CHAR_MAP[me.charId];
     const tch = CHAR_MAP[target.charId];
     const myPos = this.smoothPos.get(me.id) || me;
@@ -3868,7 +3875,7 @@ export class SeaRenderer3D {
     const ch = CHAR_MAP[p.charId] || { color: '#38bdf8' };
     const skin = BOAT_SKIN_MAP[p.skinId] || BOAT_SKIN_MAP.auto;
     const hullHex = skin.hull || ch.color;
-    const roleHex = p.role === 'hunter' ? '#ffb703' : (p.role === 'ffa' ? '#ff6b6b' : '#06d6a0');
+    const roleHex = roleHexFor(p, this._mode);
     const sinkRig = this._createCharRig(p.charId, hullHex, roleHex, Boolean(skin.hull));
     sinkRig.ring.visible = false;
     sinkRig.root.position.set(sp.x, 0, sp.y);
@@ -3990,6 +3997,7 @@ export class SeaRenderer3D {
     this.time += dt;
     if (!state) return;
     this._tpsCfg = tpsCfg;
+    this._mode = state.mode;
 
     const map = SEA_MAPS[(state.mapIndex || 0) % SEA_MAPS.length];
     if (this.currentMapId !== map.id || this._needsMapRebuild) {
@@ -4412,6 +4420,7 @@ export class SeaRenderer3D {
     this._syncTsunami(state.tsunami, dt);
     this._syncCrown(state.crown);
     this._syncMegaChest(state.megaChest);
+    this._syncRaid(state.raid, players);
     this._syncLobbyArena(state, dt);
 
     if (state.storm && state.storm.active) {
@@ -4446,7 +4455,7 @@ export class SeaRenderer3D {
       const ch = CHAR_MAP[p.charId] || { color: '#38bdf8' };
       const skin = BOAT_SKIN_MAP[p.skinId] || BOAT_SKIN_MAP.auto;
       const hullHex = skin.hull || ch.color;
-      const roleHex = p.role === 'hunter' ? '#ffb703' : (p.role === 'ffa' ? '#ff6b6b' : '#06d6a0');
+      const roleHex = roleHexFor(p, this._mode);
 
       let rig = this.playerRigs.get(p.id);
       if (!rig || rig.charId !== p.charId || rig.hullHex !== hullHex || rig.roleHex !== roleHex || rig.modelsReady !== this.modelsReady) {
@@ -6326,6 +6335,128 @@ export class SeaRenderer3D {
     this.megaChestRig.ring.material.color.set(mc.contested ? '#ef476f' : '#ffd166');
   }
 
+  // 💰 Sandık Baskını: takım sandıkları, suya düşen altınlar, taşıyıcının başındaki altın
+  _makeGoldPile() {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: '#ffd166', metalness: 0.85, roughness: 0.25, emissive: '#7a4b00', emissiveIntensity: 0.35 });
+    const geo = new THREE.CylinderGeometry(6, 6, 1.8, 18);
+    for (let i = 0; i < 3; i++) {
+      const coin = new THREE.Mesh(geo, mat);
+      coin.position.set((i - 1) * 2.4, i * 2.1, (i % 2) * 1.6);
+      coin.rotation.z = (i - 1) * 0.25;
+      g.add(coin);
+    }
+    const glow = this._makeGlowSprite('#ffd166', 40, 0.7);
+    glow.position.y = 3;
+    g.add(glow);
+    return g;
+  }
+
+  _buildRaidChest(team) {
+    const hex = RAID_TEAM_HEX[team];
+    const g = new THREE.Group();
+    const spin = new THREE.Group();
+    const glb = this._cloneGLB('chest', 34, 4, team === 'A' ? Math.PI / 2 : -Math.PI / 2, null);
+    if (glb) spin.add(glb);
+    else {
+      const fb = new THREE.Mesh(new THREE.BoxGeometry(26, 20, 20), new THREE.MeshStandardMaterial({ color: '#8b5a2b', roughness: 0.6 }));
+      fb.position.y = 14;
+      spin.add(fb);
+    }
+    const pile = this._makeGoldPile();
+    pile.position.y = 26;
+    pile.scale.setScalar(1.1);
+    spin.add(pile);
+    g.add(spin);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(42, 47, 40),
+      new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 3.4;
+    g.add(ring);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(14, 22, 120, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false })
+    );
+    beam.position.y = 60;
+    g.add(beam);
+    g.add(this._makeContactShadow(28, 0.55));
+    const glow = this._makeGlowSprite(hex, 70, 0.55);
+    glow.position.y = 18;
+    g.add(glow);
+    this.dynamicGroup.add(g);
+    return { group: g, spin, pile, modelsReady: this.modelsReady };
+  }
+
+  _syncRaid(raid, players) {
+    if (!this.raidRig) this.raidRig = { chests: {}, loose: new Map(), carried: new Map() };
+    const R = this.raidRig;
+    if (!raid) {
+      for (const c of Object.values(R.chests)) c.group.visible = false;
+      for (const m of R.loose.values()) this._removeFrom(this.dynamicGroup, m);
+      for (const m of R.carried.values()) this._removeFrom(this.dynamicGroup, m);
+      R.loose.clear();
+      R.carried.clear();
+      return;
+    }
+    for (const team of ['A', 'B']) {
+      let c = R.chests[team];
+      if (c && c.modelsReady !== this.modelsReady) {
+        this._removeFrom(this.dynamicGroup, c.group);
+        c = null;
+      }
+      if (!c) c = R.chests[team] = this._buildRaidChest(team);
+      const pos = raid.chests?.[team];
+      c.group.visible = Boolean(pos);
+      if (!pos) continue;
+      c.group.position.set(pos.x, 0, pos.y);
+      c.spin.position.y = Math.sin(this.time * 2.4 + (team === 'A' ? 0 : 1.6)) * 1.6;
+      c.pile.rotation.y = this.time * 1.4;
+    }
+    const seen = new Set();
+    for (const g of raid.loose || []) {
+      seen.add(g.id);
+      let m = R.loose.get(g.id);
+      if (!m) {
+        m = this._makeGoldPile();
+        this.dynamicGroup.add(m);
+        R.loose.set(g.id, m);
+      }
+      m.position.set(g.x, 6 + Math.sin(this.time * 4 + g.id) * 3, g.y);
+      m.rotation.y = this.time * 2;
+      m.visible = g.life > 2 || Math.sin(this.time * 18) > -0.3; // son 2 sn yanıp söner
+    }
+    for (const [id, m] of R.loose) {
+      if (!seen.has(id)) {
+        this._removeFrom(this.dynamicGroup, m);
+        R.loose.delete(id);
+      }
+    }
+    const carriers = new Set();
+    for (const p of players) {
+      if (!p.alive || !p.hasGold) continue;
+      carriers.add(p.id);
+      let m = R.carried.get(p.id);
+      if (!m) {
+        m = this._makeGoldPile();
+        m.scale.setScalar(0.85);
+        this.dynamicGroup.add(m);
+        R.carried.set(p.id, m);
+      }
+      const sp = this.smoothPos.get(p.id) || p;
+      const rig = this.playerRigs.get(p.id);
+      m.position.set(sp.x, 46 + Math.max(0, rig?.diveY || 0) + Math.sin(this.time * 5) * 2, sp.y);
+      m.rotation.y = this.time * 3;
+    }
+    for (const [id, m] of R.carried) {
+      if (!carriers.has(id)) {
+        this._removeFrom(this.dynamicGroup, m);
+        R.carried.delete(id);
+      }
+    }
+  }
+
   // ============================================================
   // 🎯 CRISP 2D OVERLAY (Vision Vignette, Storm Rain, Nameplates, Minimap)
   // ============================================================
@@ -6385,12 +6516,12 @@ export class SeaRenderer3D {
       ctx.textAlign = 'center';
       ctx.font = '800 12px system-ui, sans-serif';
       ctx.fillStyle = 'rgba(2, 12, 24, 0.74)';
-      const nameTxt = `${p.hasCrown ? '👑 ' : (p.bounty ? '💰 ' : '')}${p.name}`;
+      const nameTxt = `${p.hasCrown ? '👑 ' : p.hasGold ? '💰 ' : (p.bounty ? '💰 ' : '')}${p.name}`;
       const tw = ctx.measureText(nameTxt).width + 10;
       ctx.beginPath();
       ctx.roundRect(x - tw / 2, y - 34, tw, 17, 6);
       ctx.fill();
-      ctx.fillStyle = p.hasCrown ? '#ffd166' : (p.role === 'hunter' ? '#ffd166' : p.role === 'ffa' ? ch.accent : '#80ffdb');
+      ctx.fillStyle = p.hasCrown ? '#ffd166' : state.mode === 'raid' ? RAID_TEAM_HEX[p.team] : (p.role === 'hunter' ? '#ffd166' : p.role === 'ffa' ? ch.accent : '#80ffdb');
       ctx.fillText(nameTxt, x, y - 21);
 
       if ((p.maxLives || 1) > 1) {
@@ -6447,6 +6578,48 @@ export class SeaRenderer3D {
         ctx.fillRect(scr.x - bw / 2, scr.y - 7, bw, 8);
         ctx.fillStyle = k.enraged ? '#f43f5e' : '#d946ef';
         ctx.fillRect(scr.x - bw / 2, scr.y - 7, bw * Math.max(0, k.hp / k.maxHp), 8);
+        ctx.restore();
+      }
+    }
+
+    // 3a. 💰 Sandık Baskını etiketleri: sandıklar & suya düşen altın sayacı
+    if (state.raid) {
+      const rd = state.raid;
+      for (const team of ['A', 'B']) {
+        const c = rd.chests?.[team];
+        if (!c) continue;
+        const scr = this._worldToScreen(c.x, 70, c.y);
+        if (!scr.inFront) continue;
+        const mine = me && me.team === team;
+        const label = `${mine ? '🏠 SENİN SANDIĞIN' : '💰 RAKİP SANDIK'} · ${rd.scores?.[team] || 0}/${rd.goal || 3}`;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = '900 12.5px system-ui, sans-serif';
+        const tw = ctx.measureText(label).width + 16;
+        ctx.fillStyle = 'rgba(2, 10, 22, 0.82)';
+        ctx.beginPath();
+        ctx.roundRect(scr.x - tw / 2, scr.y - 15, tw, 21, 8);
+        ctx.fill();
+        ctx.strokeStyle = RAID_TEAM_HEX[team];
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = RAID_TEAM_HEX[team];
+        ctx.fillText(label, scr.x, scr.y);
+        ctx.restore();
+      }
+      for (const g of rd.loose || []) {
+        const scr = this._worldToScreen(g.x, 30, g.y);
+        if (!scr.inFront) continue;
+        const ours = me && me.team === g.owner;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = '900 11.5px system-ui, sans-serif';
+        ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
+        ctx.lineWidth = 3.5;
+        const txt = `${ours ? '🛡️ GERİ AL' : '💰 KAP'} (${Math.ceil(g.life)}s)`;
+        ctx.strokeText(txt, scr.x, scr.y);
+        ctx.fillStyle = ours ? '#7dd3fc' : '#ffd166';
+        ctx.fillText(txt, scr.x, scr.y);
         ctx.restore();
       }
     }
@@ -6593,7 +6766,7 @@ export class SeaRenderer3D {
         const uy = -Math.cos(rel);
         const near = Math.max(0, Math.min(1, 1 - d / 700));
         const size = 9 + near * 8;
-        const threat = p.role === 'hunter' || p.role === 'ffa' || p.hasCrown;
+        const threat = p.role === 'hunter' || p.role === 'ffa' || p.hasCrown || p.hasGold;
         const col = threat ? '#ff4d6d' : '#5eead4';
         const pulse = threat && near > 0.55 ? 0.75 + 0.25 * Math.sin(this.time * 12) : 1;
         ctx.save();
@@ -6940,6 +7113,23 @@ export class SeaRenderer3D {
       ctx.stroke();
       ctx.restore();
     }
+    if (state.raid) {
+      for (const team of ['A', 'B']) {
+        const c = state.raid.chests?.[team];
+        if (!c) continue;
+        ctx.fillStyle = RAID_TEAM_HEX[team];
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(c.x * sx - 5, c.y * sy - 4, 10, 8);
+        ctx.strokeRect(c.x * sx - 5, c.y * sy - 4, 10, 8);
+      }
+      ctx.fillStyle = '#ffd166';
+      for (const g of state.raid.loose || []) {
+        ctx.beginPath();
+        ctx.arc(g.x * sx, g.y * sy, 3.2 + Math.sin(this.time * 10) * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     // 🧭 TPS: Mini haritada baktığın yönü gösteren görüş konisi
     if (this._tpsCfg?.active && me && me.alive) {
       const yaw = this._tpsCfg.yaw || 0;
@@ -6960,10 +7150,17 @@ export class SeaRenderer3D {
     }
     for (const p of state.players || []) {
       if (!p.alive || !this._canViewerSee(me, p, map, state.roundEvent)) continue;
-      ctx.fillStyle = p.hasCrown ? '#ffd166' : (p.id === me?.id ? '#ffffff' : p.role === 'hunter' ? '#ffb703' : p.role === 'ffa' ? '#ff6b6b' : '#06d6a0');
+      ctx.fillStyle = p.hasCrown ? '#ffd166' : (p.id === me?.id ? '#ffffff' : state.mode === 'raid' ? RAID_TEAM_HEX[p.team] : p.role === 'hunter' ? '#ffb703' : p.role === 'ffa' ? '#ff6b6b' : '#06d6a0');
       ctx.beginPath();
       ctx.arc(p.x * sx, p.y * sy, p.id === me?.id ? 4.5 : 3.5, 0, Math.PI * 2);
       ctx.fill();
+      if (p.hasGold) {
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(p.x * sx, p.y * sy, 6.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }

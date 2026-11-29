@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.7';
+export const GAME_VERSION = 'v13.0';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -111,6 +111,45 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.0',
+    notes: [
+      '🔒 HARİTA–MOD KİLİDİ (DENGE):',
+      '  • Bazı haritalar bazı modlarda artık dönüşüme girmez ve ayarlardan seçilemez (🔒 ile gösterilir, üstüne gelince sebebi yazar).',
+      '  • 🌋 Volkanik Resif: Sandık Baskınında kapalı — sol taraf belirgin avantajlıydı.',
+      '  • 3v3 Sandık Baskınında kapalı: ⛈️ Fırtına Boğazı (sağ taraf avantajlı), 🏝️ Mercan Plajı ve 🏘️ Korsan Limanı (sandık savunması çok kolay, turlar 0–0 bitiyordu).',
+      '  • 3v3 Baskın artık Korsan Enkazı, Akıntı Koyu, Hayalet Sis ve Buzul Boğazı’nda oynanır. Av/Avcı, FFA, Altın Taç ve 1v1’de tüm haritalar açık.',
+      '  • Kilitli bir harita seçiliyken mod ya da takım boyutu değişirse harita kendiliğinden 🔄 Dönüşümlü’ye döner.'
+    ]
+  },
+  {
+    ver: 'v12.9',
+    notes: [
+      '👥 3v3 TAKIM MAÇLARI — 5. KİŞİ ARTIK DIŞARIDA KALMAZ:',
+      '  • 2v2 (Av/Avcı) ve 💰 Sandık Baskını lobisine 5. kişi girince lobi kendiliğinden 3v3 olur; eksik tarafa maç başında bot girer.',
+      '  • Kurucu lobideki "Takım: 👥 2v2 / 👥 3v3" düğmesiyle istediği zaman 3v3 açabilir (ör. 3 kişi + 3 bot). Lobide 4’ten fazla kişi varken 2v2’ye inilemez.',
+      '  • 2v2’ye dönülünce 5. ve 6. sıradaki oyuncular otomatik olarak ilk 4 yere taşınır.',
+      '  • Her haritada her takıma güvenli 3. doğma noktası eklendi.',
+      '💰 SANDIK BASKINI EŞİTLİK KURALI:',
+      '  • Süre bittiğinde altın eşitse, o turda daha çok rakip batıran takım kazanır.',
+      '  • Uzatma turunda her şey yine eşitse yazı-tura atılır — maç sonsuza dek uzamaz.'
+    ]
+  },
+  {
+    ver: 'v12.8',
+    notes: [
+      '💰 YENİ 5. OYUN MODU — SANDIK BASKINI (2v2):',
+      '  • Her takımın kendi tarafında bir hazine sandığı var: Takım A solda (altın), Takım B sağda (turkuaz).',
+      '  • Rakip sandığa değ, altın kap; kendi sandığına getir. 3 altın teslim eden takım turu kazanır, süre biterse önde olan alır.',
+      '  • Sandıktaki altın bitmez — ikiniz birden baskına gidebilirsiniz, ama sandığınızı boş bırakmayın!',
+      '  • Altın taşıyan herkese görünür, dalamaz ve %12 yavaşlar. Uçmaya başlarsa altını düşürür.',
+      '  • Taşıyıcı batarsa altın suya düşer: sahibi takım dokunursa sandığına döner, rakip dokunursa yeniden kapar. Kimse dokunmazsa 9 sn sonra kendiliğinden döner.',
+      '  • Batan herkes 2.6 sn sonra kendi sandığının yanında yeniden doğar; tur en az 2.5 dakika sürer, fırtına çemberi kapalı.',
+      '  • Herkes aynı (FFA) eşya havuzundan seçer ve SPACE ile çarpar — iki taraf da eşit.',
+      '🤖 Botlar baskına gider, altını eve taşır, hırsızı kovalar, düşen altını toplar ve sandığı savunur.',
+      '🎨 Takım renkli sandıklar, suda parlayan altınlar, taşıyıcının başında dönen altın; mini haritada sandıklar ve taşıyıcı halkası.'
+    ]
+  },
   {
     ver: 'v12.7',
     notes: [
@@ -1543,6 +1582,8 @@ export const SEA_MAPS = [
     icon: '⛈️',
     accent: '#38bdf8',
     subtitle: 'Merkezde batık gemi, iki yanda hızlı deniz akıntıları ve sis cepleri',
+    excludeModes: ['raid@3'],
+    lockNote: '3v3 Baskında sağ taraf (B) belirgin avantajlı',
     theme: { deep: '#051624', mid: '#09273d', foam: 'rgba(165, 228, 255, 0.14)' },
     hunterSpawns: [
       { x: 150, y: 380 },
@@ -1726,6 +1767,8 @@ export const SEA_MAPS = [
     icon: '🏝️',
     accent: '#34d399',
     subtitle: 'Üst kıyıda altın kumsal, koşulabilir ahşap iskeleler ve dalış yapılamayan sığ su!',
+    excludeModes: ['raid@3'],
+    lockNote: '3v3 Baskında sandıklar kolay savunuluyor, turlar çoğu zaman 0–0 bitiyor',
     theme: { deep: '#072a40', mid: '#0d4a66', foam: 'rgba(186, 245, 255, 0.18)' },
     lands: [
       { type: 'rect', kind: 'pier', x: 560, y: 155, w: 92, h: 128 },
@@ -1805,6 +1848,8 @@ export const SEA_MAPS = [
     icon: '🌋',
     accent: '#fb7185',
     subtitle: 'Su altı lav gayzerleri, bol barut fıçısı ve çapraz turbo akıntılar!',
+    excludeModes: ['raid'],
+    lockNote: 'Baskında sol taraf (A) belirgin avantajlı',
     geysers: true,
     theme: { deep: '#17080d', mid: '#2d111a', foam: 'rgba(255, 160, 110, 0.14)' },
     hunterSpawns: [
@@ -1985,6 +2030,8 @@ export const SEA_MAPS = [
     icon: '🏘️',
     accent: '#f59e0b',
     subtitle: 'Koşulabilir taş rıhtımlar, ahşap iskele köprüleri, merkez pazar meydanı ve su altı pusu kanalları!',
+    excludeModes: ['raid@3'],
+    lockNote: '3v3 Baskında sandıklar kolay savunuluyor, turlar çoğu zaman 0–0 bitiyor',
     theme: { deep: '#0b2538', mid: '#14445c', foam: 'rgba(255, 224, 178, 0.2)' },
     lands: [
       { type: 'rect', kind: 'stone', x: 35, y: 140, w: 365, h: 720 },
@@ -2047,3 +2094,26 @@ export const SEA_MAPS = [
     ]
   }
 ];
+
+// 🔒 Harita–Mod Kilidi: bazı haritalar bazı mod/takım boyutlarında dengesiz (botlarla 100'er turluk ölçüm, v13.0).
+// Anahtarlar: mod adı ('2v2' | '1v1' | 'ffa' | 'crown' | 'raid') ya da takım modlarında 'mod@boyut' ('raid@3', '2v2@3').
+// excludeModes: bu modlarda dönüşüme girmez ve seçilemez · onlyModes: (verilirse) sadece bu modlarda açılır
+export function mapModeKeys(mode, teamSize = 2) {
+  const keys = [mode];
+  if (mode === '2v2' || mode === 'raid') keys.push(`${mode}@${teamSize === 3 ? 3 : 2}`);
+  return keys;
+}
+
+export function isMapAllowed(map, mode, teamSize = 2) {
+  if (!map) return false;
+  const keys = mapModeKeys(mode, teamSize);
+  if (map.onlyModes && !map.onlyModes.some(k => keys.includes(k))) return false;
+  if (map.excludeModes && map.excludeModes.some(k => keys.includes(k))) return false;
+  return true;
+}
+
+// Bu mod/takım boyutunda açık harita indeksleri (hiçbiri açık değilse hepsi)
+export function allowedMapIndices(mode, teamSize = 2) {
+  const out = SEA_MAPS.map((m, i) => (isMapAllowed(m, mode, teamSize) ? i : -1)).filter(i => i >= 0);
+  return out.length ? out : SEA_MAPS.map((_, i) => i);
+}

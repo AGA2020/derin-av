@@ -1220,6 +1220,12 @@ input:focus { border-color: var(--aqua); }
   border-color: #67e8f9;
   font-weight: 900;
 }
+/* 🔒 Harita–Mod Kilidi */
+.seg-btn.map-locked {
+  opacity: 0.45;
+  border-style: dashed;
+  cursor: not-allowed;
+}
 .toggle-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
@@ -1332,7 +1338,7 @@ kbd {
 /* QUICK LOBBY MODE BAR & DRAFT TOOLBAR */
 .quick-mode-bar {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 5px;
   margin-bottom: 8px;
   padding: 4px;
