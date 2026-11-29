@@ -15,6 +15,43 @@ function dist(ax, ay, bx, by) {
 }
 
 // ============================================================
+// 🧍 KENNEY MINI CHARACTERS (CC0) — kemikli + animasyonlu GLB çar gövdeleri
+// model: vendor/models/characters/<model>.glb · suitCells: kostüm rengine boyanan palet hücreleri [sütun, satır]
+// Listede olmayan çarlar eski prosedürel gövdeyle çizilir.
+// ============================================================
+const CHAR_GLB = {
+  kaptan: { model: 'character-male-g', suitCells: [[4, 3], [5, 3]] },
+  kopekbaligi: { model: 'character-male-f', suitCells: [[9, 2]] },
+  hayalet: { model: 'character-male-d', suitCells: [[7, 3]] }, // göz de aynı hücrede → hayalet gözleri parlar
+  fenerci: { model: 'character-worker', suitCells: [[1, 1]], defaultSuit: '#eab308' }, // sarı yağmurluk
+  ahtapot: { model: 'character-female-b', suitCells: [[1, 3], [5, 1]] },
+  dalgabinici: { model: 'character-female-c', suitCells: [[1, 1]] }
+};
+const CHAR_GLB_HEIGHT = 36; // dünya birimi (eski prosedürel çar ≈ 33 + şapka)
+
+// SkeletonUtils.clone eşdeğeri: SkinnedMesh'leri kopyanın kendi kemiklerine bağlar
+function cloneSkinned(source) {
+  const srcLookup = new Map();
+  const cloneLookup = new Map();
+  const clone = source.clone();
+  const walk = (a, b) => {
+    srcLookup.set(b, a);
+    cloneLookup.set(a, b);
+    for (let i = 0; i < a.children.length; i++) walk(a.children[i], b.children[i]);
+  };
+  walk(source, clone);
+  clone.traverse((node) => {
+    if (!node.isSkinnedMesh) return;
+    const src = srcLookup.get(node);
+    node.skeleton = src.skeleton.clone();
+    node.bindMatrix.copy(src.bindMatrix);
+    node.skeleton.bones = src.skeleton.bones.map(b => cloneLookup.get(b));
+    node.bind(node.skeleton, node.bindMatrix);
+  });
+  return clone;
+}
+
+// ============================================================
 // 🌊 NEXT-GEN GERSTNER + DUAL-NORMAL-MAP + TRUE SKY REFLECTION OCEAN SHADER
 // ============================================================
 const OCEAN_VERT = /* glsl */ `
@@ -1007,10 +1044,15 @@ export class SeaRenderer3D {
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
+    for (const [charId, cfg] of Object.entries(CHAR_GLB)) {
+      manifest.push(['char_' + charId, `./vendor/models/characters/${cfg.model}.glb`]);
+    }
+    this.modelAnims = this.modelAnims || {};
 
     Promise.all(manifest.map(([key, url]) => new Promise((resolve) => {
       loader.load(url, (gltf) => {
         const root = gltf.scene;
+        if (gltf.animations?.length) this.modelAnims[key] = gltf.animations;
         root.traverse((o) => {
           if (o.isMesh) {
             o.castShadow = true;
@@ -2487,6 +2529,10 @@ export class SeaRenderer3D {
     const body = new THREE.Group();
     root.add(body);
 
+    if (CHAR_GLB[charId] && this.models['char_' + charId]) {
+      return this._finishGlbCharRig({ root, body, ring, shield, mirrorDome, shockCage, aura, swimCollar, charId, hullHex, roleHex, hasCustomSkin });
+    }
+
     const suitColor = hasCustomSkin ? hullHex : (charId === 'fenerci' ? '#eab308' : hullHex);
     const suitMat = new THREE.MeshStandardMaterial({ color: suitColor, roughness: 0.45, metalness: 0.08 });
     const skinTone = charId === 'hayalet' ? '#a5f3fc' : '#f6c39b';
@@ -2836,6 +2882,452 @@ export class SeaRenderer3D {
       diveY: 0,
       bankAngle: 0
     };
+  }
+
+  // ============================================================
+  // 🧍 GLB ÇAR GÖVDESİ (Kenney Mini Characters) — kemik + AnimationMixer
+  // Eski rig ile aynı arayüz: root/body/ring/shield/... + rightHand/leftHand soketleri.
+  // ============================================================
+  // Palet dokusunda kostüm hücrelerini kostüm rengine boyar (gradyan/ışık korunur). Doku önbelleklenir, asla dispose edilmez.
+  _charSuitTexture(srcMap, cells, hex) {
+    if (!srcMap?.image || !cells?.length) return srcMap;
+    this._suitTexCache = this._suitTexCache || new Map();
+    const key = srcMap.uuid + '|' + cells.join(';') + '|' + hex;
+    const hit = this._suitTexCache.get(key);
+    if (hit) return hit;
+    try {
+      const img = srcMap.image;
+      const W = img.width;
+      const H = img.height;
+      const cv = document.createElement('canvas');
+      cv.width = W;
+      cv.height = H;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const tint = new THREE.Color(hex);
+      const tr = tint.r * 255;
+      const tg = tint.g * 255;
+      const tb = tint.b * 255;
+      const cw = W / 16;
+      const chh = H / 4;
+      for (const [cx, cy] of cells) {
+        const data = ctx.getImageData(cx * cw, cy * chh, cw, chh);
+        const px = data.data;
+        let sum = 0;
+        for (let i = 0; i < px.length; i += 4) sum += px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114;
+        const avg = Math.max(1, sum / (px.length / 4));
+        for (let i = 0; i < px.length; i += 4) {
+          const l = (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) / avg;
+          const k = Math.max(0.55, Math.min(1.35, l));
+          px[i] = Math.min(255, tr * k);
+          px[i + 1] = Math.min(255, tg * k);
+          px[i + 2] = Math.min(255, tb * k);
+        }
+        ctx.putImageData(data, cx * cw, cy * chh);
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.flipY = srcMap.flipY;
+      tex.colorSpace = srcMap.colorSpace;
+      tex.magFilter = srcMap.magFilter;
+      tex.minFilter = srcMap.minFilter;
+      tex.wrapS = srcMap.wrapS;
+      tex.wrapT = srcMap.wrapT;
+      tex.anisotropy = srcMap.anisotropy;
+      this._suitTexCache.set(key, tex);
+      return tex;
+    } catch (e) {
+      return srcMap;
+    }
+  }
+
+  // filter: 'full' | 'noarms' (kollar üst katmandan gelir) | 'arms' (sadece kollar)
+  _glbClip(modelKey, name, filter = 'full') {
+    this._glbClipCache = this._glbClipCache || {};
+    const ck = modelKey + '|' + name + '|' + filter;
+    if (this._glbClipCache[ck] !== undefined) return this._glbClipCache[ck];
+    const src = (this.modelAnims?.[modelKey] || []).find(c => c.name === name) || null;
+    let clip = src;
+    if (src && filter !== 'full') {
+      const isArm = (t) => /^arm-(left|right)\./.test(t.name);
+      const tracks = src.tracks.filter(t => (filter === 'arms' ? isArm(t) : !isArm(t)));
+      clip = new THREE.AnimationClip(src.name + '|' + filter, src.duration, tracks);
+    }
+    this._glbClipCache[ck] = clip;
+    return clip;
+  }
+
+  // Katman başına tek aktif klip; değişince yumuşak geçiş. name=null → katmanı söndür.
+  _glbPlay(rig, layer, name, filter, timeScale = 1, fade = 0.2) {
+    const g = rig.glb;
+    const cur = g.layers[layer];
+    const id = name ? name + '|' + filter : null;
+    if (cur && cur.id === id) {
+      cur.action.timeScale = timeScale;
+      return;
+    }
+    if (cur) cur.action.fadeOut(fade);
+    if (!name) {
+      g.layers[layer] = null;
+      return;
+    }
+    const clip = this._glbClip(g.modelKey, name, filter);
+    if (!clip) {
+      g.layers[layer] = null;
+      return;
+    }
+    const action = g.mixer.clipAction(clip);
+    action.reset();
+    action.enabled = true;
+    action.setEffectiveTimeScale(timeScale);
+    action.setEffectiveWeight(1);
+    if (cur) action.fadeIn(fade);
+    action.play();
+    g.layers[layer] = { id, action };
+  }
+
+  _finishGlbCharRig({ root, body, ring, shield, mirrorDome, shockCage, aura, swimCollar, charId, hullHex, roleHex, hasCustomSkin }) {
+    const cfg = CHAR_GLB[charId];
+    const modelKey = 'char_' + charId;
+    const tmpl = this.models[modelKey];
+    // Tüm Mini Characters aynı gövde ölçüsünde (baş üstü ≈ 0.67); saç/şapka yüksekliğine göre ölçeklenmesin
+    const s = CHAR_GLB_HEIGHT / 0.67;
+    const model = cloneSkinned(tmpl);
+    model.scale.setScalar(s);
+
+    // Rig başına tek malzeme (vuruş parlaması diğer oyunculara sızmasın) + kostüm rengi dokusu
+    let rigMat = null;
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (!rigMat) {
+        rigMat = o.material.clone();
+        rigMat.userData = {};
+        const suitHex = (cfg.defaultSuit && !hasCustomSkin) ? cfg.defaultSuit : hullHex;
+        rigMat.map = this._charSuitTexture(o.material.map, cfg.suitCells, suitHex);
+        rigMat.roughness = 0.62;
+        rigMat.metalness = 0;
+        rigMat.envMapIntensity = 0.75;
+      }
+      o.material = rigMat;
+      o.castShadow = true;
+      o.receiveShadow = false;
+      o.frustumCulled = false;
+    });
+
+    // Kenney modelleri +Z'ye bakar; eski rig +X'e bakıyordu → 90° çevir. Ayaklar gövde orijininin 13.2 altında
+    // (karada ayak = zemin, suda bel hizası suyun içinde kalır).
+    const wrap = new THREE.Group();
+    wrap.rotation.y = Math.PI / 2;
+    wrap.position.y = -13.2;
+    wrap.add(model);
+    body.add(wrap);
+
+    const bones = {};
+    model.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+
+    const animParts = { swimCollar };
+    if (bones.head && bones.torso) {
+      this._glbCharAccessories({ charId, bones, body, root, animParts, hullHex, hasCustomSkin, rigMat });
+    }
+
+    // Eşya soketleri gövde uzayında durur (eşyalar +X'e bakacak şekilde modellenmiş); her kare el kemiğine taşınır
+    const rightHand = new THREE.Group();
+    const leftHand = new THREE.Group();
+    body.add(rightHand, leftHand);
+
+    // ⭐ Sersemleme yıldızları
+    const stunStars = new THREE.Group();
+    stunStars.position.set(2, 36, 0);
+    const starMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
+    for (let k = 0; k < 3; k++) {
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), starMat);
+      const a = (k / 3) * Math.PI * 2;
+      star.position.set(Math.cos(a) * 11, 0, Math.sin(a) * 11);
+      stunStars.add(star);
+    }
+    stunStars.visible = false;
+    root.add(stunStars);
+    animParts.stunStars = stunStars;
+
+    // 🚩 Takım flaması (omuz arkası)
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.7, 15, 6),
+      new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.4 })
+    );
+    pole.position.set(-9, 22, -7);
+    body.add(pole);
+    const flagGeo = new THREE.PlaneGeometry(13, 6.2, 4, 1);
+    flagGeo.translate(-6.5, 0, 0);
+    const flagMesh = new THREE.Mesh(flagGeo, new THREE.MeshBasicMaterial({ color: roleHex, side: THREE.DoubleSide }));
+    flagMesh.position.set(-9, 28, -7);
+    body.add(flagMesh);
+    animParts.flag = flagMesh;
+
+    body.traverse((obj) => {
+      if (obj.isMesh && obj.material?.emissive && obj.material.userData.baseE === undefined) {
+        obj.material.userData.baseE = obj.material.emissive.getHex();
+        obj.material.userData.baseEI = obj.material.emissiveIntensity;
+      }
+    });
+
+    const rig = {
+      root,
+      body,
+      ring,
+      shield,
+      mirrorDome,
+      shockCage,
+      aura,
+      rightHand,
+      leftHand,
+      handItem0: null,
+      handItem1: null,
+      animParts,
+      charId,
+      hullHex,
+      roleHex,
+      hasCustomSkin,
+      modelsReady: this.modelsReady,
+      diveY: 0,
+      bankAngle: 0,
+      glb: { modelKey, model, wrap, bones, mixer: new THREE.AnimationMixer(model), layers: { base: null, arms: null } }
+    };
+    // Başlangıç pozu (statik kopyalar / batan çar T-pozunda kalmasın)
+    this._glbPlay(rig, 'base', 'idle', 'full', 1, 0);
+    rig.glb.mixer.update(0.01);
+    this._glbSyncHands(rig);
+    return rig;
+  }
+
+  // 🎭 Çara özel aksesuarlar. Kemiğe takılanlar model biriminde (baş üstü ≈ 0.33, ön = +Z),
+  // gövdeye takılanlar (parıltı sprite'ları, dokunaçlar) dünya biriminde (ön = +X, ayak = -13.2).
+  _glbCharAccessories({ charId, bones, body, root, animParts, hullHex, hasCustomSkin, rigMat }) {
+    const head = bones.head;
+    const torso = bones.torso;
+    const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.5, ...extra });
+
+    if (charId === 'kaptan') {
+      // ⚓ Üç köşeli korsan şapkası (yukarıdan bakınca net üçgen) + altın şerit + altın apoletler
+      const hatMat = std('#1c1917', { roughness: 0.6 });
+      const goldMat = std('#fbbf24', { roughness: 0.3, metalness: 0.65 });
+      const hat = new THREE.Group();
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.42, 0.05, 3), hatMat);
+      brim.castShadow = true;
+      hat.add(brim);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.215, 0.15, 16), hatMat);
+      crown.position.y = 0.09;
+      hat.add(crown);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.218, 0.222, 0.035, 16), goldMat);
+      band.position.y = 0.035;
+      hat.add(band);
+      const badge = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), std('#f8fafc', { roughness: 0.4 }));
+      badge.scale.set(1, 1, 0.5);
+      badge.position.set(0, 0.09, 0.2);
+      hat.add(badge);
+      // Kostüm renginde tüy: yukarıdan bakınca şapka gövdeyi örtse de çarın rengi okunur
+      const plume = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), std(hullHex, { roughness: 0.55 }));
+      plume.scale.set(0.75, 0.55, 2.3);
+      plume.position.set(0.15, 0.17, -0.1);
+      plume.rotation.set(0.35, 0.25, -0.25);
+      hat.add(plume);
+      hat.position.set(0, 0.29, -0.01);
+      hat.rotation.x = -0.08;
+      head.add(hat);
+      for (const sd of [-1, 1]) {
+        const ep = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.068, 0.025, 12), goldMat);
+        ep.position.set(sd * 0.115, 0.195, -0.005);
+        torso.add(ep);
+      }
+    } else if (charId === 'kopekbaligi') {
+      // 🦈 Köpekbalığı kapüşonu + kapüşon yüzgeci + sırt yüzgeci + kuyruk + beyaz karın
+      const hoodMat = std(hasCustomSkin ? hullHex : '#2563eb', { roughness: 0.35 });
+      const hood = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), hoodMat);
+      hood.scale.set(0.275, 0.25, 0.27);
+      hood.position.set(0, 0.17, -0.05);
+      hood.rotation.x = -0.32;
+      hood.castShadow = true;
+      head.add(hood);
+      const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 4), hoodMat);
+      dorsal.scale.set(0.35, 1, 1.2);
+      dorsal.position.set(0, 0.47, -0.07);
+      dorsal.rotation.x = -0.4;
+      head.add(dorsal);
+      const backFin = new THREE.Group();
+      backFin.position.set(0, 0.12, -0.15);
+      const bf = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 4), hoodMat);
+      bf.scale.set(0.32, 1, 1.3);
+      bf.rotation.x = -0.75;
+      bf.position.set(0, 0.1, -0.06);
+      bf.castShadow = true;
+      backFin.add(bf);
+      torso.add(backFin);
+      animParts.backFin = backFin;
+      const tail = new THREE.Group();
+      tail.position.set(0, -0.06, -0.15);
+      const tf = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.26, 4), hoodMat);
+      tf.scale.set(0.3, 1, 1.1);
+      tf.rotation.x = -1.9;
+      tf.position.set(0, -0.03, -0.11);
+      tail.add(tf);
+      torso.add(tail);
+      animParts.tail = tail;
+      const belly = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.13, 0.02), std('#e2e8f0'));
+      belly.position.set(0, 0.07, 0.145);
+      torso.add(belly);
+    } else if (charId === 'hayalet') {
+      // 👻 Yarı saydam, mavi ışıltılı beden + sivri pelerin kapüşonu + yüz halesi + arkada sis kuyruğu
+      const cloakMat = std(hasCustomSkin ? hullHex : '#0f766e', { transparent: true, opacity: 0.9 });
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.44, 14), cloakMat);
+      hood.position.set(0, 0.42, -0.05);
+      hood.rotation.x = -0.3;
+      hood.castShadow = true;
+      head.add(hood);
+      rigMat.transparent = true;
+      rigMat.opacity = 0.62;
+      rigMat.emissive = new THREE.Color('#0891b2');
+      rigMat.emissiveIntensity = 0.18;
+      const gHalo = this._makeGlowSprite('#67e8f9', 30, 0.28);
+      gHalo.position.set(4, 14, 0);
+      body.add(gHalo);
+      animParts.ghostMats = [rigMat, rigMat, cloakMat];
+      animParts.wisps = [];
+      for (let w = 0; w < 4; w++) {
+        const wisp = this._makeGlowSprite(w % 2 ? '#caf0f8' : '#67e8f9', 30 - w * 4, 0.7 - w * 0.1);
+        wisp.position.set(-12 - w * 7.5, 7 - w * 1.2, 0);
+        body.add(wisp);
+        animParts.wisps.push(wisp);
+      }
+    } else if (charId === 'fenerci') {
+      // 🔦 Baret üstünde kafa feneri + suya düşen ileri ışık konisi
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), new THREE.MeshBasicMaterial({ color: '#fef08a' }));
+      lamp.position.set(0, 0.36, 0.24);
+      head.add(lamp);
+      const lampGlow = this._makeGlowSprite('#fde047', 34, 0.8);
+      lampGlow.position.set(14.5, 24.4, 0);
+      body.add(lampGlow);
+      animParts.lamp = lamp;
+      animParts.lampGlow = lampGlow;
+      const beamGeo = new THREE.CircleGeometry(115, 20, -0.3, 0.6);
+      beamGeo.rotateX(-Math.PI / 2);
+      const beam = new THREE.Mesh(
+        beamGeo,
+        new THREE.MeshBasicMaterial({ map: this.glowTex, color: '#fde68a', transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      beam.position.set(0, 2.6, 0);
+      root.add(beam);
+      animParts.beam = beam;
+    } else if (charId === 'ahtapot') {
+      // 🐙 Ahtapot başlığı (sarı gözlü) + arkada yelpaze açan 6 dokunaç
+      const octoMat = std(hasCustomSkin ? hullHex : '#9333ea', { roughness: 0.32 });
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), octoMat);
+      cap.scale.set(0.34, 0.29, 0.32);
+      cap.position.set(0, 0.24, -0.02);
+      cap.castShadow = true;
+      head.add(cap);
+      const eyeMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+      const pupMat = new THREE.MeshBasicMaterial({ color: '#1e1b4b' });
+      for (const sd of [-1, 1]) {
+        const ce = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), eyeMat);
+        ce.position.set(sd * 0.11, 0.38, 0.26);
+        head.add(ce);
+        const pp = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), pupMat);
+        pp.position.set(sd * 0.11, 0.38, 0.305);
+        head.add(pp);
+      }
+      animParts.tentacles = [];
+      for (let k = 0; k < 6; k++) {
+        const a = ((k - 2.5) / 5) * 1.9;
+        const tg = new THREE.Group();
+        tg.position.set(-8, 2, 0);
+        tg.rotation.y = a;
+        const arm = new THREE.Mesh(this._sharedGeo.tentacle, octoMat);
+        arm.scale.setScalar(k === 0 || k === 5 ? 0.6 : 0.72);
+        tg.add(arm);
+        body.add(tg);
+        animParts.tentacles.push({ group: tg, baseA: a, idx: k });
+      }
+    } else if (charId === 'dalgabinici') {
+      // 🌊 Sörf gözlüğü + kafa bandı + sörf tahtası (hızlanınca üstüne çıkıp dalga sürer)
+      const bandCol = hasCustomSkin ? hullHex : '#06d6a0';
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.04, 0.42), new THREE.MeshBasicMaterial({ color: bandCol }));
+      strap.position.set(0, 0.2, 0);
+      head.add(strap);
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.1, 0.05), new THREE.MeshBasicMaterial({ color: '#38bdf8' }));
+      lens.position.set(0, 0.2, 0.215);
+      head.add(lens);
+      const board = new THREE.Group();
+      const boardMat = std('#f8fafc', { roughness: 0.35 });
+      const deck = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 1.8, 18), boardMat);
+      deck.scale.set(3.4, 1, 1);
+      board.add(deck);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(46, 2, 2.6), new THREE.MeshBasicMaterial({ color: bandCol }));
+      board.add(stripe);
+      const fin = new THREE.Mesh(new THREE.ConeGeometry(2.4, 5, 4), std('#1e293b'));
+      fin.position.set(-20, -2.6, 0);
+      fin.rotation.x = Math.PI;
+      fin.scale.set(1, 1, 0.3);
+      board.add(fin);
+      board.position.set(-1, 3.6, 0);
+      root.add(board);
+      animParts.board = board;
+    }
+  }
+
+  // El soketlerini (gövde uzayı) kol kemiklerinin uç noktasına taşı
+  _glbSyncHands(rig) {
+    const g = rig.glb;
+    const armR = g.bones['arm-right'];
+    const armL = g.bones['arm-left'];
+    if (!armR || !armL) return;
+    rig.body.updateMatrixWorld(true);
+    this._tmpInv = this._tmpInv || new THREE.Matrix4();
+    this._tmpV = this._tmpV || new THREE.Vector3();
+    this._tmpInv.copy(rig.body.matrixWorld).invert();
+    this._tmpV.set(-0.24, -0.02, 0.02).applyMatrix4(armR.matrixWorld).applyMatrix4(this._tmpInv);
+    rig.rightHand.position.copy(this._tmpV);
+    this._tmpV.set(0.24, -0.02, 0.02).applyMatrix4(armL.matrixWorld).applyMatrix4(this._tmpInv);
+    rig.leftHand.position.copy(this._tmpV);
+  }
+
+  // Durum → klip seçimi (alt gövde + kollar ayrı katman), mixer adımı, eşya savurma ve el soketleri
+  _updateGlbCharPose(rig, st, dt) {
+    const g = rig.glb;
+    const has0 = Boolean(rig.handItem0?.mesh?.visible);
+    const has1 = Boolean(rig.handItem1?.mesh?.visible);
+    let base = 'idle';
+    let ts = 1;
+    let fullBody = false;
+    if (st.stunned) { base = 'emote-no'; ts = 0.7; fullBody = true; }
+    else if (st.rooted) { base = 'sprint'; ts = 1.9; fullBody = true; }
+    else if (st.blind) { base = 'crouch'; fullBody = true; }
+    else if (st.riding) { base = 'idle'; ts = 0.8; }
+    else if (st.dashing) { base = 'sprint'; ts = 1.35; }
+    else if (st.onLand) {
+      if (st.spd > 230) { base = 'sprint'; ts = Math.min(1.5, st.spd / 260); }
+      else if (st.spd > 28) { base = 'walk'; ts = Math.max(0.7, Math.min(1.6, st.spd / 110)); }
+    } else if (st.spd > 35) {
+      base = 'walk';
+      ts = Math.max(0.6, Math.min(1.4, st.spd / 130));
+    }
+    let arms = null;
+    if (!fullBody && !st.dashing) {
+      if (has0 && has1) arms = 'holding-both';
+      else if (has0) arms = 'holding-right';
+      else if (has1) arms = 'holding-left';
+    }
+    this._glbPlay(rig, 'base', base, arms ? 'noarms' : 'full', ts);
+    this._glbPlay(rig, 'arms', arms, 'arms', 1);
+    g.mixer.update(dt);
+    // Sörfte tahtanın üstüne çık (ayak ≈ tahta yüzeyi), yoksa bele kadar suda
+    const wrapY = st.riding ? 1 : -13.2;
+    g.wrap.position.y += (wrapY - g.wrap.position.y) * Math.min(1, dt * 10);
+
+    // İtem kullanımı: o eldeki kol yukarı savrulur (rakip hangi itemi kullandığını görür)
+    const c0 = st.castT[0] / 0.3;
+    const c1 = st.castT[1] / 0.3;
+    if (c0 > 0 && g.bones['arm-right']) g.bones['arm-right'].rotateZ(-Math.sin(c0 * Math.PI) * 0.9);
+    if (c1 > 0 && g.bones['arm-left']) g.bones['arm-left'].rotateZ(Math.sin(c1 * Math.PI) * 0.9);
+    if (st.knock > 0 && g.bones.torso) g.bones.torso.rotateX(-st.knock * 0.35);
+    this._glbSyncHands(rig);
   }
 
   _createKrakenRig() {
@@ -3991,6 +4483,9 @@ export class SeaRenderer3D {
           ap.head.rotation.x = 0;
           ap.head.rotation.z = knock * 0.4 + (lowHp ? 0.22 : 0);
         }
+      }
+      if (rig.glb) {
+        this._updateGlbCharPose(rig, { onLand, spd, stunned, rooted, blind, dashing, riding, castT: anim.castT, knock }, adt);
       }
       if (ap.stunStars) {
         ap.stunStars.visible = stunned && !p.submerged;
@@ -5476,6 +5971,16 @@ export class SeaRenderer3D {
     rig.diveY = bodyY;
     rig.body.position.set(0, bodyY, 0);
     rig.body.rotation.set(roll, -yaw, pitch);
+    if (rig.glb) {
+      // Kemikli çar: dans figürleri hazır kliplerden
+      let clip = 'idle';
+      if (d.place === 0) clip = ['jump', 'walk', 'interact-right', 'emote-yes'][Math.floor(lt / 2.6) % 4];
+      else if (d.place === 1) clip = 'emote-yes';
+      else clip = 'interact-left';
+      this._glbPlay(rig, 'arms', null, 'arms');
+      this._glbPlay(rig, 'base', clip, 'full', 1);
+      rig.glb.mixer.update(dt);
+    }
     if (ap.rightLeg && ap.leftLeg) {
       ap.rightLeg.rotation.z = 1.52 + legA;
       ap.leftLeg.rotation.z = 1.52 - legA;
