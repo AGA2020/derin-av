@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.3';
-import { hasLineOfSight } from './sim.js?v=12.3';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS } from './data.js?v=12.4';
+import { hasLineOfSight } from './sim.js?v=12.4';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -1038,9 +1038,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=12.3'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=12.3'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=12.3'],
+      ['chest', './vendor/models/pirate/chest.glb?v=12.4'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=12.4'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=12.4'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];

@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.3';
+export const GAME_VERSION = 'v12.4';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
@@ -91,6 +91,20 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.4',
+    notes: [
+      '🧍 YENİ KARAKTER MODELLERİ:',
+      '  • 6 çarın hepsi yenilendi — haritalarla aynı tarzda, animasyonlu yeni 3D modeller!',
+      '  • ⚓ Kaptan: üç köşeli korsan şapkası, tüy ve altın apoletler · 🦈 Köpekbalığı: yüzgeçli kapüşon ve sallanan kuyruk',
+      '  • 👻 Hayalet: yarı saydam, parlayan gözlü beden ve sis kuyruğu · 🔦 Fenerci: sarı yağmurluk ve baret feneri',
+      '  • 🐙 Ahtapot: gözlü başlık ve 6 dokunaç · 🌊 Dalga Binicisi: sörf gözlüğü, hızlanınca tahtanın üstüne çıkar',
+      '  • Karada yürür ve koşar, suda yüzer; eşyaları iki elinde tutar, kullanınca kolunu savurur.',
+      '  • Sersemleyince kafa sallar; zafer sahnesinde yeni dans figürleri.',
+      '  • Tekne kıyafetinin rengi karakterin kıyafetine işlenir.',
+      '⚡ Karakterler eskisine göre yaklaşık yarı yarıya daha az parçadan çizilir.'
+    ]
+  },
   {
     ver: 'v12.3',
     notes: [
