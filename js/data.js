@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v12.5';
+export const GAME_VERSION = 'v12.6';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -111,6 +111,19 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v12.6',
+    notes: [
+      '🎥 GERÇEK 3D ARTIK DAHA KOLAY OYNANIYOR:',
+      '  • 🔺 Kenar Okları: Kadraj dışında kalan (ama görebildiğin) rakipler ekran kenarında ok olarak çıkar. Kırmızı = tehlike, yakınlaştıkça büyür ve yanıp söner.',
+      '  • 🎯 Nişan Yardımı: Nişangâhın yakınındaki görünür rakibe atış kendiliğinden yönelir. Kilitlenince nişangâhta kırmızı çerçeve çıkar. Kamera oynamaz.',
+      '  • 🧭 Mini haritada baktığın yönü gösteren görüş konisi.',
+      '  • 🎥 Kamera Mesafesi: [C] tuşu ile Yakın · Normal · Geniş. Geniş açı çevreyi çok daha iyi gösterir.',
+      '  • 🖱️ Fare Hassasiyeti: Maç içindeki 🎯 butonundan ayarlanır (0.4x – 2.2x), nişan yardımı da buradan kapatılabilir.',
+      '  • İlk Gerçek 3D maçında kısa bir ipucu kartı çıkar.',
+      '⚖️ Adalet: Oklar ve nişan yardımı yalnızca zaten görebildiğin rakipleri gösterir; dalan, siste veya kaya arkasındaki rakipler gizli kalır.'
+    ]
+  },
   {
     ver: 'v12.5',
     notes: [

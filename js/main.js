@@ -21,13 +21,13 @@ import {
   FLIGHT,
   getActiveCombo,
   getComboPartners
-} from './data.js?v=12.5';
-import { sfx } from './audio.js?v=12.5';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.5';
-import { GameSim } from './sim.js?v=12.5';
-import { SeaRenderer } from './render.js?v=12.5';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=12.5';
-import { SnapshotInterpolator } from './interp.js?v=12.5';
+} from './data.js?v=12.6';
+import { sfx } from './audio.js?v=12.6';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=12.6';
+import { GameSim } from './sim.js?v=12.6';
+import { SeaRenderer } from './render.js?v=12.6';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=12.6';
+import { SnapshotInterpolator } from './interp.js?v=12.6';
 import {
   loadProgress,
   saveProgress,
@@ -41,7 +41,7 @@ import {
   rerollQuest,
   dayKey,
   msUntilReset
-} from './progress.js?v=12.5';
+} from './progress.js?v=12.6';
 import {
   FrameStats,
   PingStats,
@@ -52,7 +52,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=12.5';
+} from './netstats.js?v=12.6';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -86,6 +86,20 @@ function createBackgroundTicker(intervalMs, onTick) {
   }
 }
 
+// 🎯 Gerçek 3D (TPS) ayar yardımcıları
+const TPS_DIST_ORDER = ['yakin', 'normal', 'genis'];
+const TPS_DIST_LABEL = { yakin: '🔍 Yakın', normal: '🎥 Normal', genis: '🔭 Geniş' };
+function readLs(key) {
+  try { return localStorage.getItem(key); } catch (_) { return null; }
+}
+function writeLs(key, val) {
+  try { localStorage.setItem(key, val); } catch (_) {}
+}
+function readTpsSens() {
+  const v = parseFloat(readLs('derinav_tps_sens'));
+  return Number.isFinite(v) ? Math.max(0.4, Math.min(2.2, v)) : 1;
+}
+
 const app = {
   mode: 'menu', // menu | host | client | offline
   myName: localStorage.getItem('derinav_name') || '',
@@ -107,6 +121,10 @@ const app = {
     : (localStorage.getItem('derinav_cam_style') === 'tps' ? 'tps' : (window.innerWidth < 760 ? '2.5d' : 'tps')), // Varsayılan: Masaüstünde Gerçek 3D (TPS)!
   tpsYaw: 0,
   tpsPitch: 0.18,
+  // 🎯 Gerçek 3D (TPS) oyuncu ayarları: fare hassasiyeti, nişan yardımı, kamera mesafesi
+  tpsSens: readTpsSens(),
+  tpsAssist: readLs('derinav_tps_assist') !== '0',
+  tpsDist: TPS_DIST_ORDER.includes(readLs('derinav_tps_dist')) ? readLs('derinav_tps_dist') : 'normal',
   gfxQuality: ['low', 'medium', 'ultra'].includes(localStorage.getItem('derinav_gfx_quality'))
     ? localStorage.getItem('derinav_gfx_quality')
     : (window.innerWidth < 760 ? 'medium' : 'ultra'),
@@ -2907,10 +2925,11 @@ function useSlot(slotIdx) {
   if (!isControllablePhase(st)) return;
   if (amFlying()) return; // uçarken itemler kilitli (sol tık = seri atış)
   sfx.unlock();
+  const aim = getAssistedAim();
   if (app.sim) {
-    app.sim.triggerItem(app.myId, slotIdx, app.localAim);
+    app.sim.triggerItem(app.myId, slotIdx, aim);
   } else {
-    app.net?.send({ type: 'useItem', slot: slotIdx, aim: Number(app.localAim.toFixed(2)) });
+    app.net?.send({ type: 'useItem', slot: slotIdx, aim: Number(aim.toFixed(2)) });
     playLocalFireSfx(st, slotIdx);
   }
   const me = st.players?.find(p => p.id === app.myId);
@@ -2918,6 +2937,15 @@ function useSlot(slotIdx) {
   if (it?.firearm && it.usesLeft > 0) {
     getActiveRenderer()?.triggerShake(9);
   }
+}
+
+// 🎯 Gerçek 3D nişan yardımı: nişangâhın yakınındaki görünür rakibe atışı hafifçe yöneltir.
+// Kamera oynamaz, sadece o atışın yönü düzelir. 2.5D'de fare zaten tam hedefi gösterdiği için kapalı.
+function getAssistedAim() {
+  const base = app.localAim;
+  if (!app.tpsAssist || !isTpsActive() || !app.renderer3d?.findAimAssistTarget) return base;
+  const hit = app.renderer3d.findAimAssistTarget(app.liveState, app.myId, app.tpsYaw);
+  return hit ? hit.angle : base;
 }
 
 // 🔊 Misafir: atış/savuruş sesini host'u beklemeden (ping kadar erken) çal.
@@ -3008,6 +3036,9 @@ function updateViewToggleButtons() {
   if (c3) c3.style.display = is3dEngine ? 'block' : 'none';
   if (ov) ov.style.display = is3dEngine ? 'block' : 'none';
   if (camBtn) camBtn.style.display = (is3dEngine && !tps) ? '' : 'none';
+  const tpsOptsBtn = $('btn-tps-opts');
+  if (tpsOptsBtn) tpsOptsBtn.style.display = (is3dEngine && tps) ? '' : 'none';
+  if (!(is3dEngine && tps)) toggleTpsOptsPanel(false);
   if (gfxGameBtn) gfxGameBtn.style.display = is3dEngine ? '' : 'none';
   updateGfxQualityButtons();
 }
@@ -3036,6 +3067,89 @@ function setCamStyle(style, silent = false) {
       ? '🎥 Gerçek 3D (Omuz Üstü TPS) açıldı! Ekrana tıkla: fareyi kilitle · [V] 2.5D'
       : '📐 2.5D (Taktiksel Kuş Bakışı) açıldı! · [V] Gerçek 3D');
   }
+}
+
+// ============================================================
+// 🎯 GERÇEK 3D (TPS) AYARLARI: Hassasiyet · Nişan Yardımı · Kamera Mesafesi
+// ============================================================
+function cycleTpsDist() {
+  const i = TPS_DIST_ORDER.indexOf(app.tpsDist);
+  setTpsDist(TPS_DIST_ORDER[(i + 1) % TPS_DIST_ORDER.length]);
+  sfx.play('ui');
+  showToast(`${TPS_DIST_LABEL[app.tpsDist]} kamera · [C] değiştir`);
+}
+
+function setTpsDist(mode) {
+  app.tpsDist = TPS_DIST_ORDER.includes(mode) ? mode : 'normal';
+  writeLs('derinav_tps_dist', app.tpsDist);
+  syncTpsOptsPanel();
+}
+
+function syncTpsOptsPanel() {
+  const sens = $('tps-sens');
+  if (sens) sens.value = String(app.tpsSens);
+  const sensVal = $('tps-sens-val');
+  if (sensVal) sensVal.textContent = `${app.tpsSens.toFixed(1)}x`;
+  const assist = $('tps-assist');
+  if (assist) {
+    assist.classList.toggle('on', app.tpsAssist);
+    assist.textContent = app.tpsAssist ? '✅ Açık' : '⛔ Kapalı';
+  }
+  document.querySelectorAll('[data-tps-dist]').forEach(b => {
+    b.classList.toggle('selected', b.dataset.tpsDist === app.tpsDist);
+  });
+}
+
+function toggleTpsOptsPanel(force) {
+  const el = $('tps-opts');
+  if (!el) return;
+  const open = typeof force === 'boolean' ? force : !el.classList.contains('show');
+  el.classList.toggle('show', open);
+  if (open) {
+    exitPointerLockSafe();
+    syncTpsOptsPanel();
+  }
+}
+
+function bindTpsOptsPanel() {
+  const btn = $('btn-tps-opts');
+  if (btn) btn.onclick = (e) => { e.stopPropagation(); sfx.play('ui'); toggleTpsOptsPanel(); };
+  const sens = $('tps-sens');
+  if (sens) {
+    sens.oninput = () => {
+      const v = parseFloat(sens.value);
+      app.tpsSens = Number.isFinite(v) ? Math.max(0.4, Math.min(2.2, v)) : 1;
+      writeLs('derinav_tps_sens', String(app.tpsSens));
+      syncTpsOptsPanel();
+    };
+  }
+  const assist = $('tps-assist');
+  if (assist) {
+    assist.onclick = () => {
+      app.tpsAssist = !app.tpsAssist;
+      writeLs('derinav_tps_assist', app.tpsAssist ? '1' : '0');
+      sfx.play('ui');
+      syncTpsOptsPanel();
+    };
+  }
+  document.querySelectorAll('[data-tps-dist]').forEach(b => {
+    b.onclick = () => { sfx.play('ui'); setTpsDist(b.dataset.tpsDist); };
+  });
+  const close = $('btn-tps-opts-close');
+  if (close) close.onclick = () => toggleTpsOptsPanel(false);
+  syncTpsOptsPanel();
+}
+
+// İlk Gerçek 3D maçında bir kez: kısa kontrol ipucu kartı
+function maybeShowTpsTips() {
+  if (readLs('derinav_tps_tips_v1') === '1') return;
+  if (!isTpsActive() || app.liveState?.phase !== 'playing') return;
+  writeLs('derinav_tps_tips_v1', '1');
+  const el = $('tps-tips');
+  if (!el) return;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 9000);
 }
 
 function updateGfxQualityButtons() {
@@ -3083,7 +3197,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=12.5');
+        const mod = await import('./render3d.js?v=12.6');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3506,7 +3620,7 @@ function renderLoop(now) {
   const activeR = getActiveRenderer();
   const tpsOn = isTpsActive();
   const tpsCfg = tpsOn
-    ? { active: true, yaw: app.tpsYaw, pitch: app.tpsPitch, locked: isPointerLocked(), activeSlot: app.activeSlot ?? 0 }
+    ? { active: true, yaw: app.tpsYaw, pitch: app.tpsPitch, locked: isPointerLocked(), activeSlot: app.activeSlot ?? 0, dist: app.tpsDist, assist: app.tpsAssist }
     : null;
   if (tpsOn && (!isControllablePhase(app.liveState) || app.lobbyPickerOpen)) {
     exitPointerLockSafe();
@@ -3517,6 +3631,10 @@ function renderLoop(now) {
   if (app.hudCache._lastTps !== tpsOn) {
     app.hudCache._lastTps = tpsOn;
     updateViewToggleButtons();
+  }
+  if (tpsOn && app.liveState?.phase === 'playing' && !app.hudCache._tpsTipsChecked) {
+    app.hudCache._tpsTipsChecked = true;
+    maybeShowTpsTips();
   }
   if (activeR && isControllablePhase(app.liveState)) {
     const me = app.liveState.players?.find(p => p.id === app.myId);
@@ -4201,7 +4319,9 @@ function init() {
       sfx.play('ui');
       setCamStyle(app.camStyle === 'tps' ? '2.5d' : 'tps');
     }
-    if (e.code === 'KeyC' && !e.repeat && app.viewMode === '3d' && app.renderer3d && !isTpsActive() && $('screen-game').classList.contains('active')) {
+    if (e.code === 'KeyC' && !e.repeat && isTpsActive()) {
+      cycleTpsDist();
+    } else if (e.code === 'KeyC' && !e.repeat && app.viewMode === '3d' && app.renderer3d && !isTpsActive() && $('screen-game').classList.contains('active')) {
       const cm = app.renderer3d.toggleCameraMode();
       sfx.play('ui');
       showToast(cm === 'sinematik' ? '🎥 Sinematik Alçak 3D Kamera' : '🎥 Taktiksel Yüksek 3D Kamera');
@@ -4240,14 +4360,17 @@ function init() {
     }
   });
 
+  bindTpsOptsPanel();
+
   // 🎥 Gerçek 3D (TPS) Pointer Lock Fare Bakışı (360° yatay + yumuşak dikey açı!)
   document.addEventListener('mousemove', (e) => {
     if (!isTpsActive() || !isPointerLocked()) return;
     if (!isControllablePhase(app.liveState) || isInfoModalOpen() || app.lobbyPickerOpen) return;
-    app.tpsYaw += (e.movementX || 0) * 0.0032;
+    const sens = app.tpsSens || 1;
+    app.tpsYaw += (e.movementX || 0) * 0.0032 * sens;
     while (app.tpsYaw > Math.PI) app.tpsYaw -= Math.PI * 2;
     while (app.tpsYaw < -Math.PI) app.tpsYaw += Math.PI * 2;
-    app.tpsPitch = clamp(app.tpsPitch + (e.movementY || 0) * 0.0024, -0.22, 0.52);
+    app.tpsPitch = clamp(app.tpsPitch + (e.movementY || 0) * 0.0024 * sens, -0.22, 0.52);
     app.localAim = app.tpsYaw;
   });
   ['btn-gfx-home', 'btn-gfx-lobby', 'btn-gfx-game'].forEach(id => {
@@ -4287,6 +4410,7 @@ function init() {
       if (isTpsActive() && isControllablePhase(app.liveState) && !isPointerLocked() && window.innerWidth >= 760) {
         if (e.button === 0) {
           sfx.unlock();
+          toggleTpsOptsPanel(false);
           canvas.requestPointerLock?.();
           return;
         }

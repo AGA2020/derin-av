@@ -9,7 +9,7 @@
 // Böylece gecikmeli sunucu konumu oyuncuyu "geçmişe" çekmez; kalan küçük
 // model farkı görsel ofsetle yumuşakça erir.
 
-import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=12.5';
+import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=12.6';
 
 const SHIP_R = 20;
 const HISTORY_MAX_SEC = 2;

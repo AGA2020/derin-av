@@ -7,8 +7,15 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=12.5';
-import { hasLineOfSight } from './sim.js?v=12.5';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=12.6';
+import { hasLineOfSight } from './sim.js?v=12.6';
+
+// 🎥 Gerçek 3D (TPS) kamera mesafe modları
+const TPS_DIST_MODES = {
+  yakin: { dist: 0.84, fov: -2, lift: -4 },
+  normal: { dist: 1.0, fov: 0, lift: 0 },
+  genis: { dist: 1.34, fov: 6, lift: 20 }
+};
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -1039,9 +1046,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=12.5'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=12.5'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=12.5'],
+      ['chest', './vendor/models/pirate/chest.glb?v=12.6'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=12.6'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=12.6'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -3601,6 +3608,50 @@ export class SeaRenderer3D {
   }
 
   // ============================================================
+  // 🎯 TPS NİŞAN YARDIMI: Bakış yönüne yakın, görünür en uygun rakibi bulur.
+  // Sadece ekranda gördüğün (görüş kuralına uyan) rakipleri seçer — 2.5D'ye göre bilgi avantajı vermez.
+  // ============================================================
+  findAimAssistTarget(state, myId, yaw, maxRange = 720) {
+    const players = state?.players || [];
+    const me = players.find(p => p.id === myId);
+    if (!me || !me.alive || !Number.isFinite(yaw)) return null;
+    const map = SEA_MAPS[(state.mapIndex || 0) % SEA_MAPS.length];
+    const myPos = this.smoothPos.get(me.id) || me;
+    const cands = [];
+    for (const p of players) {
+      if (!p.alive || p.id === me.id || p.team === me.team || p.submerged) continue;
+      if (!this._canViewerSee(me, p, map, state.roundEvent)) continue;
+      const tp = this.smoothPos.get(p.id) || p;
+      cands.push({ id: p.id, x: tp.x, y: tp.y });
+    }
+    // Lobide hedef kuklası ile de denenebilsin
+    if (state.phase === 'lobby' && state.lobbyDummy) {
+      cands.push({ id: 'dummy', x: state.lobbyDummy.x, y: state.lobbyDummy.y });
+    }
+    let best = null;
+    let bestScore = Infinity;
+    for (const c of cands) {
+      const dx = c.x - myPos.x;
+      const dy = c.y - myPos.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 1 || d > maxRange) continue;
+      const ang = Math.atan2(dy, dx);
+      let da = ang - yaw;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      // Tolerans: en az ~7°, yakındaki hedefte ~40 birimlik yanal pay, en fazla ~14°
+      const tol = Math.min(0.245, Math.max(0.122, Math.atan2(40, d)));
+      if (Math.abs(da) > tol) continue;
+      const score = Math.abs(da) / tol + (d / maxRange) * 0.35;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { id: c.id, angle: ang, dist: d };
+      }
+    }
+    return best;
+  }
+
+  // ============================================================
   // 👁️ VISIBILITY LOGIC (100% Parity with 2D!)
   // ============================================================
   _canViewerSee(me, target, map, roundEvent = null) {
@@ -4252,7 +4303,9 @@ export class SeaRenderer3D {
       this._tpsSubBlend += ((isSub ? 1 : 0) - this._tpsSubBlend) * Math.min(1, dt * 6.0);
       const subB = this._tpsSubBlend;
 
-      const wantFov = (isFast ? 71.0 : 64.0) - subB * 4.0;
+      // 🎯 Kamera mesafesi (C tuşu / 🎯 menü): Yakın · Normal · Geniş — geniş açı çevreyi daha iyi gösterir
+      const distMode = TPS_DIST_MODES[tpsCfg.dist] || TPS_DIST_MODES.normal;
+      const wantFov = (isFast ? 71.0 : 64.0) + distMode.fov - subB * 4.0;
       if (Math.abs(wantFov - this._curFov) > 0.05) {
         this._curFov += (wantFov - this._curFov) * Math.min(1, dt * 7.5);
         this.camera.fov = this._curFov;
@@ -4278,9 +4331,9 @@ export class SeaRenderer3D {
       const fwdZ = Math.sin(yaw);
       const rightX = -fwdZ;
       const rightZ = fwdX;
-      const distBack = (isFast ? 132 : 118) * slowZoom * (1 - subB * 0.14);
+      const distBack = (isFast ? 132 : 118) * distMode.dist * slowZoom * (1 - subB * 0.14);
       const shoulderR = 26 * (1 - subB * 0.45);
-      const surfCamY = Math.max(22, Math.min(136, 52 + Math.sin(pitch) * 68));
+      const surfCamY = Math.max(22, Math.min(136 + distMode.lift, 52 + distMode.lift + Math.sin(pitch) * 68));
       const subCamY = -11 + Math.sin(pitch) * 14;
       let wantCamY = surfCamY * (1 - subB) + subCamY * subB;
       // 🚀 Uçarken kamera da yükselir (karakter kadrajda kalır)
@@ -6516,6 +6569,52 @@ export class SeaRenderer3D {
       ctx.restore();
     }
 
+    // 5a. 🧭 TPS Kenar Okları: Kadraj dışındaki (ama görüş kuralına göre görünen) rakipler ekran kenarında ok olarak çıkar
+    if (this._tpsCfg?.active && me && me.alive && state.phase === 'playing') {
+      const yaw = this._tpsCfg.yaw || 0;
+      const myPos = this.smoothPos.get(me.id) || me;
+      const ecx = this.viewW / 2;
+      const ecy = this.viewH / 2;
+      const erx = this.viewW * 0.44;
+      const ery = this.viewH * 0.40;
+      const margin = 44;
+      for (const p of players) {
+        if (!p.alive || p.id === me.id || p.team === me.team) continue;
+        if (!this._canViewerSee(me, p, map, state.roundEvent)) continue;
+        const tp = this.smoothPos.get(p.id) || p;
+        const scr = this._worldToScreen(tp.x, 30, tp.y);
+        const onScreen = scr.inFront && scr.x > margin && scr.x < this.viewW - margin && scr.y > margin && scr.y < this.viewH - margin;
+        if (onScreen) continue;
+        const dx = tp.x - myPos.x;
+        const dy = tp.y - myPos.y;
+        const d = Math.hypot(dx, dy);
+        const rel = Math.atan2(dy, dx) - yaw;
+        const ux = Math.sin(rel);
+        const uy = -Math.cos(rel);
+        const near = Math.max(0, Math.min(1, 1 - d / 700));
+        const size = 9 + near * 8;
+        const threat = p.role === 'hunter' || p.role === 'ffa' || p.hasCrown;
+        const col = threat ? '#ff4d6d' : '#5eead4';
+        const pulse = threat && near > 0.55 ? 0.75 + 0.25 * Math.sin(this.time * 12) : 1;
+        ctx.save();
+        ctx.globalAlpha = (0.5 + near * 0.5) * pulse;
+        ctx.translate(ecx + ux * erx, ecy + uy * ery);
+        ctx.rotate(Math.atan2(uy, ux));
+        ctx.beginPath();
+        ctx.moveTo(size, 0);
+        ctx.lineTo(-size * 0.75, size * 0.8);
+        ctx.lineTo(-size * 0.35, 0);
+        ctx.lineTo(-size * 0.75, -size * 0.8);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     // 5b. 🎯 True 3D TPS Center Crosshair & Pointer Lock Hint
     if (this._tpsCfg?.active && me && me.alive && (state.phase === 'playing' || state.phase === 'lobby')) {
       const cx = this.viewW / 2;
@@ -6549,6 +6648,21 @@ export class SeaRenderer3D {
       ctx.beginPath();
       ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
       ctx.fill();
+
+      // 🎯 Nişan yardımı kilidi: hedef konide ise köşeli çerçeve (atış o hedefe gider)
+      if (this._tpsCfg.assist && !depleted && this.findAimAssistTarget(state, me.id, this._tpsCfg.yaw)) {
+        const b = 17;
+        const bl = 6;
+        ctx.strokeStyle = '#ff4d6d';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (const [sx2, sy2] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          ctx.moveTo(sx2 * b, sy2 * (b - bl));
+          ctx.lineTo(sx2 * b, sy2 * b);
+          ctx.lineTo(sx2 * (b - bl), sy2 * b);
+        }
+        ctx.stroke();
+      }
 
       // Cooldown radial ring around crosshair
       if (onCd && curItem.maxCd > 0) {
@@ -6825,6 +6939,24 @@ export class SeaRenderer3D {
       ctx.arc(state.storm.cx * sx, state.storm.cy * sy, Math.max(4, state.storm.r * sx), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
+    }
+    // 🧭 TPS: Mini haritada baktığın yönü gösteren görüş konisi
+    if (this._tpsCfg?.active && me && me.alive) {
+      const yaw = this._tpsCfg.yaw || 0;
+      const vHalf = (this.camera.fov * Math.PI / 180) / 2;
+      const hHalf = Math.min(1.2, Math.atan(Math.tan(vHalf) * (this.camera.aspect || 1.6)));
+      const len = mw * 0.2;
+      const ox = me.x * sx;
+      const oy = me.y * sy;
+      const cone = ctx.createRadialGradient(ox, oy, 0, ox, oy, len);
+      cone.addColorStop(0, 'rgba(224, 242, 254, 0.42)');
+      cone.addColorStop(1, 'rgba(224, 242, 254, 0)');
+      ctx.fillStyle = cone;
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.arc(ox, oy, len, yaw - hHalf, yaw + hHalf);
+      ctx.closePath();
+      ctx.fill();
     }
     for (const p of state.players || []) {
       if (!p.alive || !this._canViewerSee(me, p, map, state.roundEvent)) continue;
