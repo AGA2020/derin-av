@@ -1102,6 +1102,8 @@ function completeTutorial() {
   const prog = getProgress();
   const gained = claimTutorialReward(prog);
   if (gained > 0) saveProgress(localStorage, prog);
+  app.tutorialXpPending = gained;
+  applyTutorialXpToPanel();
   const newAch = unlockAchievement(TUTORIAL_ACH, true);
   app.tutorialReward = { xp: gained, ach: newAch };
   sfx.play('round_end');
@@ -1109,6 +1111,19 @@ function completeTutorial() {
     ? `🎓 MEZUN OLDUN! +${gained} XP · 🎓 Akademi Laciverti kıyafeti açıldı`
     : '🎓 Mezuniyet maçını yine bitirdin — aferin kaptan!'), 300);
   renderTutorialPanel(true);
+}
+
+// Maç sonu XP paneline mezuniyet ödülünü ekle (maç kaydından önce ya da sonra gelebilir)
+function applyTutorialXpToPanel() {
+  const gained = app.tutorialXpPending || 0;
+  const res = app.lastXpResult;
+  if (!gained || !res || !app.matchRecordedKey) return;
+  app.tutorialXpPending = 0;
+  res.matchXp.lines.push({ label: '🎓 Mezuniyet ödülü', xp: gained });
+  res.gained += gained;
+  res.after = levelInfo(getProgress().xp);
+  res.leveledUp = res.after.level > res.before.level;
+  renderMatchXp(res);
 }
 
 function isTouchRecent() {
@@ -3097,6 +3112,7 @@ function renderMatchEnd(st) {
     const awards = computeMatchAwards(st);
     recordCareerMatch(st, awards);
     renderMatchXp(app.lastXpResult);
+    applyTutorialXpToPanel();
     setupVictoryStage(st, awards, meKey);
     const mvp = awards[0];
     if (mvp) {
