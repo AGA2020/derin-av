@@ -4402,3 +4402,50 @@ body.potg-on #hud-flight { visibility: hidden; }
 .match-potg b { color: #fff; font-size: 14px; }
 .match-potg small { color: #94a3b8; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .match-potg .btn-mini { flex-shrink: 0; }
+
+/* 👁️ SEYİRCİ MODU */
+.spec-card {
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%) translateY(12px);
+  z-index: 13; display: flex; align-items: center; gap: 8px;
+  width: min(440px, calc(100vw - 32px)); padding: 8px 10px; border-radius: 14px;
+  background: rgba(4, 16, 30, 0.9); border: 1px solid rgba(94, 234, 212, 0.55);
+  color: #e0f2fe; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s;
+}
+.spec-card.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+.spec-card .spec-nav {
+  flex-shrink: 0; width: 34px; height: 44px; border-radius: 10px; border: 1px solid rgba(94, 234, 212, 0.4);
+  background: rgba(94, 234, 212, 0.12); color: #5eead4; font-size: 16px; cursor: pointer;
+}
+.spec-card .spec-nav:hover { background: rgba(94, 234, 212, 0.25); }
+.spec-card .spec-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.spec-card .spec-top { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 900; letter-spacing: 0.08em; }
+.spec-card .spec-badge { color: #5eead4; }
+.spec-card .spec-count { color: #94a3b8; }
+.spec-card .spec-body { display: flex; align-items: center; gap: 8px; }
+.spec-card .spec-ico { width: 34px; height: 34px; flex-shrink: 0; display: grid; place-items: center; }
+.spec-card .spec-ico svg { width: 34px; height: 34px; }
+.spec-card .spec-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.spec-card .spec-name { font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spec-card .spec-tag { font-size: 9.5px; font-weight: 900; color: #06d6a0; letter-spacing: 0.06em; margin-left: 4px; }
+.spec-card .spec-down { font-size: 11px; color: #f87171; }
+.spec-card .spec-sub { font-size: 11px; color: #38bdf8; }
+.spec-card .spec-bars { display: flex; gap: 4px; }
+.spec-card .spec-bar { flex: 1; height: 5px; border-radius: 3px; background: rgba(148, 163, 184, 0.25); overflow: hidden; }
+.spec-card .spec-bar i { display: block; height: 100%; transition: width 0.2s; }
+.spec-card .spec-bar.hp i { background: #06d6a0; }
+.spec-card .spec-bar.br i { background: #38bdf8; }
+.spec-card .spec-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #cbd5e1; }
+.spec-card .spec-item { font-size: 15px; margin-right: 3px; }
+.spec-card .spec-item.depleted { opacity: 0.35; filter: grayscale(1); }
+.spec-card .spec-hint { font-size: 11px; color: #94a3b8; text-align: center; }
+.spec-card .spec-hint:empty { display: none; }
+.spec-card .spec-hint b { color: #ffd166; }
+/* Seyircide kendi item çubuğun gizli; tekrar sırasında kart da gizli */
+body.spectating .hud-bottom { visibility: hidden; }
+body.spectating .death-recap-card { bottom: 132px; transform: translateX(-50%) scale(0.88); transform-origin: bottom center; }
+.spec-card .spec-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 720px) {
+  .spec-card { bottom: 12px; padding: 6px 8px; }
+  body.spectating .death-recap-card { bottom: 118px; }
+}
+body.killcam-on .spec-card, body.potg-on .spec-card { visibility: hidden; }

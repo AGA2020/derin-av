@@ -70,6 +70,7 @@ import {
 } from '../js/tutorial.js';
 import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from '../js/killcam.js';
 import { MomentCollector, POTG, tsAtMatchTime } from '../js/potg.js';
+import { shouldSpectate, spectateCandidates, pickSpectateTarget, cycleSpectate } from '../js/spectate.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
@@ -112,7 +113,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -2809,6 +2810,87 @@ try {
   check(fp && fc.makePlayer(fp, 'me') !== null, '[POTG] Seçilen an oynatılabilmeli');
 } catch (err) {
   failures.push(`[POTG] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 20. 👁️ SEYİRCİ MODU
+// ============================================================
+console.log('=== 20: Seyirci Modu ===');
+try {
+  const P = (id, team, o = {}) => ({ id, team, slotIdx: o.slotIdx ?? 0, alive: true, hp: 100, maxHp: 100, sinks: 0, respawnTimer: 0, lives: 0, ...o });
+  // Takım modu: sadece takım arkadaşları
+  const st2 = {
+    phase: 'playing',
+    mode: '2v2',
+    players: [
+      P('me', 'A', { slotIdx: 0, alive: false, deathRecap: { killerId: 'e1' } }),
+      P('t1', 'A', { slotIdx: 1 }),
+      P('e1', 'B', { slotIdx: 2, sinks: 3 }),
+      P('e2', 'B', { slotIdx: 3 })
+    ]
+  };
+  check(shouldSpectate(st2, 'me'), '[SEYİRCİ] Elenince seyirciye geçilmeli');
+  check(spectateCandidates(st2, 'me').map(p => p.id).join() === 't1', '[SEYİRCİ] Takım modunda sadece takım arkadaşı izlenmeli');
+  check(pickSpectateTarget(st2, 'me') === 't1', '[SEYİRCİ] Katil rakipse takım arkadaşı seçilmeli');
+  check(cycleSpectate(st2, 'me', 't1', 1) === 't1', '[SEYİRCİ] Tek aday varken değiştirme aynı kalır');
+  check(!shouldSpectate({ ...st2, players: st2.players.map(p => p.id === 'me' ? { ...p, alive: true } : p) }, 'me'), '[SEYİRCİ] Canlıyken seyirci yok');
+  check(!shouldSpectate({ ...st2, players: st2.players.map(p => p.id === 'me' ? { ...p, respawnTimer: 2.1, lives: 1 } : p) }, 'me'), '[SEYİRCİ] Yeniden doğacaksa seyirci yok');
+  check(!shouldSpectate({ ...st2, players: st2.players.map(p => p.id === 't1' ? { ...p, alive: false } : p) }, 'me'), '[SEYİRCİ] Takım arkadaşı da battıysa rakip izlenmez');
+  check(!shouldSpectate({ ...st2, phase: 'draft' }, 'me') && !shouldSpectate(st2, 'yok') && !shouldSpectate(null, 'me'), '[SEYİRCİ] Oyun dışı / bilinmeyen oyuncu');
+  // 3v3: sıra slot sırasına göre, ileri-geri döner
+  const st3 = {
+    phase: 'playing',
+    mode: '3v3',
+    players: [P('me', 'A', { slotIdx: 0, alive: false }), P('t2', 'A', { slotIdx: 2, sinks: 1 }), P('t1', 'A', { slotIdx: 1, sinks: 4 }), P('e', 'B', { slotIdx: 3 })]
+  };
+  check(spectateCandidates(st3, 'me').map(p => p.id).join() === 't1,t2', '[SEYİRCİ] Adaylar slot sırasında');
+  check(pickSpectateTarget(st3, 'me') === 't1', '[SEYİRCİ] En çok batıran takım arkadaşı seçilmeli');
+  check(pickSpectateTarget(st3, 'me', 't2') === 't2', '[SEYİRCİ] Geçerli hedef korunmalı');
+  check(cycleSpectate(st3, 'me', 't1', 1) === 't2' && cycleSpectate(st3, 'me', 't2', 1) === 't1' && cycleSpectate(st3, 'me', 't1', -1) === 't2', '[SEYİRCİ] ← → döngüsel');
+  const st3b = { ...st3, players: st3.players.map(p => p.id === 't2' ? { ...p, alive: false } : p) };
+  check(pickSpectateTarget(st3b, 'me', 't2') === 't1', '[SEYİRCİ] İzlenen batınca sıradakine geçilmeli');
+  // FFA: herkes; seni batıran öncelikli
+  const stF = {
+    phase: 'playing',
+    mode: 'ffa',
+    players: [P('me', 'me', { alive: false, deathRecap: { killerId: 'k' } }), P('a', 'a', { slotIdx: 1, sinks: 5 }), P('k', 'k', { slotIdx: 2 }), P('d', 'd', { slotIdx: 3, alive: false })]
+  };
+  check(spectateCandidates(stF, 'me').map(p => p.id).join() === 'a,k', '[SEYİRCİ] FFA’da hayattaki herkes izlenebilir');
+  check(pickSpectateTarget(stF, 'me') === 'k', '[SEYİRCİ] FFA’da seni batıran izlenmeli');
+  const stF2 = { ...stF, players: stF.players.map(p => p.id === 'k' ? { ...p, alive: false } : p) };
+  check(pickSpectateTarget(stF2, 'me') === 'a', '[SEYİRCİ] Katil batmışsa en çok batırana');
+  // Gerçek sim: FFA'da elenen oyuncu (1 can)
+  const sg = new GameSim();
+  sg.updateSettings({ mode: 'ffa', totalRounds: 2, eventMode: 'off', roundDuration: 120 });
+  sg.addHuman('me', 'Ben');
+  sg.startMatch();
+  for (let i = 0; i < 600 && sg.phase !== 'playing'; i++) {
+    for (const sl of sg.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) sg.setPlayerItems(sl.id, sg._botPickItems('ffa'), true);
+    sg.step(0.05);
+  }
+  const meS = sg.players.find(p => p.id === 'me');
+  const killer = sg.players.find(p => p.isBot && p.alive);
+  meS.shield = 0;
+  sg._applyDamage(meS, 9999, killer.id, 0, 0, 'Korsan Tabancası');
+  sg.step(0.033);
+  const snapS = sg.getStateSnapshot();
+  check(sg.phase === 'playing' && shouldSpectate(snapS, 'me') && pickSpectateTarget(snapS, 'me') === killer.id, `[SEYİRCİ] Sim: elenen oyuncu katili izlemeli (${sg.phase})`);
+  // Taç modunda her zaman yeniden doğulur → seyirci yok
+  const sc = new GameSim();
+  sc.updateSettings({ mode: 'crown', totalRounds: 2, eventMode: 'off', roundDuration: 120 });
+  sc.addHuman('me', 'Ben');
+  sc.startMatch();
+  for (let i = 0; i < 600 && sc.phase !== 'playing'; i++) {
+    for (const sl of sc.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) sc.setPlayerItems(sl.id, sc._botPickItems('ffa'), true);
+    sc.step(0.05);
+  }
+  const meC = sc.players.find(p => p.id === 'me');
+  meC.shield = 0;
+  sc._applyDamage(meC, 9999, sc.players.find(p => p.isBot && p.alive)?.id, 0, 0, 'Korsan Tabancası');
+  sc.step(0.033);
+  check(sc.phase === 'playing' && !meC.alive && !shouldSpectate(sc.getStateSnapshot(), 'me'), '[SEYİRCİ] Altın Taç’ta (yeniden doğma) seyirci yok');
+} catch (err) {
+  failures.push(`[SEYİRCİ] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

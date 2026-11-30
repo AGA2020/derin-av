@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=13.5';
-import { sfx } from './audio.js?v=13.5';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.5';
-import { GameSim } from './sim.js?v=13.5';
-import { SeaRenderer } from './render.js?v=13.5';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.5';
-import { SnapshotInterpolator } from './interp.js?v=13.5';
+} from './data.js?v=13.6';
+import { sfx } from './audio.js?v=13.6';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.6';
+import { GameSim } from './sim.js?v=13.6';
+import { SeaRenderer } from './render.js?v=13.6';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.6';
+import { SnapshotInterpolator } from './interp.js?v=13.6';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=13.5';
+} from './progress.js?v=13.6';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.5';
+} from './netstats.js?v=13.6';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,9 +74,10 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=13.5';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.5';
-import { MomentCollector } from './potg.js?v=13.5';
+} from './tutorial.js?v=13.6';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.6';
+import { MomentCollector } from './potg.js?v=13.6';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=13.6';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -192,6 +193,8 @@ const app = {
   potgCol: new MomentCollector(), // 🏆 Maçın Anı klipleri
   potg: null, // aktif Maçın Anı tekrarı { player, totalMs, elapsed, pick }
   potgAutoKey: '', // bu maç sonu için otomatik tekrar gösterildi mi
+  spec: null, // 👁️ seyirci modu { id } — izlenen oyuncu
+  specDeadAt: 0, // batış anı (seyirciye geçiş gecikmesi için)
   kcPendingAt: 0,
   kcPrevAlive: null,
   kcEnabled: true
@@ -1539,6 +1542,7 @@ function leaveRoom() {
   app.kcPendingAt = 0;
   app.kcPrevAlive = null;
   stopPotg(false);
+  stopSpectate();
   app.potgCol.reset();
   app.potgAutoKey = '';
   $('overlay-invite').classList.remove('active');
@@ -3331,6 +3335,110 @@ function applyStageLayout() {
   }
 }
 
+// ============================================================
+// 👁️ SEYİRCİ MODU — elenince hayattaki oyuncuları izle (takım modunda sadece takım arkadaşları)
+// ============================================================
+
+function startSpectate(st) {
+  const id = pickSpectateTarget(st, app.myId, null);
+  if (!id) return false;
+  app.spec = { id };
+  document.body.classList.add('spectating');
+  $('spec-card').classList.add('show');
+  exitPointerLockSafe();
+  renderSpecCard(st, true);
+  return true;
+}
+
+function stopSpectate() {
+  if (!app.spec) return;
+  app.spec = null;
+  document.body.classList.remove('spectating');
+  $('spec-card')?.classList.remove('show');
+}
+
+function setSpecTarget(id, auto = false) {
+  if (!app.spec || !id || id === app.spec.id) return;
+  app.spec.id = id;
+  if (!auto) sfx.play('ui');
+  renderSpecCard(app.liveState, true);
+}
+
+function cycleSpecTarget(dir) {
+  if (!app.spec || !app.liveState || app.liveState.phase !== 'playing') return;
+  setSpecTarget(cycleSpectate(app.liveState, app.myId, app.spec.id, dir));
+}
+
+function renderSpecCard(st, force = false) {
+  if (!app.spec || !st) return;
+  const p = st.players?.find(pl => pl.id === app.spec.id);
+  if (!p) return;
+  const cands = spectateCandidates(st, app.myId);
+  const idx = cands.findIndex(c => c.id === p.id);
+  const me = st.players.find(pl => pl.id === app.myId);
+  const buoy = me ? (st.rescueBuoys || []).find(rb => rb.name === me.name && rb.team === me.team) : null;
+  const hpPct = Math.round(Math.max(0, Math.min(1, (p.hp || 0) / (p.maxHp || 1))) * 100);
+  const brPct = Math.round(Math.max(0, Math.min(1, (p.breath || 0) / (p.maxBreath || 1))) * 100);
+  const items = (p.items || []).map(it => {
+    const def = ALL_ITEMS[it.id];
+    return def ? `<span class="spec-item ${it.usesLeft <= 0 ? 'depleted' : ''}" title="${escapeHtmlLite(def.name)}">${def.icon}</span>` : '';
+  }).join('');
+  const key = [p.id, hpPct, brPct, p.alive ? 1 : 0, p.sinks, p.submerged ? 1 : 0, items, idx, cands.length, buoy ? `${buoy.pct}_${buoy.life}` : '', st.phase].join('|');
+  const el = $('spec-card');
+  if (!force && el.dataset.key === key) return;
+  el.dataset.key = key;
+  const teamTag = st.mode === 'ffa' || st.mode === 'crown' ? '' : '<span class="spec-tag">TAKIM ARKADAŞIN</span>';
+  $('spec-count').textContent = cands.length > 1 && idx >= 0 ? `${idx + 1} / ${cands.length}` : '';
+  $('spec-body').innerHTML = `
+    <span class="spec-ico">${getCharPortraitSvg(p.charId)}</span>
+    <div class="spec-info">
+      <div class="spec-name">${escapeHtmlLite(p.name)} ${teamTag}${p.alive ? '' : ' <span class="spec-down">🌊 BATTI</span>'}${p.submerged ? ' <span class="spec-sub">🤿 dalışta</span>' : ''}</div>
+      <div class="spec-bars">
+        <div class="spec-bar hp" title="Batma Direnci"><i style="width:${hpPct}%"></i></div>
+        <div class="spec-bar br" title="Nefes"><i style="width:${brPct}%"></i></div>
+      </div>
+      <div class="spec-meta"><span class="spec-items">${items}</span><span>🌊 ${p.sinks || 0} batırma</span></div>
+    </div>
+  `;
+  const multi = cands.length > 1 && st.phase === 'playing';
+  $('btn-spec-prev').style.visibility = multi ? '' : 'hidden';
+  $('btn-spec-next').style.visibility = multi ? '' : 'hidden';
+  const touch = window.matchMedia?.('(pointer: coarse)').matches;
+  $('spec-hint').innerHTML = buoy
+    ? `🛟 Şamandıran: <b>%${Math.round((buoy.pct || 0) * 100)}</b> · ${buoy.life} sn — arkadaşın seni kurtarabilir!`
+    : (multi ? (touch ? '◀ ▶ ile oyuncu değiştir' : '← → ile oyuncu değiştir · T ile işaret at') : (touch ? '' : 'T ile takımına işaret at'));
+}
+
+// Her karede: elenince seyirciye geç, hedefi güncel tut, doğunca / tur değişince çık
+function updateSpectate(now) {
+  const st = app.liveState;
+  const inGame = $('screen-game').classList.contains('active');
+  const phaseOk = st && (st.phase === 'playing' || st.phase === 'round_end');
+  const me = phaseOk ? st.players?.find(p => p.id === app.myId) : null;
+  if (!inGame || !phaseOk || !me || me.alive) {
+    app.specDeadAt = 0;
+    stopSpectate();
+    return;
+  }
+  if (!app.specDeadAt) app.specDeadAt = now;
+  if (app.spec) {
+    // Tur sonunda kamera son izlenen oyuncuda kalır (son vuruşun ağır çekimi)
+    if (st.phase === 'playing') {
+      if (!shouldSpectate(st, app.myId)) {
+        stopSpectate();
+        return;
+      }
+      const id = pickSpectateTarget(st, app.myId, app.spec.id);
+      if (id && id !== app.spec.id) setSpecTarget(id, true);
+    }
+    $('spec-card').classList.toggle('show', st.phase === 'playing'); // tur sonu penceresinin arkasında kalmasın
+    renderSpecCard(st);
+    return;
+  }
+  if (st.phase !== 'playing' || app.kc || app.kcPendingAt || now - app.specDeadAt < SPECTATE.startDelayMs) return;
+  if (shouldSpectate(st, app.myId)) startSpectate(st);
+}
+
 function matchEndKey(st) {
   return `${st.mode}_${st.round}_${st.scores?.A}_${st.scores?.B}_${st.matchWinnerTeam}_${st.matchWinnerName}`;
 }
@@ -3839,7 +3947,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.5');
+        const mod = await import('./render3d.js?v=13.6');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3918,10 +4026,11 @@ function triggerTeamPing(usePlayerPos = false) {
   if (!st || st.phase !== 'playing') return;
   sfx.unlock();
   const me = st.players?.find(p => p.id === app.myId);
+  const specP = app.spec ? st.players?.find(p => p.id === app.spec.id) : null; // 👁️ seyircide işaret izlenen oyuncunun çevresine
   const activeR = getActiveRenderer();
-  let wx = me?.x ?? WORLD_W * 0.5;
-  let wy = me?.y ?? WORLD_H * 0.5;
-  if (!usePlayerPos && isTpsActive()) {
+  let wx = (specP || me)?.x ?? WORLD_W * 0.5;
+  let wy = (specP || me)?.y ?? WORLD_H * 0.5;
+  if (!usePlayerPos && isTpsActive() && !specP) {
     const sp = app.pred || me;
     wx = (sp?.x ?? WORLD_W * 0.5) + Math.cos(app.tpsYaw) * 260;
     wy = (sp?.y ?? WORLD_H * 0.5) + Math.sin(app.tpsYaw) * 260;
@@ -3931,7 +4040,7 @@ function triggerTeamPing(usePlayerPos = false) {
       wx = wm.x;
       wy = wm.y;
     }
-  } else if (app.pred) {
+  } else if (app.pred && !specP) {
     wx = app.pred.x;
     wy = app.pred.y;
   }
@@ -4254,6 +4363,7 @@ function renderLoop(now) {
   maybeShowTip(app.liveState, now);
   updateKillcam(now, frameGapMs);
   updatePotg(now, frameGapMs);
+  updateSpectate(now);
 
   // 🔌 Host bağlantı kopması kontrolü (9.5 sn hiç paket gelmezse bekletmeden çık!)
   if (app.mode === 'client' && (app.lobbyState || app.liveState) && app.lastHostPacketAt > 0 && now - app.lastHostPacketAt > 9500) {
@@ -4276,7 +4386,7 @@ function renderLoop(now) {
   if (tpsOn && (!isControllablePhase(app.liveState) || app.lobbyPickerOpen)) {
     exitPointerLockSafe();
   }
-  if (!tpsOn && isPointerLocked()) {
+  if ((!tpsOn || app.spec) && isPointerLocked()) {
     exitPointerLockSafe();
   }
   if (app.hudCache._lastTps !== tpsOn) {
@@ -4355,6 +4465,9 @@ function renderLoop(now) {
       if (kcView) {
         // 🎥 Tekrar: kamera katili izler, nişan/tahmin/TPS yok (katilin baktığı yön kayıttan)
         activeR.render(kcView, app.kc.player.viewerId, dt, NaN, null, null, null);
+      } else if (app.spec) {
+        // 👁️ Seyirci: kamera ve görüş izlenen oyuncunun (nişan/tahmin/TPS yok)
+        activeR.render(viewState, app.spec.id, dt, NaN, null, null, null);
       } else {
         activeR.render(viewState, app.myId, dt, app.localAim, app.pred, app.touchJoy, tpsCfg);
       }
@@ -4594,6 +4707,8 @@ function init() {
   app.kcEnabled = readLs('derinav_killcam_v1') !== '0';
   app.potgEnabled = readLs('derinav_potg_v1') !== '0';
   $('btn-potg-skip').onclick = () => { sfx.play('ui'); stopPotg(); };
+  $('btn-spec-prev').onclick = () => cycleSpecTarget(-1);
+  $('btn-spec-next').onclick = () => cycleSpecTarget(1);
   $('btn-kc-skip').onclick = () => { sfx.play('ui'); stopKillcam(); };
   $('btn-kc-off').onclick = () => { sfx.play('ui'); setKillcamEnabled(false); };
   $('tutorial-panel').addEventListener('click', (e) => {
@@ -4995,6 +5110,15 @@ function init() {
       e.preventDefault();
       stopKillcam();
       return;
+    }
+    // 👁️ Seyirci: ← → (A / D) izlenen oyuncuyu değiştirir
+    if (app.spec && !app.kc && !e.repeat && ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code)) {
+      const tag = document.activeElement?.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        e.preventDefault();
+        cycleSpecTarget(e.code === 'ArrowLeft' || e.code === 'KeyA' ? -1 : 1);
+        return;
+      }
     }
     // 🏆 Maçın Anı: SPACE / ESC / ENTER sonuçlara geçer
     if (app.potg && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {

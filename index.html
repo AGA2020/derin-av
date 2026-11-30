@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=13.5" />
+  <link rel="stylesheet" href="./styles.css?v=13.6" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -250,6 +250,16 @@
     </div>
 
     <!-- 🎥 KILLCAM (batınca son saniyelerin tekrarı) -->
+    <!-- 👁️ SEYİRCİ KARTI -->
+    <div id="spec-card" class="spec-card">
+      <button id="btn-spec-prev" class="spec-nav" title="Önceki oyuncu (← / A)">◀</button>
+      <div class="spec-main">
+        <div class="spec-top"><span class="spec-badge">👁️ İZLİYORSUN</span><span id="spec-count" class="spec-count"></span></div>
+        <div id="spec-body" class="spec-body"></div>
+        <div id="spec-hint" class="spec-hint"></div>
+      </div>
+      <button id="btn-spec-next" class="spec-nav" title="Sonraki oyuncu (→ / D)">▶</button>
+    </div>
     <div id="potg" class="killcam potg" aria-live="polite">
       <div class="kc-letterbox top"></div>
       <div class="kc-letterbox bottom"></div>
@@ -398,7 +408,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.5</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.6</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -747,7 +757,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=13.5"></script>
+  <script type="module" src="./js/main.js?v=13.6"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

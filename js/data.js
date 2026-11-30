@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.5';
+export const GAME_VERSION = 'v13.6';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.6',
+    notes: [
+      '👁️ SEYİRCİ MODU:',
+      '  • Elenince kamera artık batık teknende kalmıyor: killcam bitince hayattaki bir oyuncuyu izlemeye geçer (FFA’da seni batıranı, takım modunda takım arkadaşını).',
+      '  • ← / → (ya da A / D, mobilde ◀ ▶) ile izlenen oyuncuyu değiştir. Altta adı, canı, nefesi, item’ları ve batırma sayısı görünür.',
+      '  • Takım modlarında sadece takım arkadaşların izlenir ve görüş onun görüşüdür: izlerken su altındaki ya da sisteki gizli rakipler görünmez (takımına bilgi taşınamaz).',
+      '  • İzlerken T ile takımına işaret atabilirsin. Kurtarma şamandıran açıksa kurtarılma ilerlemesi kartta görünür.',
+      '  • Yeniden doğacaksan (can / Altın Taç / Baskın) seyirciye geçilmez; kurtarılınca ya da yeni turda kamera sana döner.'
+    ]
+  },
   {
     ver: 'v13.5',
     notes: [
