@@ -1301,6 +1301,8 @@ function stopKillcam() {
   app.kc = null;
   $('killcam')?.classList.remove('show');
   document.body.classList.remove('killcam-on');
+  const ph = app.liveState?.phase;
+  if (ph && ph !== 'lobby' && $('screen-game').classList.contains('active')) syncPhaseScreens(ph);
 }
 
 // Her karede: batışı yakala, tekrarı başlat / ilerlet / bitir
@@ -1308,8 +1310,10 @@ function updateKillcam(now, dtMs) {
   const st = app.liveState;
   const me = st?.players?.find(p => p.id === app.myId);
   if (app.kc) {
-    // Yeniden doğunca, tur bitince ya da oyundan çıkınca tekrar hemen kapanır
-    if (!st || st.phase !== 'playing' || !me || me.alive || !$('screen-game').classList.contains('active')) {
+    // Yeniden doğunca, sonraki tura geçilince ya da oyundan çıkınca tekrar hemen kapanır.
+    // Batışın turu bitirdiği durumda tekrar tur sonu ekranında tamamlanır.
+    const phaseOk = st && (st.phase === 'playing' || st.phase === 'round_end');
+    if (!phaseOk || !me || me.alive || !$('screen-game').classList.contains('active')) {
       stopKillcam();
       return;
     }
@@ -1765,7 +1769,8 @@ function syncPhaseScreens(phase) {
     $('overlay-draft').classList.toggle('active', phase === 'draft');
     $('overlay-intro').classList.toggle('active', phase === 'intro');
     // 🎬 Son Vuruş Slow-Mo (0.95s) boyunca tur sonu penceresini gizle ki yavaş çekim görünsün!
-    $('overlay-round').classList.toggle('active', phase === 'round_end' && !app.liveState?.slowMo);
+    // 🎥 Killcam sürerken tur sonu penceresi bekler (tekrar bitince açılır)
+    $('overlay-round').classList.toggle('active', phase === 'round_end' && !app.liveState?.slowMo && !app.kc);
     $('overlay-match').classList.toggle('active', phase === 'match_end');
     if (phase !== 'playing') {
       sfx.setMusicIntensity('off');
