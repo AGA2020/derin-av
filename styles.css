@@ -4483,3 +4483,83 @@ body.clip-recording .killcam .kc-actions .btn-mini.primary { opacity: 0.6; }
 .match-night .mn-text { font-size: 12.5px; color: #cbd5e1; min-width: 0; }
 .match-night .mn-text b { color: #fff; }
 .match-night .btn-mini { flex-shrink: 0; }
+
+/* 🔗 ÖZEL KURAL KODU & ⭐ FAVORİLER */
+.rule-code-box {
+  margin: 4px 0 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(3, 14, 26, 0.6);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rule-code-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rule-code-head .setting-label { margin: 0; }
+.rule-code {
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 17px;
+  letter-spacing: 1.5px;
+  color: #ffd166;
+  background: rgba(255, 209, 102, 0.1);
+  border: 1px dashed rgba(255, 209, 102, 0.5);
+  padding: 3px 10px;
+  border-radius: 8px;
+  user-select: all;
+}
+.rule-code-head .btn-mini.on { border-color: #ffd166; color: #ffd166; }
+.rule-code-apply { display: flex; gap: 8px; }
+.rule-code-apply input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 14px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  background: rgba(2, 10, 20, 0.85);
+  color: #e8f6ff;
+  text-transform: uppercase;
+}
+.rule-code-apply input::placeholder { text-transform: none; color: #7c97ab; }
+.rule-code-msg { font-size: 12px; min-height: 0; color: #a9c6d8; }
+.rule-code-msg:empty { display: none; }
+.rule-code-msg.ok { color: #7ee2b8; }
+.rule-code-msg.bad { color: #ff8a8a; }
+.rule-code-msg.warn { color: #ffd166; }
+.rule-favs { display: flex; flex-wrap: wrap; gap: 6px; }
+.rule-favs-empty { font-size: 12px; color: #7c97ab; }
+.rule-fav {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 209, 102, 0.35);
+  background: rgba(255, 209, 102, 0.07);
+  overflow: hidden;
+}
+.rule-fav.current { border-color: #ffd166; background: rgba(255, 209, 102, 0.18); }
+.rule-fav button {
+  background: none;
+  border: 0;
+  color: #f3e3b5;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.rule-fav button:hover { background: rgba(255, 209, 102, 0.16); }
+.rule-fav .rule-fav-del { color: #c9a95c; padding: 5px 7px; border-left: 1px solid rgba(255, 209, 102, 0.25); }
+.rule-chip.rule-code-chip {
+  cursor: pointer;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  color: #ffd166;
+  border-color: rgba(255, 209, 102, 0.45);
+  border-style: dashed;
+}
+.rule-chip.rule-code-chip:hover { background: rgba(255, 209, 102, 0.14); }
+@media (max-width: 560px) {
+  .rule-code { font-size: 15px; }
+  .rule-code-head .btn-mini { font-size: 12px; }
+}

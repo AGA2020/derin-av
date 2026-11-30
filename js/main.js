@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=13.8';
-import { sfx } from './audio.js?v=13.8';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.8';
-import { GameSim } from './sim.js?v=13.8';
-import { SeaRenderer } from './render.js?v=13.8';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.8';
-import { SnapshotInterpolator } from './interp.js?v=13.8';
+} from './data.js?v=13.9';
+import { sfx } from './audio.js?v=13.9';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.9';
+import { GameSim } from './sim.js?v=13.9';
+import { SeaRenderer } from './render.js?v=13.9';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.9';
+import { SnapshotInterpolator } from './interp.js?v=13.9';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=13.8';
+} from './progress.js?v=13.9';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.8';
+} from './netstats.js?v=13.9';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,12 +74,13 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=13.8';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.8';
-import { MomentCollector } from './potg.js?v=13.8';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=13.8';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=13.8';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=13.8';
+} from './tutorial.js?v=13.9';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.9';
+import { MomentCollector } from './potg.js?v=13.9';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=13.9';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=13.9';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=13.9';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=13.9';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -3647,13 +3648,12 @@ function openNightModal() {
   sfx.play('ui');
 }
 
-async function copyNightToClipboard() {
-  const txt = nightDiscordText(getNight());
-  if (!txt) return;
-  let ok = false;
+// Panoya kopyala (izin yoksa eski yöntem)
+async function copyText(txt) {
+  if (!txt) return false;
   try {
     await navigator.clipboard.writeText(txt);
-    ok = true;
+    return true;
   } catch (_) {
     try {
       const ta = document.createElement('textarea');
@@ -3662,10 +3662,19 @@ async function copyNightToClipboard() {
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      ok = document.execCommand('copy');
+      const ok = document.execCommand('copy');
       ta.remove();
-    } catch (_) {}
+      return ok;
+    } catch (_) {
+      return false;
+    }
   }
+}
+
+async function copyNightToClipboard() {
+  const txt = nightDiscordText(getNight());
+  if (!txt) return;
+  const ok = await copyText(txt);
   showToast(ok ? '📋 Gece özeti kopyalandı — Discord kanalına yapıştır!' : 'Kopyalanamadı (tarayıcı izin vermedi)');
 }
 
@@ -4224,7 +4233,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.8');
+        const mod = await import('./render3d.js?v=13.9');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4819,7 +4828,10 @@ function renderLobbyRulesSummary(st) {
     b.classList.toggle('weekly-on', evOn);
     b.textContent = evOn ? `🗓️ ${wk.ev.icon} Etkinlik ✓` : '🗓️ Etkinlik';
   }
-  $('lobby-rules-summary').innerHTML = evChip + pills.map(p => `<span class="rule-chip">${p}</span>`).join('');
+  const codeChip = st.settings
+    ? `<button class="rule-chip rule-code-chip" data-copy-rule title="Kural kodunu kopyala — Discord'a at, arkadaşın kendi odasında aynı kuralları kursun">🔗 ${encodeRules(st.settings)}</button>`
+    : '';
+  $('lobby-rules-summary').innerHTML = evChip + pills.map(p => `<span class="rule-chip">${p}</span>`).join('') + codeChip;
 }
 
 function renderSettingsModal() {
@@ -4854,6 +4866,135 @@ function renderSettingsModal() {
     const key = btn.dataset.toggle;
     const on = Boolean(s[key]);
     btn.classList.toggle('on', on);
+  });
+  renderRuleCodeBox();
+}
+
+// ============================================================
+// 🔗 ÖZEL KURAL KODU & ⭐ FAVORİ KURALLAR
+// ============================================================
+const RULE_FAVS_KEY = 'derinav_rule_favs_v1';
+
+function loadRuleFavs() {
+  try {
+    return normalizeFavs(JSON.parse(localStorage.getItem(RULE_FAVS_KEY) || '[]'));
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveRuleFavs(list) {
+  try { localStorage.setItem(RULE_FAVS_KEY, JSON.stringify(list)); } catch (_) {}
+}
+
+function renderRuleCodeBox() {
+  if (!app.sim) return;
+  const code = encodeRules(app.sim.settings);
+  $('rule-code').textContent = code;
+  const favs = loadRuleFavs();
+  const favBtn = $('btn-rule-fav');
+  const saved = favs.some(f => f.code === code);
+  favBtn.textContent = saved ? '⭐ Favoride' : '⭐ Favorilere Ekle';
+  favBtn.classList.toggle('on', saved);
+  $('rule-favs').innerHTML = favs.length
+    ? favs.map(f => `<span class="rule-fav${f.code === code ? ' current' : ''}">
+        <button class="rule-fav-apply" data-fav-apply="${f.code}" title="${f.code}">⭐ ${escapeHtmlLite(f.name)}</button>
+        <button class="rule-fav-del" data-fav-del="${f.code}" title="Favoriden çıkar">✕</button>
+      </span>`).join('')
+    : '<span class="rule-favs-empty">⭐ Sık oynadığınız kuralları favorilere ekleyin — tek tıkla geri gelir.</span>';
+}
+
+function setRuleMsg(txt, kind = '') {
+  const el = $('rule-code-msg');
+  el.textContent = txt;
+  el.className = `rule-code-msg${kind ? ' ' + kind : ''}`;
+}
+
+// Kodu (ya da kodu içeren Discord mesajını) bu lobiye uygula
+function applyRuleCode(text, source = 'code') {
+  if (!app.sim || app.sim.phase !== 'lobby') return false;
+  const patch = decodeRules(text);
+  if (!patch) {
+    setRuleMsg('❌ Kod geçersiz — harfleri kontrol et (örnek: DA-7XBE-EAJJ).', 'bad');
+    sfx.play('empty');
+    return false;
+  }
+  const want = encodeRules(patch);
+  const modeOk = app.sim.updateSettings(patch);
+  // 🗓️ Kod bu haftanın etkinlik kurallarıyla aynıysa etkinlik maçı say
+  const wk = currentWeekly();
+  if (weeklySettingsMatch(app.sim.settings, wk.ev)) app.sim.updateSettings({ eventTag: wk.tag });
+  broadcastLobby();
+  renderLobby();
+  renderSettingsModal();
+  const got = encodeRules(app.sim.settings);
+  if (!modeOk) warnModeFull(patch.mode);
+  if (got === want) {
+    setRuleMsg(`✓ ${source === 'fav' ? 'Favori' : 'Kod'} uygulandı: ${rulesSummary(app.sim.settings)}`, 'ok');
+    showToast(`🔗 Kurallar uygulandı — ${rulesSummary(app.sim.settings, 4)}`);
+    sfx.play('ui');
+  } else {
+    setRuleMsg(`⚠️ Kısmen uygulandı (bu lobiye uymayan ayarlar atlandı): ${rulesSummary(app.sim.settings)}`, 'warn');
+  }
+  return got === want;
+}
+
+async function copyRuleCode(settings) {
+  if (!settings) return;
+  const ok = await copyText(ruleShareText(settings));
+  showToast(ok ? `📋 ${encodeRules(settings)} kopyalandı — Discord'a yapıştır!` : 'Kopyalanamadı (tarayıcı izin vermedi)');
+  if (ok) sfx.play('ui');
+}
+
+function initRuleCodeUI() {
+  $('btn-rule-copy').onclick = () => copyRuleCode(app.sim?.settings);
+  $('btn-rule-fav').onclick = () => {
+    if (!app.sim) return;
+    const code = encodeRules(app.sim.settings);
+    const favs = loadRuleFavs();
+    if (favs.some(f => f.code === code)) {
+      saveRuleFavs(removeFav(favs, code));
+      setRuleMsg('Favoriden çıkarıldı.');
+    } else {
+      const full = favs.length >= RULE_FAVS_MAX;
+      saveRuleFavs(addFav(favs, app.sim.settings));
+      setRuleMsg(full ? `⭐ Eklendi (en fazla ${RULE_FAVS_MAX} favori — en eskisi silindi).` : '⭐ Favorilere eklendi.', 'ok');
+    }
+    renderRuleCodeBox();
+    sfx.play('ui');
+  };
+  const input = $('input-rule-code');
+  const doApply = () => {
+    if (applyRuleCode(input.value)) input.value = '';
+  };
+  $('btn-rule-apply').onclick = doApply;
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); doApply(); }
+  });
+  // Yazarken / yapıştırınca önizleme
+  input.addEventListener('input', () => {
+    const v = input.value.trim();
+    if (!v) { setRuleMsg(''); return; }
+    const patch = decodeRules(v);
+    if (patch) setRuleMsg(`👀 ${rulesSummary(patch)} — Enter ile uygula`, 'ok');
+    else if (v.replace(/[^0-9A-Za-z]/g, '').length >= 10) setRuleMsg('❌ Kod geçersiz — harfleri kontrol et.', 'bad');
+    else setRuleMsg('');
+  });
+  $('rule-favs').addEventListener('click', (e) => {
+    const ap = e.target.closest('[data-fav-apply]');
+    const del = e.target.closest('[data-fav-del]');
+    if (ap) applyRuleCode(ap.dataset.favApply, 'fav');
+    else if (del) {
+      saveRuleFavs(removeFav(loadRuleFavs(), del.dataset.favDel));
+      renderRuleCodeBox();
+      sfx.play('ui');
+    }
+  });
+  // Lobi kural özetindeki 🔗 kod çipi (misafirler de kopyalayabilir)
+  $('lobby-rules-summary').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-copy-rule]')) return;
+    const st = app.sim ? app.sim.getLobbySnapshot() : app.lobbyState;
+    copyRuleCode(st?.settings);
   });
 }
 
@@ -5072,8 +5213,12 @@ function init() {
     sfx.play('ui');
   };
 
+  initRuleCodeUI();
+
   $('btn-open-settings').onclick = () => {
     if (!app.sim) return;
+    setRuleMsg('');
+    $('input-rule-code').value = '';
     renderSettingsModal();
     $('overlay-settings').classList.add('active');
     sfx.play('ui');

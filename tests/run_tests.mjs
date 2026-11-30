@@ -52,6 +52,7 @@ import {
   msUntilWeekReset
 } from '../js/progress.js';
 import { GameSim, LAG_COMP, RAID, hasLineOfSight } from '../js/sim.js';
+import { encodeRules, decodeRules, extractRuleCode, formatRuleCode, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FIELDS, RULE_DEFAULTS, RULE_FAVS_MAX } from '../js/rulecode.js';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -115,7 +116,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js', 'js/rulecode.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -2018,7 +2019,16 @@ try {
   }
   park(bot, 1000, laneY);
   bot.stunTimer = 0; bot.slowFactor = 1;
-  if (enemyOfBot) park(enemyOfBot, 1250, laneY);
+  if (enemyOfBot) {
+    park(enemyOfBot, 1250, laneY);
+    // Hedef kıpırdamasın / görünmez olmasın (sis, mürekkep, item): sabit, hep görünür hedef
+    enemyOfBot.isBot = false;
+    fs2.inputs[enemyOfBot.id] = { mx: 0, my: 0, aim: 0 };
+    enemyOfBot.revealTimer = 99;
+    enemyOfBot.hp = enemyOfBot.maxHp = 99999;
+  }
+  bot.blindTimer = 0;
+  fs2.zones = [];
   fs2.projectiles = [];
   let botShots = 0;
   const origFire = fs2._fireFlightGun.bind(fs2);
@@ -3078,6 +3088,139 @@ try {
   check(tg.phase === 'match_end' && expectWins === 2 && gotWins === 2, `[GECE] 2v2: kazanan takımın 2 oyuncusu galibiyet almalı (${gotWins})`);
 } catch (err) {
   failures.push(`[GECE] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 23: ÖZEL KURAL KODU
+// ============================================================
+console.log('=== 23: Özel Kural Kodu ===');
+try {
+  // Arayüzdeki her seçenek kodlanabilmeli
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const settingsHtml = html.slice(html.indexOf('id="overlay-settings"'), html.indexOf('id="overlay-guide"'));
+  const fieldMap = Object.fromEntries(RULE_FIELDS.map(f => [f.key, f.vals.map(String)]));
+  for (const grp of settingsHtml.matchAll(/data-setting="([a-zA-Z]+)"([\s\S]*?)<\/div>/g)) {
+    const key = grp[1];
+    check(Boolean(fieldMap[key]), `[KOD] '${key}' ayarı kural koduna dahil değil`);
+    for (const v of grp[2].matchAll(/data-val="([^"]+)"/g)) {
+      check(fieldMap[key]?.includes(v[1]), `[KOD] ${key}='${v[1]}' kodlanamıyor`);
+    }
+  }
+  for (const t of settingsHtml.matchAll(/data-toggle="([a-zA-Z]+)"/g)) {
+    check(fieldMap[t[1]]?.length === 2, `[KOD] Aç/kapa '${t[1]}' kural koduna dahil değil`);
+  }
+  // Biçim ve gidiş-dönüş
+  const std = encodeRules(RULE_DEFAULTS);
+  check(/^DA-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(std), `[KOD] Biçim DA-XXXX-XXXX olmalı (${std})`);
+  check(encodeRules(new GameSim().settings) === std, '[KOD] Yeni odanın kodu standart kod olmalı');
+  let rtFail = 0;
+  const seen = new Set();
+  const seenS = new Set();
+  let rng = 12345;
+  const rnd = (n) => { rng = (rng * 1103515245 + 12345) % 2147483648; return rng % n; };
+  for (let k = 0; k < 3000; k++) {
+    const s = {};
+    for (const f of RULE_FIELDS) s[f.key] = f.vals[rnd(f.vals.length)];
+    const c = encodeRules(s);
+    seen.add(c);
+    seenS.add(JSON.stringify(s));
+    const d = decodeRules(c);
+    if (!d || RULE_FIELDS.some(f => String(d[f.key]) !== String(s[f.key])) || d.roundEvents !== (s.eventMode !== 'off')) rtFail++;
+  }
+  check(rtFail === 0, `[KOD] 3000 rastgele ayarın gidiş-dönüşü bozuk (${rtFail})`);
+  check(seen.size === seenS.size && seen.size > 2500, `[KOD] Farklı ayarlar farklı kod vermeli (${seen.size}/${seenS.size})`);
+  // Yazım hatası yakalama: tek harf değişimi ve yan yana iki harfin yer değiştirmesi
+  const sample = encodeRules({ ...RULE_DEFAULTS, mode: 'ffa', lives: 3, mapMode: '4', roundDuration: 45 });
+  const raw = sample.replace(/-/g, '').slice(2);
+  const ALPHA = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  let accepted = 0;
+  for (let i = 0; i < 8; i++) for (const ch of ALPHA) {
+    if (ch === raw[i]) continue;
+    if (decodeRules('DA-' + raw.slice(0, i) + ch + raw.slice(i + 1))) accepted++;
+  }
+  for (let i = 0; i < 7; i++) {
+    const t = raw.slice(0, i) + raw[i + 1] + raw[i] + raw.slice(i + 2);
+    if (t !== raw && decodeRules('DA-' + t)) accepted++;
+  }
+  check(accepted <= 1, `[KOD] Yanlış yazılmış kodlar reddedilmeli (${accepted} kabul)`);
+  // Esnek okuma
+  const lower = sample.toLowerCase();
+  check(Boolean(decodeRules(lower)) && Boolean(decodeRules(lower.replace(/-/g, ''))) && Boolean(decodeRules(lower.replace(/-/g, ' '))), '[KOD] Küçük harf / tiresiz / boşluklu kod okunmalı');
+  check(Boolean(decodeRules(`Akşam bunu oynayalım: \`${sample}\` 🔥`)), '[KOD] Discord mesajının içinden kod bulunmalı');
+  check(Boolean(decodeRules(ruleShareText(RULE_DEFAULTS))), '[KOD] Paylaşım metni geri okunabilmeli');
+  check(Boolean(decodeRules(sample.slice(3))), '[KOD] DA- öneki olmadan 8 harf okunmalı');
+  const withO = sample.replace(/0/g, 'O');
+  check(!sample.includes('0') || Boolean(decodeRules(withO)), '[KOD] O harfi 0 olarak okunmalı');
+  check(decodeRules('') === null && decodeRules('merhaba') === null && decodeRules('DA-XXXX') === null && decodeRules(null) === null, '[KOD] Kod olmayan metin null');
+  check(formatRuleCode(lower) === sample && extractRuleCode('xx') === null, '[KOD] formatRuleCode');
+  // Bilinmeyen değerler varsayılana düşer (çökmez)
+  check(encodeRules({ mode: 'yok', totalRounds: 99 }) === std, '[KOD] Geçersiz ayar varsayılana düşmeli');
+  check(encodeRules({ roundEvents: false }) === encodeRules({ ...RULE_DEFAULTS, eventMode: 'off' }), '[KOD] Eski roundEvents:false → olay kapalı');
+  // Gerçek odaya uygulama
+  const target = { ...RULE_DEFAULTS, mode: 'crown', totalRounds: 6, roundDuration: 120, hpMult: 1.4, lives: 2, mapMode: 'rotate', eventMode: 'gece_sisi', firearmMode: 'single', botLevel: 'hard', skillTree: false, randomItems: true, forceTps: true, powerups: false, barrels: false, storm: false, rescue: false };
+  const code = encodeRules(target);
+  const room = new GameSim();
+  room.addHuman('h', 'Kurucu');
+  check(room.updateSettings(decodeRules(code)) === true, '[KOD] Kod odaya uygulanabilmeli');
+  check(encodeRules(room.settings) === code, '[KOD] Uygulanan odanın kodu aynı olmalı');
+  check(room.settings.roundEvents === true && room.settings.eventMode === 'gece_sisi' && room.totalRounds === 6, '[KOD] Olay ve tur sayısı odaya işlenmeli');
+  const offRoom = new GameSim();
+  offRoom.updateSettings(decodeRules(encodeRules({ ...RULE_DEFAULTS, eventMode: 'off' })));
+  check(offRoom.settings.roundEvents === false && offRoom.settings.eventMode === 'off', '[KOD] Olay kapalı kodu roundEvents=false yapmalı');
+  // Sabit haritalı kod: her harita kendi modunda açıksa birebir uygulanmalı
+  const mapRoom = new GameSim();
+  for (let mi = 0; mi < 8; mi++) {
+    for (const mode of ['2v2', 'ffa']) {
+      if (!mapRoom.isMapAllowedNow(String(mi), mode, 2)) continue;
+      const c = encodeRules({ ...RULE_DEFAULTS, mode, mapMode: String(mi) });
+      mapRoom.updateSettings(decodeRules(c));
+      check(encodeRules(mapRoom.settings) === c, `[KOD] Harita ${mi} (${mode}) kodu birebir uygulanmalı`);
+    }
+  }
+  // 5 kişilik lobide 1v1 kodu: mod reddedilir, diğer ayarlar uygulanır
+  const big = new GameSim();
+  big.updateSettings({ mode: 'ffa' });
+  for (let i = 0; i < 5; i++) big.addHuman('p' + i, 'Oyuncu' + i);
+  const duel = encodeRules({ ...RULE_DEFAULTS, mode: '1v1', totalRounds: 8, lives: 3 });
+  check(big.updateSettings(decodeRules(duel)) === false, '[KOD] Kalabalık lobide 1v1 kodu modu değiştirmemeli');
+  check(big.settings.mode === 'ffa' && big.settings.totalRounds === 8 && big.settings.lives === 3 && encodeRules(big.settings) !== duel, '[KOD] Reddedilen modda diğer ayarlar yine uygulanmalı');
+  // Maç sırasında kod uygulanmaz
+  const live = new GameSim();
+  live.addHuman('h', 'A');
+  live.startMatch();
+  const before = encodeRules(live.settings);
+  live.updateSettings(decodeRules(duel));
+  check(encodeRules(live.settings) === before, '[KOD] Maç sırasında ayar değişmemeli');
+  // Özet
+  check(rulesSummary(RULE_DEFAULTS) === '👥 2v2 · 4 Tur · 85 sn · ❤️', `[KOD] Standart özet (${rulesSummary(RULE_DEFAULTS)})`);
+  const sum = rulesSummary(target);
+  check(sum.includes('👑') && sum.includes('Tek Atım') && sum.includes('Zor Bot') && sum.includes('Sandık Yok') && !sum.includes('Kurtarma'), `[KOD] Özet farkları yazmalı (${sum})`);
+  check(rulesSummary(target, 3).split(' · ').length === 3, '[KOD] Özet kısaltma');
+  const share = ruleShareText(target);
+  check(share.includes('`' + code + '`') && share.length < 400, '[KOD] Paylaşım metni kodu `...` içinde vermeli');
+  // ⭐ Favoriler
+  let favs = normalizeFavs(null);
+  check(Array.isArray(favs) && favs.length === 0, '[KOD] Boş favori listesi');
+  favs = addFav(favs, RULE_DEFAULTS);
+  favs = addFav(favs, target, 'Cuma Gecesi');
+  check(favs.length === 2 && favs[0].code === code && favs[0].name === 'Cuma Gecesi', '[KOD] Favori ekleme (en yeni başta)');
+  favs = addFav(favs, RULE_DEFAULTS);
+  check(favs.length === 2 && favs[0].code === std, '[KOD] Aynı kod tekrar eklenince başa alınmalı, çoğalmamalı');
+  for (let i = 0; i < 12; i++) favs = addFav(favs, { ...RULE_DEFAULTS, roundDuration: [45, 60, 120, 180][i % 4], totalRounds: [2, 6, 8][i % 3] });
+  check(favs.length === RULE_FAVS_MAX, `[KOD] En fazla ${RULE_FAVS_MAX} favori`);
+  const firstCode = favs[0].code;
+  favs = removeFav(favs, firstCode.toLowerCase());
+  check(!favs.some(f => f.code === firstCode) && favs.length === RULE_FAVS_MAX - 1, '[KOD] Favori silme');
+  const dirty = normalizeFavs([{ code: 'DA-XXXX-XXXX' }, null, 5, { code: std, name: '<b>x</b>'.repeat(20) }, { code: std }]);
+  check(dirty.length === 1 && dirty[0].name.length <= 40, '[KOD] Bozuk / tekrar eden favoriler ayıklanmalı');
+  // Arayüz bağlantıları
+  const mainJs = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+  for (const id of ['rule-code', 'btn-rule-copy', 'btn-rule-fav', 'input-rule-code', 'btn-rule-apply', 'rule-code-msg', 'rule-favs']) {
+    check(html.includes(`id="${id}"`) && mainJs.includes(`'${id}'`), `[KOD] Arayüz öğesi eksik: ${id}`);
+  }
+  check(mainJs.includes('escapeHtmlLite(f.name)'), '[KOD] Favori adı HTML olarak kaçışlanmalı');
+} catch (err) {
+  failures.push(`[KOD] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

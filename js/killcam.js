@@ -3,7 +3,7 @@
 // Batınca tampon kesilir ve ölüm anı yavaş çekimle, ara değerlenerek yeniden oynatılır.
 // Saf mantık: DOM / renderer yok → Node testlerinde de çalışır.
 
-import { makeEntry, blendEntries } from './interp.js?v=13.8';
+import { makeEntry, blendEntries } from './interp.js?v=13.9';
 
 export const KILLCAM = {
   keepMs: 6500, // tamponda tutulan süre

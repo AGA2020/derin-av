@@ -2,7 +2,7 @@
 // Tamamen tarayıcıda (localStorage) tutulur — sunucu gerekmez.
 // Saf mantık: depolama ve tarih dışarıdan verilir, böylece Node testlerinde de çalışır.
 
-import { WEEKLY_EVENTS, WEEKLY_EVENT_MAP, WEEKLY_BONUS_XP } from './data.js?v=13.8';
+import { WEEKLY_EVENTS, WEEKLY_EVENT_MAP, WEEKLY_BONUS_XP } from './data.js?v=13.9';
 
 export const PROGRESS_KEY = 'derinav_progress_v1';
 export const MAX_LEVEL = 50;

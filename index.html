@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=13.8" />
+  <link rel="stylesheet" href="./styles.css?v=13.9" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -412,7 +412,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.8</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.9</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -426,6 +426,22 @@
           <button id="btn-preset-std" class="btn-mini">⚖️ Standart</button>
           <button id="btn-preset-chaos" class="btn-mini primary">🔥 Kaos Modu</button>
         </div>
+      </div>
+
+      <!-- 🔗 ÖZEL KURAL KODU -->
+      <div class="rule-code-box">
+        <div class="rule-code-head">
+          <span class="setting-label">🔗 Kural Kodu</span>
+          <b id="rule-code" class="rule-code" title="Bu odanın kuralları — Discord'a at, arkadaşın kendi odasında aynısını kursun">DA-0000-0000</b>
+          <button id="btn-rule-copy" class="btn-mini primary">📋 Discord'a Kopyala</button>
+          <button id="btn-rule-fav" class="btn-mini">⭐ Favorilere Ekle</button>
+        </div>
+        <div class="rule-code-apply">
+          <input id="input-rule-code" type="text" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Kod yapıştır: DA-XXXX-XXXX">
+          <button id="btn-rule-apply" class="btn-mini">✓ Uygula</button>
+        </div>
+        <div id="rule-code-msg" class="rule-code-msg"></div>
+        <div id="rule-favs" class="rule-favs"></div>
       </div>
 
       <div class="settings-grid">
@@ -775,7 +791,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=13.8"></script>
+  <script type="module" src="./js/main.js?v=13.9"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

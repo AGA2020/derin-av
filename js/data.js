@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.8';
+export const GAME_VERSION = 'v13.9';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.9',
+    notes: [
+      '🔗 ÖZEL KURAL KODU:',
+      '⚙️ Ayarlar penceresinin en üstünde odanın kural kodu: DA-XXXX-XXXX. Mod, tur, süre, kalp, harita, tur olayı, silah, bot zorluğu ve tüm aç/kapa ayarları bu 8 harfte.',
+      '📋 "Discord\'a Kopyala": kod + kısa özet tek mesajda. Arkadaşın kodu (ya da mesajın tamamını) kendi odasında yapıştırıp Enter\'a basınca aynı kurallar kurulur.',
+      '👀 Yapıştırırken önizleme; yanlış yazılan kod uygulanmaz (sağlama haneli). Küçük harf, boşluk, O/0 karışıklığı sorun değil.',
+      '⭐ Favori kurallar: en fazla 8 kural setini kaydet, tek tıkla geri getir.',
+      '🎭 Lobideki "Aktif Maç Kuralları"nda 🔗 kod çipi — misafirler de tıklayıp kopyalayabilir.'
+    ]
+  },
   {
     ver: 'v13.8',
     notes: [

@@ -25,8 +25,8 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.8';
-import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=13.8';
+} from './data.js?v=13.9';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=13.9';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
