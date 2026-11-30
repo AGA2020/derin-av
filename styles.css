@@ -2019,9 +2019,69 @@ kbd {
 
 /* 📊 KARİYER & 🔒 TELEMETRİ MODALI */
 .home-sub-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.btn-sub {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.btn-sub:hover, .btn-sub:focus-visible { background: rgba(56, 189, 248, 0.12); border-color: var(--border); color: #fff; }
+
+/* ▶ OYNA & SEÇİCİ */
+.btn-play { font-size: 20px; letter-spacing: 0.08em; padding: 16px 20px; }
+.btn-play[aria-expanded="true"] { filter: brightness(1.06); }
+.play-chooser { display: grid; gap: 8px; animation: pc-in 0.18s ease-out; }
+.play-chooser[hidden], .play-chooser [hidden] { display: none !important; }
+@keyframes pc-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.pc-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.play-chooser.is-event .pc-options { grid-template-columns: repeat(2, 1fr); }
+.pc-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: rgba(15, 36, 58, 0.85);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s, background 0.15s;
+}
+.pc-opt b { font-size: 14px; font-weight: 900; }
+.pc-opt span { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.pc-opt:hover, .pc-opt:focus-visible { border-color: #ffd166; background: rgba(255, 209, 102, 0.1); transform: translateY(-1px); }
+.play-chooser.is-event .pc-opt { border-color: rgba(255, 209, 102, 0.45); }
+.pc-event {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: #fde68a;
+  background: rgba(255, 209, 102, 0.1);
+  border: 1px solid rgba(255, 209, 102, 0.45);
+}
+.pc-x { background: none; border: none; color: #fde68a; font-size: 14px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.pc-x:hover { background: rgba(255, 209, 102, 0.18); }
+.home-weekly .hw-prog[role="button"] { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.home-weekly .hw-prog[role="button"]:hover { color: #fff; }
+@media (max-width: 520px) {
+  .pc-options, .play-chooser.is-event .pc-options { grid-template-columns: 1fr; }
+  .pc-opt { flex-direction: row; justify-content: space-between; padding: 11px 14px; }
 }
 .career-grid {
   display: grid;

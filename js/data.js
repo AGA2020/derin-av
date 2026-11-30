@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v14.1';
+export const GAME_VERSION = 'v14.2';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,15 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v14.2',
+    notes: [
+      '▶ SADE ANA MENÜ:',
+      '🎯 Ana menüde tek büyük "▶ OYNA" butonu var. Basınca seçenekler açılır: 🤖 Botlarla · ⚓ Online Oda Kur · 🔑 Odaya Katıl.',
+      '🗓️ Haftalık Etkinlik kartında artık tek bir "Etkinliğe Katıl" butonu var: botlarla ya da online, maç etkinlik ayarlarıyla başlar. Görevleri görmek için kartın sağ üstündeki görev sayacına bas.',
+      '📐 İlk Dalış, Nasıl Oynanır? ve İstatistiklerim alt satırda küçük butonlar oldu. Menü artık kaydırmadan ekrana sığar.'
+    ]
+  },
   {
     ver: 'v14.1',
     notes: [

@@ -4,7 +4,7 @@
 // Puanı sadece gerçek oyuncular alır; botlar sadece sıralamada yer tutar.
 // Saf mantık: DOM yok → Node testlerinde çalışır.
 
-import { nightKey } from './night.js?v=14.1';
+import { nightKey } from './night.js?v=14.2';
 
 export const CUP = {
   lengths: [3, 5],

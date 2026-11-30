@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=14.1';
-import { sfx } from './audio.js?v=14.1';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.1';
-import { GameSim } from './sim.js?v=14.1';
-import { SeaRenderer } from './render.js?v=14.1';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=14.1';
-import { SnapshotInterpolator } from './interp.js?v=14.1';
+} from './data.js?v=14.2';
+import { sfx } from './audio.js?v=14.2';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.2';
+import { GameSim } from './sim.js?v=14.2';
+import { SeaRenderer } from './render.js?v=14.2';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.2';
+import { SnapshotInterpolator } from './interp.js?v=14.2';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=14.1';
+} from './progress.js?v=14.2';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=14.1';
+} from './netstats.js?v=14.2';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,15 +74,15 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=14.1';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.1';
-import { MomentCollector } from './potg.js?v=14.1';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.1';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.1';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.1';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.1';
-import { teamOdds } from './balance.js?v=14.1';
-import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.1';
+} from './tutorial.js?v=14.2';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.2';
+import { MomentCollector } from './potg.js?v=14.2';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.2';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.2';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.2';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.2';
+import { teamOdds } from './balance.js?v=14.2';
+import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.2';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -520,19 +520,72 @@ function renderHomeWeekly(prog) {
     <div class="hw-meta">${weeklyMetaLine(ev)}</div>
     <div class="hw-reward">Ödül: 3 görev → <b>+${WEEKLY_BONUS_XP} XP</b>${sk ? ` ve <span class="skin-dot" style="--sk-col:${sk.hull}"></span> <b>${sk.icon} ${sk.name}</b> kıyafeti` : ''}</div>
     <div class="hw-actions">
-      <button class="btn-mini primary" data-weekly="solo">🤖 Botlarla Oyna</button>
-      <button class="btn-mini" data-weekly="online">⚓ Online Oda Kur</button>
-      <button class="btn-mini" data-weekly="info">📋 Görevler</button>
+      <button class="btn-mini primary" data-weekly="play">🗓️ Etkinliğe Katıl</button>
     </div>`;
-  el.querySelectorAll('[data-weekly]').forEach(b => {
-    b.onclick = () => {
-      sfx.play('ui');
-      if (b.dataset.weekly === 'info') { openDailyModal(); return; }
-      if (b.dataset.weekly === 'solo') startQuickSolo();
-      else startHostOnline();
-      applyWeeklyEvent();
-    };
-  });
+  const prEl = el.querySelector('.hw-prog');
+  prEl.setAttribute('role', 'button');
+  prEl.tabIndex = 0;
+  prEl.title = 'Etkinlik görevlerini gör';
+  prEl.onclick = () => { sfx.play('ui'); openDailyModal(); };
+  prEl.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); prEl.click(); } };
+  el.querySelector('[data-weekly="play"]').onclick = () => {
+    sfx.play('ui');
+    openPlayChooser({ event: true });
+  };
+}
+
+// ============================================================
+// ▶ OYNA SEÇİCİ (Botlarla / Online Oda Kur / Odaya Katıl)
+// ============================================================
+
+function openPlayChooser({ event = false, join = false } = {}) {
+  const pc = $('play-chooser');
+  if (!pc) return;
+  app.playEvent = event;
+  pc.hidden = false;
+  pc.classList.toggle('is-event', event);
+  $('btn-play').setAttribute('aria-expanded', 'true');
+  const evEl = $('play-chooser-event');
+  if (event) {
+    const { ev } = currentWeekly();
+    evEl.innerHTML = `<span>🗓️ <b>${ev.icon} ${ev.name}</b> ayarlarıyla oyna</span><button class="pc-x" data-play="normal" title="Normal oyuna dön">✕</button>`;
+    evEl.querySelector('.pc-x').onclick = () => { sfx.play('ui'); openPlayChooser(); };
+  }
+  evEl.hidden = !event;
+  $('btn-show-join').hidden = event;
+  $('play-join').hidden = event || !join;
+  if (join && !event) $('input-code').focus();
+  pc.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function closePlayChooser() {
+  const pc = $('play-chooser');
+  if (!pc) return;
+  pc.hidden = true;
+  app.playEvent = false;
+  $('btn-play').setAttribute('aria-expanded', 'false');
+}
+
+function initPlayChooser() {
+  $('btn-play').onclick = () => {
+    sfx.play('ui');
+    if ($('play-chooser').hidden || app.playEvent) openPlayChooser();
+    else closePlayChooser();
+  };
+  const go = (startFn) => {
+    const ev = app.playEvent;
+    closePlayChooser();
+    startFn();
+    if (ev) applyWeeklyEvent();
+  };
+  $('btn-quick-solo').onclick = () => go(startQuickSolo);
+  $('btn-host').onclick = () => go(startHostOnline);
+  $('btn-show-join').onclick = () => {
+    sfx.play('ui');
+    const jr = $('play-join');
+    if (jr.hidden) openPlayChooser({ join: true });
+    else jr.hidden = true;
+  };
 }
 
 // Kurucu lobisine bu haftanın etkinlik ayarlarını uygular (etiketle birlikte)
@@ -4242,7 +4295,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=14.1');
+        const mod = await import('./render3d.js?v=14.2');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -5381,6 +5434,7 @@ function initInviteFlow() {
   $('btn-invite-cancel').onclick = () => {
     close();
     $('input-code').value = code;
+    openPlayChooser({ join: true });
     updateUrlRoom(null);
     sfx.play('ui');
   };
@@ -5409,9 +5463,8 @@ function init() {
 
   initInviteFlow();
 
-  $('btn-host').onclick = startHostOnline;
+  initPlayChooser();
   $('btn-join').onclick = () => joinOnlineRoom();
-  $('btn-quick-solo').onclick = startQuickSolo;
   $('btn-tutorial').onclick = startTutorial;
   $('btn-tutorial-cta').onclick = startTutorial;
   app.kcEnabled = readLs('derinav_killcam_v1') !== '0';

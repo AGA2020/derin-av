@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=14.1" />
+  <link rel="stylesheet" href="./styles.css?v=14.2" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -40,20 +40,24 @@
         </div>
 
         <div class="home-actions">
-          <button id="btn-host" class="btn primary big">⚓ Online Oda Kur</button>
-          <button id="btn-quick-solo" class="btn ghost big">🤖 Botlarla Hemen Test Et</button>
-          <div class="home-sub-actions">
-            <button id="btn-tutorial" class="btn ghost" title="Oynanarak öğrenilen öğretici">🎓 İlk Dalış</button>
-            <button id="btn-guide-home" class="btn ghost">📖 Nasıl Oynanır?</button>
-            <button id="btn-career-home" class="btn ghost">📊 İstatistiklerim</button>
+          <button id="btn-play" class="btn primary big btn-play" aria-expanded="false" aria-controls="play-chooser">▶ OYNA</button>
+          <div id="play-chooser" class="play-chooser" hidden>
+            <div id="play-chooser-event" class="pc-event" hidden></div>
+            <div class="pc-options">
+              <button id="btn-quick-solo" class="pc-opt" data-play="solo"><b>🤖 Botlarla</b><span>Hemen başla</span></button>
+              <button id="btn-host" class="pc-opt" data-play="online"><b>⚓ Online Oda Kur</b><span>Arkadaşlarını davet et</span></button>
+              <button id="btn-show-join" class="pc-opt" data-play="join"><b>🔑 Odaya Katıl</b><span>Oda koduyla gir</span></button>
+            </div>
+            <div id="play-join" class="join-row" hidden>
+              <input id="input-code" type="text" maxlength="6" placeholder="ODA KODU (Örn: K7M4)" autocomplete="off" />
+              <button id="btn-join" class="btn accent">Katıl</button>
+            </div>
           </div>
-        </div>
-
-        <div class="divider"><span>veya arkadaşının odasına katıl</span></div>
-
-        <div class="join-row">
-          <input id="input-code" type="text" maxlength="6" placeholder="ODA KODU (Örn: K7M4)" autocomplete="off" />
-          <button id="btn-join" class="btn accent">Odaya Katıl</button>
+          <div class="home-sub-actions">
+            <button id="btn-tutorial" class="btn-sub" title="Oynanarak öğrenilen öğretici">🎓 İlk Dalış</button>
+            <button id="btn-guide-home" class="btn-sub" title="Nasıl Oynanır? (Rehber)">📖 Nasıl Oynanır?</button>
+            <button id="btn-career-home" class="btn-sub" title="Kariyer istatistiklerin">📊 İstatistiklerim</button>
+          </div>
         </div>
       </div>
 
@@ -430,7 +434,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.1</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.2</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -846,7 +850,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=14.1"></script>
+  <script type="module" src="./js/main.js?v=14.2"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {
