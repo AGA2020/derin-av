@@ -25,7 +25,7 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.3';
+} from './data.js?v=13.4';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -146,6 +146,7 @@ export class GameSim {
       randomItems: false, // 🎲 Sürpriz 2 İtem (her tur rastgele dağıtılır)
       forceTps: false, // 🎥 Sadece Gerçek 3D (Eşit Omuz Üstü TPS Modu)
       botLevel: 'normal', // 🤖 Bot zorluğu: 'easy' | 'normal' | 'hard'
+      eventTag: null, // 🗓️ Haftalık etkinlik etiketi ('2026-11-30:kraken_avi'); etkinlik ayarı değişince düşer
       powerups: true,
       barrels: true,
       storm: true,
@@ -524,6 +525,8 @@ export class GameSim {
   updateSettings(patch) {
     if (this.phase !== 'lobby' || !patch) return true;
     let ok = true;
+    const evKeys = ['mode', 'mapMode', 'eventMode', 'lives', 'randomItems'];
+    const evBefore = evKeys.map(k => this.settings[k]).join('|');
     if (['2v2', '1v1', 'ffa', 'crown', 'raid'].includes(String(patch.mode))) {
       const nextMode = String(patch.mode);
       if (nextMode !== this.settings.mode && !this.canSwitchMode(nextMode)) {
@@ -578,6 +581,12 @@ export class GameSim {
     }
     // 🔒 Mod/takım boyutu değiştiyse ve seçili harita artık kilitliyse Dönüşümlü'ye dön
     this._enforceMapLock();
+    // 🗓️ Etkinlik etiketi: yamayla birlikte verilirse konur; etkinliği belirleyen bir ayar değişirse düşer
+    if (patch.eventTag !== undefined) {
+      this.settings.eventTag = typeof patch.eventTag === 'string' && patch.eventTag.length <= 64 ? patch.eventTag : null;
+    } else if (evKeys.map(k => this.settings[k]).join('|') !== evBefore) {
+      this.settings.eventTag = null;
+    }
     return ok;
   }
 
@@ -5665,6 +5674,7 @@ export class GameSim {
       totalRounds: this.totalRounds,
       mapIndex: this.mapIndex,
       roundEvent: this.roundEvent,
+      eventTag: this.settings.eventTag || null,
       forceTps: Boolean(this.settings.forceTps),
       banner: this.banner ? { id: this.banner.id, text: this.banner.text, sub: this.banner.sub, color: this.banner.color } : null,
       scores: { ...this.scores },

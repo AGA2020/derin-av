@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.3';
+export const GAME_VERSION = 'v13.4';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -49,6 +49,15 @@ export const BOAT_SKINS = [
   { id: 'altin_ejder', name: 'Altın Ejderha', icon: '🐲', hull: '#f59e0b', wake: '254, 240, 138', lockedBy: 'sinks_50' },
   { id: 'kraken_mor', name: 'Kraken Zırhı', icon: '🐙', hull: '#d946ef', wake: '240, 171, 252', lockedBy: 'kraken_slayer' },
   { id: 'akademi', name: 'Akademi Laciverti', icon: '🎓', hull: '#1e40af', wake: '147, 197, 253', lockedBy: 'ilk_dalis' },
+  // 🗓️ Haftalık Etkinlik ödülleri (o haftanın 3 etkinlik görevini bitirene kalıcı)
+  { id: 'ev_kraken', name: 'Mürekkep Avcısı', icon: '🦑', hull: '#7c3aed', wake: '196, 181, 253', lockedByEvent: 'kraken_avi' },
+  { id: 'ev_barut', name: 'Barut Kızılı', icon: '🧨', hull: '#b91c1c', wake: '252, 165, 165', lockedByEvent: 'barut_festivali' },
+  { id: 'ev_gece', name: 'Gece Gölgesi', icon: '🌑', hull: '#1f2937', wake: '156, 163, 175', lockedByEvent: 'karanlik_pusu' },
+  { id: 'ev_dalga', name: 'Dalga Köpüğü', icon: '🌊', hull: '#0284c7', wake: '186, 230, 253', lockedByEvent: 'dev_dalga' },
+  { id: 'ev_sekme', name: 'Bilardo Yeşili', icon: '🎱', hull: '#15803d', wake: '187, 247, 208', lockedByEvent: 'sekme_ustasi' },
+  { id: 'ev_hazine', name: 'Hazine Altını', icon: '💰', hull: '#ca8a04', wake: '254, 240, 138', lockedByEvent: 'hazine_avcilari' },
+  { id: 'ev_buz', name: 'Kutup Fırtınası', icon: '🧊', hull: '#67e8f9', wake: '236, 254, 255', lockedByEvent: 'buz_kasirgasi' },
+  { id: 'ev_derin', name: 'Derin Mavi', icon: '🐋', hull: '#1e3a8a', wake: '125, 211, 252', lockedByEvent: 'derin_mavi' },
   // 📈 Kaptan Seviyesi ödülleri
   { id: 'gun_batimi', name: 'Gün Batımı', icon: '🌅', hull: '#fb923c', wake: '255, 190, 140', lockedByLevel: 4 },
   { id: 'buz_kristali', name: 'Buz Kristali', icon: '❄️', hull: '#7dd3fc', wake: '225, 245, 255', lockedByLevel: 8 },
@@ -73,6 +82,116 @@ export const ACHIEVEMENTS = [
   { id: 'ilk_dalis', icon: '🎓', name: 'İlk Dalış', desc: 'Öğreticiyi ve Mezuniyet Maçını bitir', reward: '🎓 Akademi Laciverti Kıyafeti' }
 ];
 export const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, a]));
+
+// 🗓️ HAFTALIK ETKİNLİK: her Pazartesi 00:00'da sıradaki kombinasyon (herkeste aynı).
+// settings: kurucunun lobisine tek tıkla uygulanır. Sadece bu ayarlarla oynanan maçlar etkinlik görevlerine sayılır.
+// quests[].key: maç sonu istatistik paketindeki alan (progress.js questDeltas ile aynı).
+export const WEEKLY_EVENTS = [
+  {
+    id: 'kraken_avi', icon: '🐙', name: 'Kraken Avı', color: '#d946ef', skin: 'ev_kraken',
+    desc: 'Herkes Tek, Volkanik Resif’te ve her turda dev Kraken uyanıyor. Son vuruşu yapan avantajı kapar!',
+    map: 'volkanik_resif',
+    settings: { mode: 'ffa', eventMode: 'kraken_uyanisi', lives: 1, randomItems: false },
+    quests: [
+      { id: 'play', icon: '⛵', text: 'Etkinlikte 3 maç oyna', key: 'matches', target: 3, xp: 200 },
+      { id: 'sink', icon: '💀', text: 'Etkinlikte 6 rakip batır', key: 'sinks', target: 6, xp: 260 },
+      { id: 'dmg', icon: '💥', text: 'Etkinlikte 2000 hasar ver', key: 'damage', target: 2000, xp: 240 }
+    ]
+  },
+  {
+    id: 'barut_festivali', icon: '🧨', name: 'Barut Festivali', color: '#ff6b35', skin: 'ev_barut',
+    desc: '2v2 Av & Avcı, Korsan Limanı’nda iki kat barut fıçısıyla. Fıçıyı rakibin dibinde patlat!',
+    map: 'korsan_limani',
+    settings: { mode: '2v2', eventMode: 'barut_yagmuru', lives: 1, randomItems: false },
+    quests: [
+      { id: 'play', icon: '⛵', text: 'Etkinlikte 3 maç oyna', key: 'matches', target: 3, xp: 200 },
+      { id: 'barrel', icon: '🧨', text: 'Etkinlikte 6 barut fıçısı patlat', key: 'barrels', target: 6, xp: 260 },
+      { id: 'round', icon: '🎯', text: 'Etkinlikte 5 tur kazan', key: 'roundsWon', target: 5, xp: 240 }
+    ]
+  },
+  {
+    id: 'karanlik_pusu', icon: '🌫️', name: 'Karanlık Pusu', color: '#94a3b8', skin: 'ev_gece',
+    desc: '2v2, Hayalet Sis Denizi’nde Karanlık Gece Sisi ile. Görüş dar — sessiz yaklaş, sürpriz çık!',
+    map: 'hayalet_sis',
+    settings: { mode: '2v2', eventMode: 'gece_sisi', lives: 1, randomItems: false },
+    quests: [
+      { id: 'play', icon: '⛵', text: 'Etkinlikte 3 maç oyna', key: 'matches', target: 3, xp: 200 },
+      { id: 'ambush', icon: '🦈', text: 'Etkinlikte 3 Sürpriz Çıkış isabeti yap', key: 'ambushes', target: 3, xp: 260 },
+      { id: 'prey', icon: '🐟', text: 'Etkinlikte Av olarak 3 tur hayatta kal', key: 'preySurvived', target: 3, xp: 240 }
+    ]
+  },
+  {
+    id: 'dev_dalga', icon: '🌊', name: 'Dev Dalga', color: '#0ea5e9', skin: 'ev_dalga',
+    desc: 'Altın Taç, Mercan Plajı’nda Tsunami ile. Tacı taşırken dalgadan kaçmak kolay değil!',
+    map: 'mercan_plaji',
+    settings: { mode: 'crown', eventMode: 'tsunami', lives: 1, randomItems: false },
+    quests: [
+      { id: 'play', icon: '⛵', text: 'Etkinlikte 3 maç oyna', key: 'matches', target: 3, xp: 200 },
+      { id: 'win', icon: '🏆', text: 'Etkinlikte 1 maç kazan', key: 'wins', target: 1, xp: 260 },
+      { id: 'chest', icon: '📦', text: 'Etkinlikte 6 deniz sandığı topla', key: 'powerups', target: 6, xp: 240 }
+    ]
+  },
+  {
+    id: 'sekme_ustasi', icon: '🎱', name: 'Sekme Ustası', color: '#38bdf8', skin: 'ev_sekme',
+    desc: '1v1 Düello, Korsan Enkazı’nda seken mermilerle. Kayaya nişan al, köşeden vur!',
+    map: 'korsan_enkazi',
+    settings: { mode: '1v1', eventMode: 'seken_mermiler', lives: 1, randomItems: false },
+    quests: [
+      { id: 'play', icon: '⛵', text: 'Etkinlikte 3 maç oyna', key: 'matches', target: 3, xp: 200 },
+      { id: 'sink', icon: '🌊', text: 'Etkinlikte 4 rakip batır', key: 'sinks', target: 4, xp: 260 },
+      { id: 'win', icon: '🏆', text: 'Etkinlikte 1 maç kazan', key: 'wins', target: 1, xp: 240 }
+    ]
+  },
+  {
+    id: 'hazine_avcilari', icon: '💰', name: 'Hazine Avcıları', color: '#ffd166', skin: 'ev_hazine',
+    desc: 'Sandık Baskını, Akıntı Koyu’nda Hazine Fırtınası ile. Sandıklar her yerde — altını eve taşı!',
+    map: 'akinti_koyu',
+    settings: { mode: 'raid', eventMode: 'hazine_firtinasi', lives: 1, randomItems: false },
+    quests: [
+      { id: 'play', icon: '⛵', text: 'Etkinlikte 3 maç oyna', key: 'matches', target: 3, xp: 200 },
+      { id: 'chest', icon: '📦', text: 'Etkinlikte 8 deniz sandığı topla', key: 'powerups', target: 8, xp: 260 },
+      { id: 'round', icon: '🎯', text: 'Etkinlikte 4 tur kazan', key: 'roundsWon', target: 4, xp: 240 }
+    ]
+  },
+  {
+    id: 'buz_kasirgasi', icon: '🧊', name: 'Buz Kasırgası', color: '#7dd3fc', skin: 'ev_buz',
+    desc: 'Herkes Tek, Buzul Boğazı’nda Kasırga Hızı ve 2 kalple. Buzda kayarken hızını kontrol et!',
+    map: 'buzul_bogazi',
+    settings: { mode: 'ffa', eventMode: 'kasirga_hizi', lives: 2, randomItems: false },
+    quests: [
+      { id: 'play', icon: '⛵', text: 'Etkinlikte 3 maç oyna', key: 'matches', target: 3, xp: 200 },
+      { id: 'sink', icon: '💀', text: 'Etkinlikte 8 rakip batır', key: 'sinks', target: 8, xp: 260 },
+      { id: 'survive', icon: '👻', text: 'Etkinlikte 3 turu hayatta bitir', key: 'survived', target: 3, xp: 240 }
+    ]
+  },
+  {
+    id: 'derin_mavi', icon: '🐋', name: 'Derin Mavi', color: '#06d6a0', skin: 'ev_derin',
+    desc: '2v2, Fırtına Boğazı’nda Sonsuz Derinlik ve her tur sürpriz 2 item. Dal, bekle, pusu kur!',
+    map: 'firtina_bogazi',
+    settings: { mode: '2v2', eventMode: 'derin_deniz', lives: 1, randomItems: true },
+    quests: [
+      { id: 'play', icon: '⛵', text: 'Etkinlikte 3 maç oyna', key: 'matches', target: 3, xp: 200 },
+      { id: 'ambush', icon: '🦈', text: 'Etkinlikte 3 Sürpriz Çıkış isabeti yap', key: 'ambushes', target: 3, xp: 260 },
+      { id: 'rescue', icon: '🛟', text: 'Etkinlikte 2 takım arkadaşını kurtar', key: 'rescues', target: 2, xp: 240 }
+    ]
+  }
+];
+export const WEEKLY_EVENT_MAP = Object.fromEntries(WEEKLY_EVENTS.map(e => [e.id, e]));
+export const WEEKLY_BONUS_XP = 400;
+
+// Lobi ayarları bu etkinliğin ayarlarıyla birebir aynı mı? (mod reddedildiyse vb. etiket konmaz)
+export function weeklySettingsMatch(settings, ev) {
+  const want = weeklyEventSettings(ev);
+  if (!settings || !want) return false;
+  return Object.keys(want).every(k => String(settings[k]) === String(want[k]));
+}
+
+// Kurucu lobisine uygulanacak ayar yaması (harita kimliği → sıra numarası)
+export function weeklyEventSettings(ev) {
+  if (!ev) return null;
+  const idx = SEA_MAPS.findIndex(m => m.id === ev.map);
+  return { ...ev.settings, mapMode: String(idx >= 0 ? idx : 'rotate') };
+}
 
 // 🌿 3 DALLI MAÇ İÇİ YETENEK AĞACI (Her tur +1 Yetenek Puanı!)
 export const SKILL_TREE = [
@@ -113,6 +232,18 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.4',
+    notes: [
+      '🗓️ HAFTALIK ETKİNLİK:',
+      '  • Her Pazartesi 00:00’da yeni etkinlik: özel bir mod + harita + tur olayı kombinasyonu. Herkeste aynı etkinlik, arkadaşlarınla ortak hedef.',
+      '  • 8 etkinlik sırayla döner: 🐙 Kraken Avı, 🧨 Barut Festivali, 🌫️ Karanlık Pusu, 🌊 Dev Dalga, 🎱 Sekme Ustası, 💰 Hazine Avcıları, 🧊 Buz Kasırgası, 🐋 Derin Mavi.',
+      '  • Her etkinliğin 3 görevi var. Üçü bitince +400 XP ve o etkinliğe özel, kalıcı bir tekne kıyafeti.',
+      '  • Ana menüdeki etkinlik kartından tek tıkla botlarla ya da online oda kurarak başla. Lobide 🗓️ Etkinlik düğmesi ayarları uygular.',
+      '  • Sadece etkinlik ayarlarıyla oynanan maçlar sayılır. Kurucu modu, haritayı, olayı, can ya da sürpriz item ayarını değiştirirse maç etkinlik dışı olur (lobide 🗓️ ETKİNLİK MAÇI rozeti kaybolur). Tur sayısı, süre ve bot zorluğu serbest.',
+      '  • Online maçta misafirler de görev ilerlemesi kazanır. Görev ilerlemesi 🎯 Görevler penceresinde.'
+    ]
+  },
   {
     ver: 'v13.3',
     notes: [

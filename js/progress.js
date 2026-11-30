@@ -2,6 +2,8 @@
 // Tamamen tarayıcıda (localStorage) tutulur — sunucu gerekmez.
 // Saf mantık: depolama ve tarih dışarıdan verilir, böylece Node testlerinde de çalışır.
 
+import { WEEKLY_EVENTS, WEEKLY_EVENT_MAP, WEEKLY_BONUS_XP } from './data.js?v=13.4';
+
 export const PROGRESS_KEY = 'derinav_progress_v1';
 export const MAX_LEVEL = 50;
 export const XP_CAP_PER_MATCH = 900;
@@ -77,6 +79,63 @@ export function msUntilReset(date = new Date()) {
   return Math.max(0, next.getTime() - date.getTime());
 }
 
+// 🗓️ HAFTALIK ETKİNLİK — hafta Pazartesi 00:00'da (yerel saat) başlar
+export function weekStartKey(date = new Date()) {
+  const back = (date.getDay() + 6) % 7; // Pazartesi = 0
+  return dayKey(new Date(date.getFullYear(), date.getMonth(), date.getDate() - back));
+}
+
+export function weekKeyFromDay(day) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || ''));
+  if (!m) return weekStartKey();
+  return weekStartKey(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+}
+
+// 1970-01-05 (ilk Pazartesi) ile bu hafta arasındaki hafta sayısı (yaz saatinden etkilenmez)
+export function weekIndex(weekKey) {
+  const [y, mo, d] = String(weekKey).split('-').map(Number);
+  const days = Math.round(Date.UTC(y, mo - 1, d) / 86400000);
+  return Math.floor((days - 4) / 7);
+}
+
+export function weeklyEventFor(weekKey) {
+  const n = WEEKLY_EVENTS.length;
+  return WEEKLY_EVENTS[((weekIndex(weekKey) % n) + n) % n];
+}
+
+// Lobi / maç etiketi: hangi haftanın hangi etkinliği (eski haftanın etiketi sayılmaz)
+export function weeklyTag(weekKey) {
+  return `${weekKey}:${weeklyEventFor(weekKey).id}`;
+}
+
+export function msUntilWeekReset(date = new Date()) {
+  const back = (date.getDay() + 6) % 7;
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() - back + 7, 0, 0, 0, 0);
+  return Math.max(0, next.getTime() - date.getTime());
+}
+
+function freshWeekly(week) {
+  const ev = weeklyEventFor(week);
+  return { week, eventId: ev.id, quests: ev.quests.map(q => ({ id: q.id, progress: 0, done: false })), bonusClaimed: false };
+}
+
+function normalizeWeekly(w, week) {
+  const ev = weeklyEventFor(week);
+  const valid = w && w.week === week && w.eventId === ev.id && Array.isArray(w.quests) &&
+    w.quests.length === ev.quests.length && w.quests.every((q, i) => q && q.id === ev.quests[i].id);
+  if (!valid) return freshWeekly(week);
+  return {
+    week,
+    eventId: ev.id,
+    quests: w.quests.map((q, i) => ({
+      id: q.id,
+      progress: Math.max(0, Math.min(ev.quests[i].target, Number(q.progress) || 0)),
+      done: Boolean(q.done)
+    })),
+    bonusClaimed: Boolean(w.bonusClaimed)
+  };
+}
+
 function hashStr(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
@@ -123,7 +182,7 @@ function freshDaily(day) {
 }
 
 export function defaultProgress(day) {
-  return { xp: 0, matches: 0, lastMatchKey: '', tutorialDone: false, daily: freshDaily(day) };
+  return { xp: 0, matches: 0, lastMatchKey: '', tutorialDone: false, daily: freshDaily(day), weekly: freshWeekly(weekKeyFromDay(day)), eventSkins: [] };
 }
 
 // Bozuk / eski kayıtları tolere eder ve günü değiştiyse görevleri yeniler.
@@ -134,7 +193,9 @@ export function normalizeProgress(raw, day) {
     matches: Math.max(0, Math.floor(Number(p.matches) || 0)),
     lastMatchKey: typeof p.lastMatchKey === 'string' ? p.lastMatchKey : '',
     tutorialDone: Boolean(p.tutorialDone), // 🎓 İlk Dalış öğreticisi bitti mi (mezuniyet XP'si bir kez)
-    daily: null
+    daily: null,
+    weekly: normalizeWeekly(p.weekly, weekKeyFromDay(day)), // 🗓️ bu haftanın etkinlik görevleri
+    eventSkins: Array.isArray(p.eventSkins) ? [...new Set(p.eventSkins.filter(id => WEEKLY_EVENT_MAP[id]))] : [] // kalıcı etkinlik kıyafetleri
   };
   const d = p.daily;
   const valid = d && d.day === day && Array.isArray(d.quests) &&
@@ -234,7 +295,36 @@ export function applyMatch(prog, m, matchKey = '') {
     prog.daily.bonusClaimed = true;
     bonusXp = DAILY_BONUS_XP;
   }
-  const gained = matchXp.total + questXp + bonusXp;
+
+  // 🗓️ Haftalık etkinlik görevleri: sadece bu haftanın etkinlik ayarlarıyla oynanan maçlar sayılır
+  const weeklyCompleted = [];
+  let weeklyBonusXp = 0;
+  let newEventSkin = null;
+  const w = prog.weekly;
+  const weeklyCounted = Boolean(w && m.eventTag && m.eventTag === weeklyTag(w.week));
+  if (weeklyCounted) {
+    const ev = WEEKLY_EVENT_MAP[w.eventId];
+    w.quests.forEach((q, i) => {
+      if (q.done) return;
+      const def = ev.quests[i];
+      q.progress = Math.min(def.target, q.progress + (deltas[def.key] || 0));
+      if (q.progress >= def.target) {
+        q.done = true;
+        weeklyCompleted.push({ id: def.id, icon: def.icon, text: def.text, xp: def.xp });
+      }
+    });
+    if (!w.bonusClaimed && w.quests.every(q => q.done)) {
+      w.bonusClaimed = true;
+      weeklyBonusXp = WEEKLY_BONUS_XP;
+      if (!Array.isArray(prog.eventSkins)) prog.eventSkins = [];
+      if (!prog.eventSkins.includes(ev.id)) {
+        prog.eventSkins.push(ev.id);
+        newEventSkin = ev.skin;
+      }
+    }
+  }
+  const weeklyXp = weeklyCompleted.reduce((a, c) => a + c.xp, 0) + weeklyBonusXp;
+  const gained = matchXp.total + questXp + bonusXp + weeklyXp;
   prog.xp += gained;
   prog.matches += 1;
   const after = levelInfo(prog.xp);
@@ -243,6 +333,10 @@ export function applyMatch(prog, m, matchKey = '') {
     matchXp,
     completed,
     bonusXp,
+    weeklyCounted,
+    weeklyCompleted,
+    weeklyBonusXp,
+    newEventSkin,
     before,
     after,
     leveledUp: after.level > before.level

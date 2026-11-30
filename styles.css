@@ -4342,3 +4342,36 @@ body.killcam-on #death-recap-card,
 body.killcam-on .emote-bar,
 body.killcam-on .hud-bottom,
 body.killcam-on #hud-feed { visibility: hidden; }
+
+/* 🗓️ HAFTALIK ETKİNLİK */
+.home-weekly {
+  --ev-col: #ffd166;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  text-align: left;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ev-col) 16%, transparent), rgba(4, 16, 30, 0.4));
+  border: 1px solid color-mix(in srgb, var(--ev-col) 60%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.home-weekly:empty { display: none; }
+.home-weekly .hw-top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.home-weekly .hw-kicker { font-size: 10.5px; font-weight: 900; letter-spacing: 0.05em; color: var(--ev-col); }
+.home-weekly .hw-prog { font-size: 11.5px; font-weight: 800; color: #cbd5e1; }
+.home-weekly .hw-prog.got { color: #34d399; }
+.home-weekly .hw-title { font-size: 16px; font-weight: 900; color: #fff; }
+.home-weekly .hw-meta { font-size: 12px; color: #cbd5e1; }
+.home-weekly .hw-reward { font-size: 12px; color: #e2e8f0; }
+.home-weekly .hw-reward b { color: #ffd166; }
+.home-weekly .hw-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.home-weekly .skin-dot, .xp-unlock .skin-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--sk-col); vertical-align: middle; }
+.rule-chip.weekly-on { border-color: #ffd166; color: #ffd166; background: rgba(255, 209, 102, 0.12); font-weight: 900; }
+.btn-mini.weekly-on, .btn.weekly-on { border-color: #ffd166 !important; color: #ffd166 !important; }
+.quest-row.weekly .xp-bar i { background: linear-gradient(90deg, #f59e0b, #ffd166); }
+.xp-line.weekly { border-color: rgba(255, 209, 102, 0.6); color: #fde68a; }
+.weekly-desc { font-size: 12.5px; color: #cbd5e1; margin: 2px 0 8px; line-height: 1.45; }
+.weekly-desc small { color: #94a3b8; }
+body.tutorial-on #btn-weekly-apply,
+body.tutorial-on #btn-roam-weekly { display: none !important; }

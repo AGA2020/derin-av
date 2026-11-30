@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=13.3" />
+  <link rel="stylesheet" href="./styles.css?v=13.4" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -31,6 +31,8 @@
         </div>
 
         <div id="home-progress" class="home-progress"></div>
+
+        <div id="home-weekly" class="home-weekly"></div>
 
         <div id="home-tutorial-cta" class="home-tutorial-cta" style="display:none">
           <div class="htc-text"><b>🎓 Yeni misin?</b><span>2-3 dakikalık <b>İlk Dalış</b> ile yüzmeyi, dalmayı, silahları ve Av &amp; Avcı kurallarını oynayarak öğren. Bitirince <b>+250 XP</b> ve özel kıyafet!</span></div>
@@ -131,6 +133,7 @@
               <button id="btn-switch-team" class="btn ghost compact" title="Takım Değiştir">⇄ Takım</button>
               <button id="btn-fill-bots" class="btn ghost compact" title="Boş Yerleri Botla Doldur">🤖 Bot Doldur</button>
               <button id="btn-open-settings" class="btn ghost compact" title="Maç Ayarları">⚙️ Ayarlar</button>
+              <button id="btn-weekly-apply" class="btn ghost compact" title="Bu haftanın etkinlik ayarlarını uygula (maçlar etkinlik görevlerine sayılır)">🗓️ Etkinlik</button>
             </div>
             <button id="btn-start-match" class="btn primary big">🚀 Maçı Başlat</button>
             <div id="client-wait-msg" class="wait-msg" style="display:none">
@@ -163,6 +166,7 @@
         <span class="roam-code-lbl">Oda: <b id="roam-code">----</b></span>
         <button id="btn-roam-copy" class="btn-mini primary">🔗 Davet Linki</button>
         <button id="btn-roam-bot" class="btn-mini" title="Boş yerlere bot ekle">🤖 +Bot</button>
+        <button id="btn-roam-weekly" class="btn-mini" title="Bu haftanın etkinlik ayarlarını uygula">🗓️ Etkinlik</button>
       </div>
       <div id="roam-polo-score" class="roam-polo-pill">🏐 ALTIN 0 - 0 TURKUAZ</div>
       <div class="roam-right">
@@ -377,7 +381,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.3</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.4</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -722,7 +726,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=13.3"></script>
+  <script type="module" src="./js/main.js?v=13.4"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

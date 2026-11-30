@@ -19,7 +19,11 @@ import {
   SEA_MAPS,
   isMapAllowed,
   allowedMapIndices,
-  BOAT_SKINS
+  BOAT_SKINS,
+  WEEKLY_EVENTS,
+  WEEKLY_BONUS_XP,
+  weeklyEventSettings,
+  weeklySettingsMatch
 } from '../js/data.js';
 import {
   xpToNext,
@@ -39,7 +43,13 @@ import {
   applyMatch,
   rerollQuest,
   dayKey,
-  msUntilReset
+  msUntilReset,
+  weekStartKey,
+  weekKeyFromDay,
+  weekIndex,
+  weeklyEventFor,
+  weeklyTag,
+  msUntilWeekReset
 } from '../js/progress.js';
 import { GameSim, LAG_COMP, RAID, hasLineOfSight } from '../js/sim.js';
 import {
@@ -2507,6 +2517,131 @@ try {
   check(rec.buf.length === 1, '[KILLCAM] Tekrarlanan / zaman damgasız paket eklenmemeli');
 } catch (err) {
   failures.push(`[KILLCAM] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 18. 🗓️ HAFTALIK ETKİNLİK
+// ============================================================
+console.log('=== 18: Haftalık Etkinlik ===');
+try {
+  // Hafta anahtarı: Pazartesi başlar, yerel saat
+  check(weekStartKey(new Date(2026, 10, 30, 10)) === '2026-11-30', '[ETKİNLİK] 30 Kasım 2026 Pazartesi haftası başlatmalı');
+  check(weekStartKey(new Date(2026, 11, 6, 23, 59)) === '2026-11-30', '[ETKİNLİK] Pazar gecesi hâlâ aynı hafta');
+  check(weekStartKey(new Date(2026, 11, 7, 0, 0)) === '2026-12-07', '[ETKİNLİK] Pazartesi 00:00 yeni hafta');
+  check(weekKeyFromDay('2026-12-03') === '2026-11-30' && weekKeyFromDay('2027-01-01') === '2026-12-28', '[ETKİNLİK] Gün → hafta dönüşümü (yıl geçişi dahil)');
+  check(msUntilWeekReset(new Date(2026, 11, 6, 23, 0, 0)) === 3600000, '[ETKİNLİK] Hafta sonu geri sayımı');
+  // Ardışık haftalar: indeks 1 artar, 8 haftada 8 etkinliğin hepsi bir kez
+  const seenEv = [];
+  let idxOk = true;
+  let prevIdx = null;
+  for (let i = 0; i < 8; i++) {
+    const wk = weekStartKey(new Date(2026, 2, 2 + i * 7, 12)); // Mart (yaz saati geçişi dahil)
+    const ix = weekIndex(wk);
+    if (prevIdx !== null && ix !== prevIdx + 1) idxOk = false;
+    prevIdx = ix;
+    seenEv.push(weeklyEventFor(wk).id);
+  }
+  check(idxOk, '[ETKİNLİK] Hafta indeksi her hafta 1 artmalı');
+  check(new Set(seenEv).size === WEEKLY_EVENTS.length, `[ETKİNLİK] 8 haftada her etkinlik bir kez (${seenEv})`);
+  check(weeklyTag('2026-11-30') === `2026-11-30:${weeklyEventFor('2026-11-30').id}`, '[ETKİNLİK] Etiket hafta + etkinlik');
+
+  // Etkinlik tanımları geçerli
+  const statKeys = new Set(['matches', 'wins', 'sinks', 'damage', 'ambushes', 'rescues', 'barrels', 'powerups', 'survived', 'preySurvived', 'roundsWon', 'mvps', 'onlineMatches']);
+  check(WEEKLY_EVENTS.length === 8 && new Set(WEEKLY_EVENTS.map(e => e.id)).size === 8, '[ETKİNLİK] 8 benzersiz etkinlik');
+  for (const ev of WEEKLY_EVENTS) {
+    const st = weeklyEventSettings(ev);
+    const map = SEA_MAPS[Number(st.mapMode)];
+    check(map && map.id === ev.map, `[ETKİNLİK] ${ev.id}: harita bulunamadı (${ev.map})`);
+    check(map && isMapAllowed(map, st.mode, 2), `[ETKİNLİK] ${ev.id}: harita bu modda kilitli`);
+    check(ROUND_EVENTS.some(r => r.id === st.eventMode), `[ETKİNLİK] ${ev.id}: tur olayı geçersiz`);
+    check(ev.quests.length === 3 && ev.quests.every(q => statKeys.has(q.key) && q.target > 0 && q.xp > 0) && new Set(ev.quests.map(q => q.id)).size === 3, `[ETKİNLİK] ${ev.id}: görevler geçersiz`);
+    const sk = BOAT_SKINS.find(b => b.id === ev.skin);
+    check(sk && sk.lockedByEvent === ev.id && /^#[0-9a-f]{6}$/i.test(sk.hull), `[ETKİNLİK] ${ev.id}: ödül kıyafeti yok/hatalı`);
+  }
+
+  // Sim: etiket konur, ilgisiz ayarla kalır, etkinlik ayarı değişince düşer
+  const evA = WEEKLY_EVENTS.find(e => e.id === 'kraken_avi');
+  const tagA = '2026-11-30:kraken_avi';
+  const ws = new GameSim();
+  ws.addHuman('h', 'Kurucu');
+  ws.updateSettings({ ...weeklyEventSettings(evA), eventTag: tagA });
+  check(ws.settings.eventTag === tagA && weeklySettingsMatch(ws.settings, evA), '[ETKİNLİK] Etkinlik ayarları + etiket uygulanmalı');
+  check(ws.getStateSnapshot().eventTag === tagA && ws.getLobbySnapshot().settings.eventTag === tagA, '[ETKİNLİK] Etiket anlık görüntülerde olmalı');
+  ws.updateSettings({ totalRounds: 2, roundDuration: 60, botLevel: 'hard', mode: 'ffa' });
+  check(ws.settings.eventTag === tagA, '[ETKİNLİK] Tur sayısı / süre / bot / aynı mod etiketi düşürmemeli');
+  ws.updateSettings({ lives: 3 });
+  check(ws.settings.eventTag === null && !weeklySettingsMatch(ws.settings, evA), '[ETKİNLİK] Can ayarı değişince etiket düşmeli');
+  ws.updateSettings({ ...weeklyEventSettings(evA), eventTag: tagA });
+  ws.updateSettings({ mapMode: 'rotate' });
+  check(ws.settings.eventTag === null, '[ETKİNLİK] Harita değişince etiket düşmeli');
+  ws.updateSettings({ eventTag: 'x'.repeat(200) });
+  check(ws.settings.eventTag === null, '[ETKİNLİK] Aşırı uzun etiket reddedilmeli');
+  // Mod reddedilirse eşleşme yok (1v1'e 3 kişiyle geçilemez)
+  const w3 = new GameSim();
+  ['a', 'b', 'c'].forEach(id => w3.addHuman(id, id));
+  const ev1 = WEEKLY_EVENTS.find(e => e.settings.mode === '1v1');
+  w3.updateSettings({ ...weeklyEventSettings(ev1), eventTag: 'w:1v1' });
+  check(!weeklySettingsMatch(w3.settings, ev1), '[ETKİNLİK] Mod reddedilince ayarlar etkinlikle eşleşmemeli');
+
+  // Her etkinlik gerçekten oynanabilir: doğru harita + olay, maç sonuna kadar çökme yok, etiket maç boyunca kalır
+  for (const ev of WEEKLY_EVENTS) {
+    const g = new GameSim();
+    g.addHuman('me', 'Ben');
+    g.updateSettings({ ...weeklyEventSettings(ev), eventTag: `t:${ev.id}`, totalRounds: 2, roundDuration: 45 });
+    g.startMatch();
+    let ticks = 0;
+    let mapOk = true;
+    let evOk = true;
+    while (g.phase !== 'match_end' && ticks < 16000) {
+      ticks++;
+      if (g.phase === 'draft') {
+        for (const sl of g.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) g.setPlayerItems(sl.id, g._botPickItems(g.getTeamRole(sl.team)), true);
+      }
+      if (g.phase === 'playing') {
+        if (SEA_MAPS[g.mapIndex].id !== ev.map) mapOk = false;
+        if (g.roundEvent !== ev.settings.eventMode) evOk = false;
+      }
+      g.step(0.05);
+    }
+    check(g.phase === 'match_end', `[ETKİNLİK] ${ev.id}: maç bitmeli (faz ${g.phase})`);
+    check(mapOk && evOk, `[ETKİNLİK] ${ev.id}: her tur etkinlik haritası ve olayı olmalı (harita ${mapOk}, olay ${evOk})`);
+    check(g.getStateSnapshot().eventTag === `t:${ev.id}`, `[ETKİNLİK] ${ev.id}: etiket maç sonunda da olmalı`);
+  }
+
+  // İlerleme: sadece bu haftanın etiketi sayılır; 3 görev → bonus + kıyafet (bir kez)
+  const day = '2026-12-02';
+  const wk = weekKeyFromDay(day);
+  const evNow = weeklyEventFor(wk);
+  const pr = defaultProgress(day);
+  check(pr.weekly.week === wk && pr.weekly.eventId === evNow.id && pr.weekly.quests.length === 3 && pr.eventSkins.length === 0, '[ETKİNLİK] Yeni kayıtta bu haftanın görevleri');
+  const big = { won: true, sinks: 50, damage: 99999, ambushes: 50, rescues: 50, barrels: 50, powerups: 50, survived: 50, preySurvived: 50, roundsWon: 50, mvp: true };
+  const r0 = applyMatch(pr, { ...big }, 'k0');
+  check(!r0.weeklyCounted && pr.weekly.quests.every(q => q.progress === 0), '[ETKİNLİK] Etiketsiz maç sayılmamalı');
+  const r1 = applyMatch(pr, { ...big, eventTag: weeklyTag('2026-11-23') }, 'k1');
+  check(!r1.weeklyCounted, '[ETKİNLİK] Geçen haftanın etiketi sayılmamalı');
+  const xpBefore = pr.xp;
+  const r2 = applyMatch(pr, { ...big, eventTag: weeklyTag(wk) }, 'k2');
+  const playQ = evNow.quests.findIndex(q => q.key === 'matches');
+  check(r2.weeklyCounted && pr.weekly.quests[playQ].progress === 1, '[ETKİNLİK] Etiketli maç sayılmalı (maç görevi 1)');
+  const doneAfter = pr.weekly.quests.filter(q => q.done).length;
+  check(doneAfter === 2 && r2.weeklyCompleted.length === 2 && !r2.weeklyBonusXp, `[ETKİNLİK] Büyük maçta 3 maç görevi hariç 2 görev bitmeli (${doneAfter})`);
+  applyMatch(pr, { ...big, eventTag: weeklyTag(wk) }, 'k3');
+  const r4 = applyMatch(pr, { ...big, eventTag: weeklyTag(wk) }, 'k4');
+  check(r4.weeklyBonusXp === WEEKLY_BONUS_XP && r4.newEventSkin === evNow.skin && pr.eventSkins.includes(evNow.id) && pr.weekly.bonusClaimed, '[ETKİNLİK] 3 görev bitince bonus + kıyafet');
+  check(r4.gained >= r4.matchXp.total + WEEKLY_BONUS_XP + evNow.quests[playQ].xp, '[ETKİNLİK] Etkinlik XP’si toplama eklenmeli');
+  const r5 = applyMatch(pr, { ...big, eventTag: weeklyTag(wk) }, 'k5');
+  check(!r5.weeklyBonusXp && !r5.newEventSkin && r5.weeklyCompleted.length === 0, '[ETKİNLİK] Bonus ikinci kez verilmemeli');
+  check(pr.xp > xpBefore, '[ETKİNLİK] XP artmalı');
+  // Kayıt: aynı hafta korunur, yeni hafta görevleri sıfırlar ama kıyafet kalıcı
+  const same = normalizeProgress(JSON.parse(JSON.stringify(pr)), '2026-12-06');
+  check(same.weekly.bonusClaimed && same.weekly.quests.every(q => q.done), '[ETKİNLİK] Aynı haftada ilerleme korunmalı');
+  const next = normalizeProgress(JSON.parse(JSON.stringify(pr)), '2026-12-07');
+  check(next.weekly.week === '2026-12-07' && next.weekly.quests.every(q => q.progress === 0) && !next.weekly.bonusClaimed, '[ETKİNLİK] Yeni haftada görevler sıfırlanmalı');
+  check(next.eventSkins.includes(evNow.id), '[ETKİNLİK] Etkinlik kıyafeti kalıcı olmalı');
+  check(normalizeProgress({ eventSkins: ['uydurma', evNow.id, evNow.id] }, day).eventSkins.length === 1, '[ETKİNLİK] Geçersiz/tekrarlı kıyafet kaydı temizlenmeli');
+  check(normalizeProgress({ weekly: { week: wk, eventId: 'baska', quests: [] } }, day).weekly.eventId === evNow.id, '[ETKİNLİK] Bozuk haftalık kayıt yenilenmeli');
+} catch (err) {
+  failures.push(`[ETKİNLİK] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

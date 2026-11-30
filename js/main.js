@@ -22,14 +22,18 @@ import {
   getActiveCombo,
   getComboPartners,
   isMapAllowed,
-  allowedMapIndices
-} from './data.js?v=13.3';
-import { sfx } from './audio.js?v=13.3';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.3';
-import { GameSim } from './sim.js?v=13.3';
-import { SeaRenderer } from './render.js?v=13.3';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.3';
-import { SnapshotInterpolator } from './interp.js?v=13.3';
+  allowedMapIndices,
+  WEEKLY_EVENT_MAP,
+  WEEKLY_BONUS_XP,
+  weeklyEventSettings,
+  weeklySettingsMatch
+} from './data.js?v=13.4';
+import { sfx } from './audio.js?v=13.4';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.4';
+import { GameSim } from './sim.js?v=13.4';
+import { SeaRenderer } from './render.js?v=13.4';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.4';
+import { SnapshotInterpolator } from './interp.js?v=13.4';
 import {
   loadProgress,
   saveProgress,
@@ -42,8 +46,12 @@ import {
   applyMatch,
   rerollQuest,
   dayKey,
-  msUntilReset
-} from './progress.js?v=13.3';
+  msUntilReset,
+  weekStartKey,
+  weeklyEventFor,
+  weeklyTag,
+  msUntilWeekReset
+} from './progress.js?v=13.4';
 import {
   FrameStats,
   PingStats,
@@ -54,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.3';
+} from './netstats.js?v=13.4';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -66,8 +74,8 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=13.3';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.3';
+} from './tutorial.js?v=13.4';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.4';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -311,7 +319,8 @@ function recordCareerMatch(st, awards) {
     preySurvived: meStat.preySurvived || 0,
     roundsWon: meStat.roundsWon || 0,
     mvp: awards[0]?.id === app.myId,
-    online: (app.mode === 'host' || app.mode === 'client') && humans >= 2
+    online: (app.mode === 'host' || app.mode === 'client') && humans >= 2,
+    eventTag: st.eventTag || null // 🗓️ haftalık etkinlik maçı mı
   }, `${key}@${Date.now()}`); // aynı maçın 2. kez sayılmasını yukarıdaki matchRecordedKey kilidi önler
 }
 
@@ -330,11 +339,16 @@ function getMyLevel() {
 function isSkinLocked(sk, unlockedAch, lvl) {
   if (sk.lockedBy && !unlockedAch.has(sk.lockedBy)) return true;
   if (sk.lockedByLevel && lvl < sk.lockedByLevel) return true;
+  if (sk.lockedByEvent && !getProgress().eventSkins.includes(sk.lockedByEvent)) return true;
   return false;
 }
 
 function skinLockText(sk) {
   if (sk.lockedByLevel) return `Kaptan Seviyesi ${sk.lockedByLevel} gerekir`;
+  if (sk.lockedByEvent) {
+    const ev = WEEKLY_EVENT_MAP[sk.lockedByEvent];
+    return ev ? `🗓️ ${ev.icon} ${ev.name} haftalık etkinliğinin 3 görevini bitir` : 'Etkinlik ödülü';
+  }
   const req = sk.lockedBy ? ACHIEVEMENT_MAP[sk.lockedBy] : null;
   return req ? `${req.icon} ${req.name} (${req.desc})` : 'Kilitli';
 }
@@ -367,6 +381,11 @@ function recordProgressMatch(m, matchKey) {
   // Toast'lar sırayla gösterilir (tek toast alanı var)
   const msgs = res.completed.map(q => `🎯 GÖREV TAMAMLANDI: ${q.icon} ${q.text} (+${q.xp} XP)`);
   if (res.bonusXp) msgs.push(`🎁 GÜNLÜK SANDIK! 3/3 görev bitti (+${res.bonusXp} XP)`);
+  (res.weeklyCompleted || []).forEach(q => msgs.push(`🗓️ ETKİNLİK GÖREVİ: ${q.icon} ${q.text} (+${q.xp} XP)`));
+  if (res.weeklyBonusXp) {
+    const sk = BOAT_SKINS.find(b => b.id === res.newEventSkin);
+    msgs.push(`🏆 HAFTALIK ETKİNLİK TAMAM! +${res.weeklyBonusXp} XP${sk ? ` · Yeni kıyafet: ${sk.icon} ${sk.name}` : ''}`);
+  }
   if (res.leveledUp) {
     const newSkins = BOAT_SKINS.filter(sk => sk.lockedByLevel && sk.lockedByLevel > res.before.level && sk.lockedByLevel <= res.after.level);
     const newRank = RANKS.find(r => r.level > res.before.level && r.level <= res.after.level);
@@ -392,7 +411,11 @@ function renderMatchXp(res) {
   const endPct = Math.round(res.after.pct * 100);
   const pills = res.matchXp.lines.map(l => `<span class="xp-line">${l.label} <b>${l.xp > 0 ? '+' : ''}${l.xp}</b></span>`).join('');
   const quests = res.completed.map(q => `<span class="xp-line quest">🎯 ${q.icon} ${q.text} <b>+${q.xp}</b></span>`).join('');
-  const bonus = res.bonusXp ? `<span class="xp-line bonus">🎁 Günlük Sandık (3/3 görev) <b>+${res.bonusXp}</b></span>` : '';
+  const bonus = (res.bonusXp ? `<span class="xp-line bonus">🎁 Günlük Sandık (3/3 görev) <b>+${res.bonusXp}</b></span>` : '') +
+    (res.weeklyCompleted || []).map(q => `<span class="xp-line weekly">🗓️ ${q.icon} ${q.text} <b>+${q.xp}</b></span>`).join('') +
+    (res.weeklyBonusXp ? `<span class="xp-line bonus">🏆 Haftalık Etkinlik (3/3) <b>+${res.weeklyBonusXp}</b></span>` : '') +
+    (res.weeklyCounted && !(res.weeklyCompleted || []).length && !res.weeklyBonusXp ? '<span class="xp-line weekly">🗓️ Etkinlik maçı — görev ilerlemesi işlendi</span>' : '');
+  const evSkin = res.newEventSkin ? BOAT_SKINS.find(b => b.id === res.newEventSkin) : null;
   el.innerHTML = `
     <div class="xp-head">
       <div class="xp-lvl">${lvlBadge(res.after.level, res.leveledUp ? 'pop' : '')}
@@ -406,6 +429,7 @@ function renderMatchXp(res) {
     <div class="xp-bar big"><i style="width:${startPct}%"></i></div>
     <div class="xp-lines">${pills}${quests}${bonus}</div>
     ${res.newSkins?.length ? `<div class="xp-unlock">🎨 Yeni kıyafet açıldı: ${res.newSkins.map(sk => `${sk.icon} ${sk.name}`).join(', ')} — lobide seçebilirsin!</div>` : ''}
+    ${evSkin ? `<div class="xp-unlock">🗓️ Etkinlik kıyafeti açıldı: ${evSkin.icon} ${evSkin.name} — lobide seçebilirsin!</div>` : ''}
   `;
   el.style.display = 'block';
   const bar = el.querySelector('.xp-bar i');
@@ -431,11 +455,122 @@ function renderHomeProgress() {
     <button id="btn-daily-home" class="btn-mini daily-pill ${done < prog.daily.quests.length ? 'has-todo' : ''}">🎯 Görevler ${done}/${prog.daily.quests.length}</button>
   `;
   $('btn-daily-home').onclick = openDailyModal;
+  renderHomeWeekly(prog);
   // 🎓 Yeni oyuncuya (hiç maç yok, öğretici bitmemiş) İlk Dalış önerisi
   const cta = $('home-tutorial-cta');
   if (cta) cta.style.display = (!prog.tutorialDone && prog.matches === 0) ? '' : 'none';
   const tb = $('btn-tutorial');
   if (tb) tb.textContent = prog.tutorialDone ? '🎓 İlk Dalış ✓' : '🎓 İlk Dalış';
+}
+
+// ============================================================
+// 🗓️ HAFTALIK ETKİNLİK
+// ============================================================
+
+function fmtWeekCountdown(ms) {
+  const totalMin = Math.ceil(ms / 60000);
+  const d = Math.floor(totalMin / 1440);
+  const h = Math.floor((totalMin % 1440) / 60);
+  return d > 0 ? `${d} gün ${h} sa` : fmtCountdown(ms);
+}
+
+function currentWeekly() {
+  const week = weekStartKey();
+  return { week, ev: weeklyEventFor(week), tag: weeklyTag(week) };
+}
+
+function weeklyMetaLine(ev) {
+  const map = SEA_MAPS.find(m => m.id === ev.map);
+  const rev = ROUND_EVENT_MAP[ev.settings.eventMode];
+  const modeName = { '2v2': '👥 2v2', '1v1': '⚔️ 1v1', ffa: '💀 Herkes Tek', crown: '👑 Altın Taç', raid: '💰 Sandık Baskını' }[ev.settings.mode] || ev.settings.mode;
+  const extra = [
+    ...(ev.settings.lives > 1 ? [`${'❤️'.repeat(ev.settings.lives)} ${ev.settings.lives} Kalp`] : []),
+    ...(ev.settings.randomItems ? ['🎲 Sürpriz İtem'] : [])
+  ];
+  return [modeName, map ? `${map.icon} ${map.name}` : '', rev ? `${rev.icon} ${rev.name}` : '', ...extra].filter(Boolean).join(' · ');
+}
+
+function renderHomeWeekly(prog) {
+  const el = $('home-weekly');
+  if (!el) return;
+  const { ev } = currentWeekly();
+  const w = prog.weekly;
+  const done = w.quests.filter(q => q.done).length;
+  const sk = BOAT_SKINS.find(b => b.id === ev.skin);
+  el.style.setProperty('--ev-col', ev.color);
+  el.innerHTML = `
+    <div class="hw-top">
+      <span class="hw-kicker">🗓️ HAFTALIK ETKİNLİK · ⏳ ${fmtWeekCountdown(msUntilWeekReset())}</span>
+      <span class="hw-prog ${w.bonusClaimed ? 'got' : ''}">${w.bonusClaimed ? '🏆 Tamamlandı' : `${done}/${w.quests.length} görev`}</span>
+    </div>
+    <div class="hw-title">${ev.icon} ${ev.name}</div>
+    <div class="hw-meta">${weeklyMetaLine(ev)}</div>
+    <div class="hw-reward">Ödül: 3 görev → <b>+${WEEKLY_BONUS_XP} XP</b>${sk ? ` ve <span class="skin-dot" style="--sk-col:${sk.hull}"></span> <b>${sk.icon} ${sk.name}</b> kıyafeti` : ''}</div>
+    <div class="hw-actions">
+      <button class="btn-mini primary" data-weekly="solo">🤖 Botlarla Oyna</button>
+      <button class="btn-mini" data-weekly="online">⚓ Online Oda Kur</button>
+      <button class="btn-mini" data-weekly="info">📋 Görevler</button>
+    </div>`;
+  el.querySelectorAll('[data-weekly]').forEach(b => {
+    b.onclick = () => {
+      sfx.play('ui');
+      if (b.dataset.weekly === 'info') { openDailyModal(); return; }
+      if (b.dataset.weekly === 'solo') startQuickSolo();
+      else startHostOnline();
+      applyWeeklyEvent();
+    };
+  });
+}
+
+// Kurucu lobisine bu haftanın etkinlik ayarlarını uygular (etiketle birlikte)
+function applyWeeklyEvent() {
+  if (!app.sim || app.sim.phase !== 'lobby') return false;
+  const { ev, tag } = currentWeekly();
+  const patch = weeklyEventSettings(ev);
+  app.sim.updateSettings({ ...patch, eventTag: tag });
+  if (!weeklySettingsMatch(app.sim.settings, ev)) {
+    app.sim.updateSettings({ eventTag: null });
+    broadcastLobby();
+    renderLobby();
+    warnModeFull(patch.mode);
+    showToast(`⚠️ ${ev.icon} ${ev.name} bu lobide uygulanamadı (oyuncu sayısı moda uymuyor).`);
+    return false;
+  }
+  broadcastLobby();
+  renderLobby();
+  showToast(`🗓️ ${ev.icon} ${ev.name} ayarları uygulandı — bu maçlar etkinlik görevlerine sayılır!`);
+  return true;
+}
+
+function renderWeeklySection(prog) {
+  const { ev } = currentWeekly();
+  const w = prog.weekly;
+  const done = w.quests.filter(q => q.done).length;
+  const rows = w.quests.map((q, i) => {
+    const def = ev.quests[i];
+    const pct = Math.round((q.progress / def.target) * 100);
+    return `
+      <div class="quest-row weekly ${q.done ? 'done' : ''}">
+        <div class="quest-ico">${q.done ? '✅' : def.icon}</div>
+        <div class="quest-meta">
+          <div class="quest-text">${def.text}</div>
+          <div class="xp-bar"><i style="width:${pct}%"></i></div>
+          <div class="quest-prog">${fmtXp(q.progress)} / ${fmtXp(def.target)}</div>
+        </div>
+        <div class="quest-side"><div class="quest-xp">+${def.xp} XP</div></div>
+      </div>`;
+  }).join('');
+  const sk = BOAT_SKINS.find(b => b.id === ev.skin);
+  return `
+    <div class="ach-head"><span>🗓️ Haftalık Etkinlik: ${ev.icon} ${ev.name}</span><span>${done} / ${w.quests.length} · ⏳ ${fmtWeekCountdown(msUntilWeekReset())} sonra yeni etkinlik</span></div>
+    <div class="weekly-desc">${ev.desc}<br><small>${weeklyMetaLine(ev)}</small></div>
+    <div class="quest-list">${rows}</div>
+    <div class="daily-bonus ${w.bonusClaimed ? 'got' : ''}">
+      ${w.bonusClaimed
+        ? `🏆 Bu haftanın etkinliği tamam!${sk ? ` ${sk.icon} ${sk.name} kıyafeti senin.` : ''}`
+        : `🏆 3 görevi bitir → <b>+${WEEKLY_BONUS_XP} XP</b>${sk ? ` ve kalıcı <b>${sk.icon} ${sk.name}</b> kıyafeti` : ''}`}
+    </div>
+    <div class="daily-hint">💡 Sadece etkinlik ayarlarıyla oynanan maçlar sayılır: ana menüdeki etkinlik kartından ya da lobide <b>🗓️ Etkinlik</b> düğmesiyle başlat. Kurucu modu, haritayı, olayı ya da can ayarını değiştirirse maç etkinlik dışı olur.</div>`;
 }
 
 function fmtCountdown(ms) {
@@ -500,6 +635,7 @@ function renderDailyBody() {
       ${d.bonusClaimed ? '🎁 Günlük Sandık alındı! Yarın yeni görevlerle görüşürüz.' : `🎁 3 görevin hepsini bitir → <b>+${DAILY_BONUS_XP} XP</b> Günlük Sandık`}
     </div>
     <div class="daily-hint">💡 XP her maç sonunda kazanılır: batırma, kazanılan tur, kurtarma, pusu ve hasar. Gerçek oyuncularla online maçlarda <b>+%25</b> bonus!${d.rerolled ? '' : ' Beğenmediğin 1 görevi bugün değiştirebilirsin.'}</div>
+    ${renderWeeklySection(prog)}
     <div class="ach-head"><span>🗺️ Seviye Ödülleri</span><span>Seviye ${info.level}</span></div>
     <div class="road-list">${road}</div>
   `;
@@ -821,6 +957,8 @@ function setLobbyRoam(on) {
   if (rCopy) rCopy.style.display = app.mode === 'offline' ? 'none' : '';
   const rBot = $('btn-roam-bot');
   if (rBot) rBot.style.display = isHostLike ? '' : 'none';
+  const rWk = $('btn-roam-weekly');
+  if (rWk) rWk.style.display = isHostLike ? '' : 'none';
   const rSet = $('btn-roam-settings');
   if (rSet) rSet.style.display = isHostLike ? '' : 'none';
   const rStart = $('btn-roam-start');
@@ -1811,6 +1949,7 @@ function renderLobby() {
   $('btn-start-match').style.display = isHostLike ? '' : 'none';
   $('btn-fill-bots').style.display = isHostLike ? '' : 'none';
   $('btn-open-settings').style.display = isHostLike ? '' : 'none';
+  if ($('btn-weekly-apply')) $('btn-weekly-apply').style.display = isHostLike ? '' : 'none';
   $('btn-copy-link').style.display = app.mode === 'offline' ? 'none' : '';
   $('client-wait-msg').style.display = isHostLike ? 'none' : '';
 
@@ -3576,7 +3715,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.3');
+        const mod = await import('./render3d.js?v=13.4');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4150,7 +4289,16 @@ function renderLobbyRulesSummary(st) {
     ...(s.storm === false ? ['🌪️ Fırtına Kapalı'] : []),
     ...(s.mode === '2v2' && s.rescue === false ? ['🛟 Kurtarma Kapalı'] : [])
   ];
-  $('lobby-rules-summary').innerHTML = pills.map(p => `<span class="rule-chip">${p}</span>`).join('');
+  const wk = currentWeekly();
+  const evOn = Boolean(s.eventTag && s.eventTag === wk.tag);
+  const evChip = evOn ? `<span class="rule-chip weekly-on">🗓️ ETKİNLİK MAÇI: ${wk.ev.icon} ${wk.ev.name}</span>` : '';
+  for (const id of ['btn-weekly-apply', 'btn-roam-weekly']) {
+    const b = $(id);
+    if (!b) continue;
+    b.classList.toggle('weekly-on', evOn);
+    b.textContent = evOn ? `🗓️ ${wk.ev.icon} Etkinlik ✓` : '🗓️ Etkinlik';
+  }
+  $('lobby-rules-summary').innerHTML = evChip + pills.map(p => `<span class="rule-chip">${p}</span>`).join('');
 }
 
 function renderSettingsModal() {
@@ -4381,6 +4529,8 @@ function init() {
     }
   };
 
+  if ($('btn-weekly-apply')) $('btn-weekly-apply').onclick = () => { sfx.play('ui'); applyWeeklyEvent(); };
+  if ($('btn-roam-weekly')) $('btn-roam-weekly').onclick = () => { sfx.play('ui'); applyWeeklyEvent(); };
   $('btn-fill-bots').onclick = () => {
     if (!app.sim) return;
     app.sim.fillEmptyWithBots();
@@ -4705,7 +4855,7 @@ function init() {
   if ($('btn-roam-space')) $('btn-roam-space').onclick = () => useSpace();
   if ($('btn-roam-dive')) $('btn-roam-dive').onclick = () => useDive();
 
-  const INFO_MODALS = ['overlay-guide', 'overlay-settings', 'overlay-career', 'overlay-admin', 'overlay-changelog'];
+  const INFO_MODALS = ['overlay-guide', 'overlay-settings', 'overlay-career', 'overlay-admin', 'overlay-changelog', 'overlay-daily'];
   const isInfoModalOpen = () => INFO_MODALS.some(id => $(id)?.classList.contains('active'));
 
   window.addEventListener('keydown', (e) => {
