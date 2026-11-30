@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=13.7';
-import { sfx } from './audio.js?v=13.7';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.7';
-import { GameSim } from './sim.js?v=13.7';
-import { SeaRenderer } from './render.js?v=13.7';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.7';
-import { SnapshotInterpolator } from './interp.js?v=13.7';
+} from './data.js?v=13.8';
+import { sfx } from './audio.js?v=13.8';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.8';
+import { GameSim } from './sim.js?v=13.8';
+import { SeaRenderer } from './render.js?v=13.8';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.8';
+import { SnapshotInterpolator } from './interp.js?v=13.8';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=13.7';
+} from './progress.js?v=13.8';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.7';
+} from './netstats.js?v=13.8';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,11 +74,12 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=13.7';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.7';
-import { MomentCollector } from './potg.js?v=13.7';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=13.7';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=13.7';
+} from './tutorial.js?v=13.8';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.8';
+import { MomentCollector } from './potg.js?v=13.8';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=13.8';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=13.8';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=13.8';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -1182,6 +1183,7 @@ function startHostOnline() {
   app.mode = 'host';
   initNet(true, code);
   createHostSim();
+  loadNightForSim();
   updateUrlRoom(code);
 
   app.lobbyState = app.sim.getLobbySnapshot();
@@ -1200,6 +1202,7 @@ function startQuickSolo() {
   app.myId = 'local_host';
   app.roomCode = 'SOLO';
   createHostSim();
+  loadNightForSim();
   app.sim.fillEmptyWithBots();
   $('net-status').textContent = 'Çevrimdışı Hızlı Maç (Botlarla)';
   $('net-status').dataset.state = 'connected';
@@ -1963,6 +1966,7 @@ function syncPhaseScreens(phase) {
 function renderLobby() {
   $('lobby-code').textContent = app.roomCode || '----';
   const isHostLike = app.mode === 'host' || app.mode === 'offline';
+  syncNightButton();
   $('btn-start-match').style.display = isHostLike ? '' : 'none';
   $('btn-fill-bots').style.display = isHostLike ? '' : 'none';
   $('btn-open-settings').style.display = isHostLike ? '' : 'none';
@@ -3541,6 +3545,166 @@ async function deliverClip(blob, name) {
   showToast(`🎬 Klip indirildi (${mb} MB) — Discord'a sürükle bırak!`);
 }
 
+// ============================================================
+// 📊 GECE ÖZETİ & RAKİPLİK
+// ============================================================
+
+// Online gece ile botlu hızlı maçlar karışmasın: ayrı kayıt
+function nightLsKey() {
+  return app.mode === 'host' ? 'derinav_night_online_v1' : 'derinav_night_solo_v1';
+}
+
+function loadNightForSim() {
+  if (!app.sim) return;
+  try {
+    app.sim.loadNight(JSON.parse(readLs(nightLsKey()) || 'null'));
+  } catch (_) {
+    app.sim.loadNight(null);
+  }
+}
+
+function saveNightFromSim() {
+  if (!app.sim || app.tutorial) return; // eğitim maçı geceye yazılmaz
+  writeLs(nightLsKey(), JSON.stringify(app.sim.night));
+}
+
+function getNight() {
+  const n = app.sim ? app.sim.night : (app.liveState?.night || app.lobbyState?.night || null);
+  return n && n.matches ? n : null;
+}
+
+function syncNightButton() {
+  const btn = $('btn-night-lobby');
+  if (!btn) return;
+  const n = getNight();
+  btn.style.display = n ? '' : 'none';
+  if (n) btn.textContent = `📊 Gece (${n.matches})`;
+}
+
+function fmtClock(t) {
+  const d = new Date(t);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function renderNightBody() {
+  const night = getNight();
+  const body = $('night-body');
+  if (!night) {
+    body.innerHTML = '<p class="night-empty">Bu gece henüz biten maç yok. İlk maçtan sonra tablo burada birikir.</p>';
+    return;
+  }
+  const myKey = nightKey(app.myName, false);
+  const rows = nightTable(night);
+  const tbl = rows.map((r, i) => `
+    <tr class="${r.key === myKey ? 'me' : ''} ${r.bot ? 'bot' : ''}">
+      <td>${i === 0 ? '🏆' : i + 1}</td>
+      <td class="nt-name">${escapeHtmlLite(r.name)}</td>
+      <td>${r.matches}</td>
+      <td><b>${r.wins}</b></td>
+      <td>${r.sinks}</td>
+      <td>${r.deaths}</td>
+      <td>${r.damage}</td>
+      <td>${r.rescues}</td>
+      <td>${r.bestStreak || '–'}</td>
+    </tr>`).join('');
+  const riv = rivalries(night).slice(0, 6);
+  const rivHtml = riv.length
+    ? riv.map(r => `<div class="night-riv ${r.a === myKey || r.b === myKey ? 'me' : ''}"><span>${escapeHtmlLite(r.aName)}</span><b>${r.ab} – ${r.ba}</b><span>${escapeHtmlLite(r.bName)}</span></div>`).join('')
+    : '<div class="night-muted">Henüz kimse kimseyi batırmadı.</div>';
+  const nem = nemesisOf(night, myKey);
+  const meLine = night.players[myKey] && (nem.nemesis || nem.victim)
+    ? `<div class="night-me">${nem.nemesis ? `😈 Baş belan: <b>${escapeHtmlLite(nem.nemesis.name)}</b> (seni ${nem.nemesis.n} kez batırdı)` : ''}${nem.nemesis && nem.victim ? ' · ' : ''}${nem.victim ? `🎯 Kurbanın: <b>${escapeHtmlLite(nem.victim.name)}</b> (${nem.victim.n} kez)` : ''}</div>`
+    : '';
+  const moms = night.moments.slice(-8).reverse();
+  const momHtml = moms.length
+    ? moms.map(m => `<div class="night-mom"><span class="nm-no">Maç ${m.match}</span> ${escapeHtmlLite(m.title)}${m.name ? ` — <b>${escapeHtmlLite(m.name)}</b>` : ''}</div>`).join('')
+    : '';
+  const humansOnly = Object.keys(night.players).filter(k => k.startsWith('h:')).length >= 2;
+  body.innerHTML = `
+    <div class="night-head">🌊 <b>${night.matches}</b> maç · ${fmtClock(night.startedAt)}–${fmtClock(night.updatedAt)}</div>
+    ${meLine}
+    <div class="night-table-wrap">
+      <table class="night-table">
+        <thead><tr><th>#</th><th>Oyuncu</th><th title="Oynanan maç">Maç</th><th title="Kazanılan maç">🏆 G</th><th title="Batırma">🌊</th><th title="Batma">💀</th><th title="Hasar">💥</th><th title="Kurtarma">🛟</th><th title="En uzun batırma serisi">🔥 Seri</th></tr></thead>
+        <tbody>${tbl}</tbody>
+      </table>
+    </div>
+    <h3 class="night-h">⚔️ Rakiplik <small>${humansOnly ? 'gerçek oyuncular · kim kimi batırdı' : 'kim kimi batırdı'}</small></h3>
+    ${rivHtml}
+    ${momHtml ? `<h3 class="night-h">🎬 Gecenin Anları</h3>${momHtml}` : ''}
+  `;
+}
+
+function openNightModal() {
+  renderNightBody();
+  const isHostLike = app.mode === 'host' || app.mode === 'offline';
+  const reset = $('btn-night-reset');
+  reset.style.display = isHostLike && getNight() ? '' : 'none';
+  reset.textContent = '🔄 Sıfırla';
+  reset.dataset.armed = '';
+  $('btn-night-copy').style.display = getNight() ? '' : 'none';
+  $('overlay-night').classList.add('active');
+  sfx.play('ui');
+}
+
+async function copyNightToClipboard() {
+  const txt = nightDiscordText(getNight());
+  if (!txt) return;
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(txt);
+    ok = true;
+  } catch (_) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ok = document.execCommand('copy');
+      ta.remove();
+    } catch (_) {}
+  }
+  showToast(ok ? '📋 Gece özeti kopyalandı — Discord kanalına yapıştır!' : 'Kopyalanamadı (tarayıcı izin vermedi)');
+}
+
+function resetNight() {
+  const btn = $('btn-night-reset');
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = '⚠️ Emin misin? Tekrar bas';
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.dataset.armed = ''; btn.textContent = '🔄 Sıfırla'; }, 3500);
+    return;
+  }
+  if (!app.sim) return;
+  app.sim.resetNight();
+  writeLs(nightLsKey(), '');
+  if (app.mode === 'host') broadcastLobby();
+  $('overlay-night').classList.remove('active');
+  syncNightButton();
+  showToast('📊 Gece özeti sıfırlandı');
+}
+
+function renderMatchNightLine(st) {
+  const el = $('match-night');
+  if (!el) return;
+  const night = (app.sim ? app.sim.night : st.night) || null;
+  if (!night || !night.matches || app.tutorial) {
+    el.style.display = 'none';
+    return;
+  }
+  const lead = nightTable(night)[0];
+  const riv = rivalries(night)[0];
+  el.innerHTML = `
+    <div class="mn-text">📊 <b>Gece:</b> ${night.matches}. maç · lider <b>${escapeHtmlLite(lead?.name || '')}</b> (${lead?.wins || 0} G)${riv ? ` · ⚔️ ${escapeHtmlLite(riv.aName)} ${riv.ab}–${riv.ba} ${escapeHtmlLite(riv.bName)}` : ''}</div>
+    <button class="btn-mini" data-night-open>📊 Gece Özeti</button>
+  `;
+  el.style.display = '';
+  el.querySelector('[data-night-open]').onclick = openNightModal;
+}
+
 function matchEndKey(st) {
   return `${st.mode}_${st.round}_${st.scores?.A}_${st.scores?.B}_${st.matchWinnerTeam}_${st.matchWinnerName}`;
 }
@@ -3675,6 +3839,8 @@ function renderMatchEnd(st) {
 
     const awards = computeMatchAwards(st);
     recordCareerMatch(st, awards);
+    saveNightFromSim();
+    renderMatchNightLine(st);
     renderMatchXp(app.lastXpResult);
     applyTutorialXpToPanel();
     setupVictoryStage(st, awards, meKey);
@@ -4058,7 +4224,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.7');
+        const mod = await import('./render3d.js?v=13.8');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4833,6 +4999,11 @@ function init() {
   });
   $('btn-career-home').onclick = openCareerModal;
   $('btn-daily-lobby').onclick = openDailyModal;
+  $('btn-night-lobby').onclick = openNightModal;
+  $('btn-night-copy').onclick = () => { sfx.play('ui'); copyNightToClipboard(); };
+  $('btn-night-reset').onclick = () => { sfx.play('ui'); resetNight(); };
+  $('btn-close-night').onclick = () => $('overlay-night').classList.remove('active');
+  $('overlay-night').onclick = (e) => { if (e.target === $('overlay-night')) $('overlay-night').classList.remove('active'); };
   $('btn-stage-view').onclick = () => {
     app.stageOnly = !app.stageOnly;
     sfx.play('ui');
@@ -5217,7 +5388,7 @@ function init() {
   if ($('btn-roam-space')) $('btn-roam-space').onclick = () => useSpace();
   if ($('btn-roam-dive')) $('btn-roam-dive').onclick = () => useDive();
 
-  const INFO_MODALS = ['overlay-guide', 'overlay-settings', 'overlay-career', 'overlay-admin', 'overlay-changelog', 'overlay-daily'];
+  const INFO_MODALS = ['overlay-guide', 'overlay-settings', 'overlay-career', 'overlay-admin', 'overlay-changelog', 'overlay-daily', 'overlay-night'];
   const isInfoModalOpen = () => INFO_MODALS.some(id => $(id)?.classList.contains('active'));
 
   window.addEventListener('keydown', (e) => {

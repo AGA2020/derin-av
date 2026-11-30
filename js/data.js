@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.7';
+export const GAME_VERSION = 'v13.8';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,18 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.8',
+    notes: [
+      '📊 GECE ÖZETİ & RAKİPLİK:',
+      '  • Aynı akşam oynanan maçlar birikir: kim kaç maç kazandı, batırma, batma, hasar, kurtarma ve gecenin en uzun batırma serisi.',
+      '  • ⚔️ Rakiplik: kim kimi kaç kez batırdı (“Mehmet 5 – 4 Ahmet”). Odada 2+ gerçek oyuncu varsa botlar rakiplik listesine girmez. 😈 Baş belan ve 🎯 kurbanın da görünür.',
+      '  • 🎬 Her maçın Maçın Anı başlığı “Gecenin Anları” listesine eklenir.',
+      '  • Lobide 📊 Gece düğmesi, maç sonu ekranında özet satırı. Online maçta misafirler de aynı tabloyu görür.',
+      '  • 📋 Discord’a Kopyala: tablo, Discord’da hizalı görünen bir metin olarak panoya kopyalanır, kanala yapıştır.',
+      '  • Kurucu tutar. Sayfa yenilense de o gece için saklanır (son maçtan 10 saat sonra yeni gece başlar). Botlu hızlı maçlar online geceye karışmaz. Kurucu 🔄 Sıfırla ile temizleyebilir.'
+    ]
+  },
   {
     ver: 'v13.7',
     notes: [

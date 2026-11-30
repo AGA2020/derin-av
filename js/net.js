@@ -1,7 +1,7 @@
 // Online 2v2 Multiplayer Transport over WSS MQTT (NAT/CGNAT sorunsuz, tarayıcıda direkt çalışır)
 // + 🔗 WebRTC doğrudan kanal (rtc.js): açılabildiğinde her mesaj İKİ yoldan gider, alıcı ilk geleni alır.
 
-import { PeerLink, DupFilter } from './rtc.js?v=13.7';
+import { PeerLink, DupFilter } from './rtc.js?v=13.8';
 
 const BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',

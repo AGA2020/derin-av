@@ -72,6 +72,7 @@ import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from '../js/kill
 import { MomentCollector, POTG, tsAtMatchTime } from '../js/potg.js';
 import { shouldSpectate, spectateCandidates, pickSpectateTarget, cycleSpectate } from '../js/spectate.js';
 import { pickClipMime, fitClipSize, clipFileName, clipSlug, clipExt, clipSupported, fixWebmDuration } from '../js/cliprec.js';
+import { NIGHT, emptyNight, normalizeNight, commitMatch, nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from '../js/night.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
@@ -114,7 +115,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -2009,9 +2010,15 @@ try {
   const bot = fs2.players.find(p => p.isBot && p.team !== fp.team) || fs2.players.find(p => p.isBot);
   const enemyOfBot = mate || fs2.players.find(p => p.team !== bot.team);
   for (const o of fs2.players) if (o !== bot && o !== enemyOfBot) { o.alive = false; o.respawnTimer = 99; }
-  park(bot, 1000, 600);
+  // Haritaya göre arada kaya kalmasın: görüş hattı açık bir satır seç
+  let laneY = 600;
+  for (let y = 300; y <= 1300; y += 50) {
+    const m = fs2.currentMap;
+    if (hasLineOfSight(m, 1000, y, 1250, y) && !fs2._hitsObstacle(1000, y, 40, m) && !fs2._hitsObstacle(1250, y, 40, m)) { laneY = y; break; }
+  }
+  park(bot, 1000, laneY);
   bot.stunTimer = 0; bot.slowFactor = 1;
-  if (enemyOfBot) park(enemyOfBot, 1250, 600);
+  if (enemyOfBot) park(enemyOfBot, 1250, laneY);
   fs2.projectiles = [];
   let botShots = 0;
   const origFire = fs2._fireFlightGun.bind(fs2);
@@ -2444,6 +2451,9 @@ try {
   let clock = 10000;
   const tickRec = (sec) => {
     for (let t = 0; t < sec; t += 0.033) {
+      // Botlar kendi aralarında / oyuncuyu batırmasın (test belirleyici olsun)
+      for (const p of ks.players) { p.vx = 0; p.vy = 0; p.stunTimer = 1; }
+      ks.projectiles = [];
       ks.step(0.033);
       clock += 33;
       const snap = ks.getStateSnapshot();
@@ -2958,6 +2968,116 @@ try {
   check(kp.done && crossed === 1 && m2 === n, `[KLİP] Baştan oynatma aynı sürede bitmeli ve ölüm anı yeniden geçilmeli (${m2}/${n})`);
 } catch (err) {
   failures.push(`[KLİP] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 22. 📊 GECE ÖZETİ & RAKİPLİK
+// ============================================================
+console.log('=== 22: Gece Özeti ===');
+try {
+  const T0 = Date.UTC(2026, 10, 30, 19, 0, 0);
+  const n = emptyNight(T0);
+  const pl = (name, o = {}) => ({ name, bot: false, won: false, sinks: 0, deaths: 0, damage: 0, rescues: 0, roundsWon: 0, bestStreak: 0, ...o });
+  const A = nightKey('Ahmet', false);
+  const M = nightKey('Mehmet', false);
+  const B = nightKey('Reis Bot', true);
+  commitMatch(n, {
+    players: [pl('Ahmet', { won: true, sinks: 5, deaths: 2, damage: 900, roundsWon: 3, bestStreak: 3 }), pl('Mehmet', { sinks: 2, deaths: 4, damage: 500, rescues: 1 }), pl('Reis Bot', { bot: true, sinks: 1, deaths: 2 })],
+    vs: { [`${A}>${M}`]: 3, [`${M}>${A}`]: 2, [`${A}>${B}`]: 2, [`${B}>${M}`]: 1 },
+    moment: { title: '🔥 ÇİFTE BATIRMA', name: 'Ahmet' }
+  }, T0 + 600000);
+  commitMatch(n, {
+    players: [pl('Ahmet', { sinks: 1, deaths: 3, bestStreak: 1 }), pl('Mehmet', { won: true, sinks: 5, deaths: 1, damage: 700, bestStreak: 4 }), pl('Reis Bot', { bot: true })],
+    vs: { [`${M}>${A}`]: 3, [`${A}>${M}`]: 1, [`${M}>${M}`]: 5, 'h:Yok>h:Ahmet': 1 },
+    moment: null
+  }, T0 + 1200000);
+  check(n.matches === 2 && n.updatedAt === T0 + 1200000 && n.moments.length === 1 && n.moments[0].match === 1, '[GECE] Maç sayısı ve anlar');
+  const pa = n.players[A];
+  check(pa.matches === 2 && pa.wins === 1 && pa.sinks === 6 && pa.deaths === 5 && pa.damage === 900 && pa.roundsWon === 3 && pa.bestStreak === 3, `[GECE] Toplamlar birikmeli (${JSON.stringify(pa)})`);
+  check(n.players[M].bestStreak === 4 && n.players[B].bot === true, '[GECE] En uzun seri ve bot bayrağı');
+  check(n.vs[`${A}>${M}`] === 4 && n.vs[`${M}>${A}`] === 5 && !n.vs[`${M}>${M}`] && !n.vs['h:Yok>h:Ahmet'], '[GECE] Rakiplik birikmeli; kendine / bilinmeyene sayılmaz');
+  const tbl = nightTable(n);
+  check(tbl.length === 3 && tbl[0].name === 'Mehmet' && tbl[1].name === 'Ahmet', `[GECE] Sıralama: galibiyet eşitse batırma (${tbl.map(r => r.name)})`);
+  const riv = rivalries(n);
+  check(riv.length === 1 && riv[0].aName === 'Mehmet' && riv[0].ab === 5 && riv[0].ba === 4, `[GECE] 2+ gerçek oyuncu varken sadece onların rakipliği, önde olan solda (${JSON.stringify(riv)})`);
+  const rivAll = rivalries(n, false);
+  check(rivAll.length === 3 && rivAll[0].total === 9, '[GECE] Botlar dahil rakiplik listesi');
+  const nem = nemesisOf(n, A);
+  check(nem.nemesis?.name === 'Mehmet' && nem.nemesis.n === 5 && nem.victim?.name === 'Mehmet' && nem.victim.n === 4, '[GECE] Baş belası ve kurban');
+  check(nemesisOf(n, 'h:yok').nemesis === null, '[GECE] Bilinmeyen oyuncu için boş');
+  // Discord metni
+  const txt = nightDiscordText(n, T0 + 1200000);
+  const lines = txt.split('\n');
+  check(txt.length > 0 && txt.length <= NIGHT.discordMax && lines.filter(l => l === '```').length === 2, '[GECE] Discord metni kod bloğu içermeli, sınırın altında');
+  const tableLines = lines.slice(lines.indexOf('```') + 1, lines.lastIndexOf('```'));
+  check(tableLines.length === 4 && new Set(tableLines.map(l => l.length)).size === 1, `[GECE] Tablo satırları hizalı olmalı (${tableLines.map(l => l.length)})`);
+  check(txt.includes('Mehmet **5** – **4** Ahmet') && txt.includes('Maç 1: 🔥 ÇİFTE BATIRMA — Ahmet'), '[GECE] Rakiplik ve anlar metinde');
+  check(nightDiscordText(emptyNight()) === '' && nightDiscordText(null) === '', '[GECE] Boş gece → boş metin');
+  // Kalabalık gecede sınır aşılmaz
+  const big = emptyNight(T0);
+  for (let i = 0; i < 30; i++) {
+    const ps = Array.from({ length: 8 }, (_, j) => pl(`Oyuncu${j}UzunIsim`, { won: j === i % 8, sinks: j }));
+    const vs = {};
+    for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) if (a !== b) vs[`${nightKey(`Oyuncu${a}UzunIsim`, false)}>${nightKey(`Oyuncu${b}UzunIsim`, false)}`] = 1;
+    commitMatch(big, { players: ps, vs, moment: { title: '💥 ÜÇLÜ BATIRMA · TURU BİTİRDİ', name: 'Oyuncu1UzunIsim' } }, T0 + i * 1000);
+  }
+  check(big.moments.length === NIGHT.maxMoments && nightDiscordText(big).length <= NIGHT.discordMax, `[GECE] Kalabalık gecede sınırlar (${nightDiscordText(big).length} karakter)`);
+  // Kayıt doğrulama
+  const re = normalizeNight(JSON.parse(JSON.stringify(n)), T0 + 1200000 + 3600000);
+  check(re.matches === 2 && re.players[A].sinks === 6 && re.vs[`${M}>${A}`] === 5 && re.moments.length === 1, '[GECE] Kayıttan aynen yüklenmeli');
+  check(normalizeNight(n, T0 + 1200000 + NIGHT.keepMs + 1).matches === 0, '[GECE] 10 saatten eski gece sıfırlanmalı');
+  check(normalizeNight({ v: 2 }).matches === 0 && normalizeNight(null).matches === 0 && normalizeNight('x').matches === 0, '[GECE] Bozuk kayıt → boş gece');
+  const evil = normalizeNight({ v: 1, startedAt: T0, updatedAt: T0, matches: -5, players: { 'x:hack': { sinks: 9 }, 'h:Ali': { sinks: 'çok', wins: 2.6, name: '<b>Ali</b>' } }, vs: { 'h:Ali>h:Yok': 3 } }, T0 + 1000);
+  check(evil.matches === 0 && !evil.players['x:hack'] && evil.players['h:Ali'].sinks === 0 && evil.players['h:Ali'].wins === 3 && Object.keys(evil.vs).length === 0, '[GECE] Geçersiz alanlar temizlenmeli');
+
+  // Sim entegrasyonu: maç sonu geceye işlenir, lobi / maç sonu paketinde görünür, bir maç bir kez sayılır
+  const g = new GameSim();
+  g.updateSettings({ mode: 'ffa', totalRounds: 2, eventMode: 'off', roundDuration: 45, botLevel: 'hard' });
+  g.addHuman('me', 'Kaptan Ali');
+  check(g.getLobbySnapshot().night === null, '[GECE] Maç yokken lobide gece yok');
+  const playMatch = () => {
+    g.startMatch();
+    let k = 0;
+    while (g.phase !== 'match_end' && k < 20000) {
+      k++;
+      if (g.phase === 'draft') for (const sl of g.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) g.setPlayerItems(sl.id, g._botPickItems('ffa'), true);
+      g.step(0.05);
+    }
+    return g.phase === 'match_end';
+  };
+  check(playMatch(), '[GECE] Bot maçı bitmeli');
+  const totalSinks = Object.values(g.matchStats).reduce((a, st) => a + st.sinks, 0);
+  const vsSum = Object.values(g.night.vs).reduce((a, c) => a + c, 0);
+  check(g.night.matches === 1 && Object.keys(g.night.players).length === g.players.length, `[GECE] Maç sonu: 1 maç, ${g.players.length} oyuncu (${g.night.matches}/${Object.keys(g.night.players).length})`);
+  check(vsSum === totalSinks, `[GECE] Rakiplik toplamı = batırma toplamı (${vsSum}/${totalSinks})`);
+  const winners = Object.values(g.night.players).filter(p => p.wins === 1);
+  check(winners.length === 1 && winners[0].name === g.matchWinnerName, '[GECE] FFA kazananı tek galibiyet almalı');
+  check(g.night.players[nightKey('Kaptan Ali', false)] && g.night.players[nightKey('Reis Bot', true)]?.bot !== false, '[GECE] İnsan / bot anahtarları');
+  check(g.getStateSnapshot().night === g.night && g.getLobbySnapshot().night === g.night, '[GECE] Maç sonu ve lobi paketinde gece');
+  check(Object.values(g.night.players).every(p => p.sinks === 0 ? p.bestStreak === 0 : p.bestStreak >= 1 && p.bestStreak <= p.sinks), `[GECE] Seri: batıran en az 1, batırmadan fazla değil (${Object.values(g.night.players).map(p => `${p.sinks}/${p.bestStreak}`)})`);
+  g._commitNight();
+  check(g.night.matches === 1, '[GECE] Aynı maç iki kez sayılmamalı');
+  g.backToLobby();
+  check(playMatch() && g.night.matches === 2, '[GECE] İkinci maç da eklenmeli');
+  g.resetNight();
+  check(g.night.matches === 0 && g.getLobbySnapshot().night === null, '[GECE] Sıfırlama');
+  // Takım maçı: kazanan takımın herkesi galibiyet alır
+  const tg = new GameSim();
+  tg.updateSettings({ mode: '2v2', totalRounds: 2, eventMode: 'off', roundDuration: 45 });
+  tg.addHuman('me', 'Ben');
+  tg.startMatch();
+  let k2 = 0;
+  while (tg.phase !== 'match_end' && k2 < 30000) {
+    k2++;
+    if (tg.phase === 'draft') for (const sl of tg.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) tg.setPlayerItems(sl.id, tg._botPickItems(tg.getTeamRole(sl.team)), true);
+    tg.step(0.05);
+  }
+  const winTeam = tg.matchWinnerTeam;
+  const expectWins = Object.values(tg.matchStats).filter(st => st.team === winTeam).length;
+  const gotWins = Object.values(tg.night.players).reduce((a, p) => a + p.wins, 0);
+  check(tg.phase === 'match_end' && expectWins === 2 && gotWins === 2, `[GECE] 2v2: kazanan takımın 2 oyuncusu galibiyet almalı (${gotWins})`);
+} catch (err) {
+  failures.push(`[GECE] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

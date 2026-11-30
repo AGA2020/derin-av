@@ -25,7 +25,8 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.7';
+} from './data.js?v=13.8';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=13.8';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -166,6 +167,8 @@ export class GameSim {
     this.scores = { A: 0, B: 0 };
     this.ffaScores = {}; // playerId -> round wins in FFA / Crown
     this.sessionWins = {}; // 🏆 Bu akşamki oda içi maç galibiyetleri (playerId -> count)
+    this.night = emptyNight(); // 📊 Gece Özeti (isimle eşlenir, maçlar boyunca birikir)
+    this._nightMatch = null; // bu maçın rakiplik / seri verisi (maç bitince geceye işlenir)
     this.crown = null; // 👑 Altın Taç modu objesi { x, y, holderId, dropGrace }
     this.crownScores = {}; // playerId -> 0..100 puan
     this.raid = null; // 💰 Sandık Baskını { scores, chests, loose, carriers }
@@ -614,6 +617,7 @@ export class GameSim {
     this.ffaScores = {};
     this.matchStats = {};
     this.moments = [];
+    this._nightMatch = { vs: {}, streak: {}, bots: {} };
     for (const s of this.getActiveSlots(true)) {
       s.skills = [];
       s.skillPoints = 0;
@@ -2718,6 +2722,53 @@ export class GameSim {
     }
   }
 
+  // ============================================================
+  // 📊 GECE ÖZETİ — rakiplik (kim kimi batırdı) ve maç sonu toplamları
+  // ============================================================
+  _nightKill(attacker, target) {
+    if (this.phase !== 'playing' || !this._nightMatch) return;
+    const a = nightKey(attacker.name, attacker.isBot);
+    const t = nightKey(target.name, target.isBot);
+    if (a === t) return;
+    const nm = this._nightMatch;
+    nm.vs[`${a}>${t}`] = (nm.vs[`${a}>${t}`] || 0) + 1;
+    // Bu çağrı seri sayacı artmadan hemen önce yapılır → +1 (bu batırma dahil)
+    nm.streak[a] = Math.max(nm.streak[a] || 0, (attacker.streak || 0) + 1);
+  }
+
+  _commitNight() {
+    const nm = this._nightMatch;
+    if (!nm) return; // aynı maç iki kez işlenmesin
+    this._nightMatch = null;
+    const solo = this.isSoloMode();
+    const players = Object.values(this.matchStats).map(st => {
+      const p = this.players.find(pl => pl.id === st.id) || this.slots.find(sl => sl.id === st.id);
+      const bot = Boolean(p?.isBot);
+      const won = solo ? st.id === this.matchWinnerTeam : (Boolean(this.matchWinnerTeam) && st.team === this.matchWinnerTeam);
+      return {
+        name: st.name,
+        bot,
+        won,
+        sinks: st.sinks,
+        deaths: st.deaths,
+        damage: st.damage,
+        rescues: st.rescues,
+        roundsWon: st.roundsWon,
+        bestStreak: nm.streak[nightKey(st.name, bot)] || 0
+      };
+    });
+    const best = this.bestMoment();
+    commitMatch(this.night, { players, vs: nm.vs, moment: best ? { title: best.title, name: best.name } : null });
+  }
+
+  loadNight(raw) {
+    this.night = normalizeNight(raw);
+  }
+
+  resetNight() {
+    this.night = emptyNight();
+  }
+
   // Maçın en iyi anı (ağırlıklı puan; eşitlikte sonraki an)
   bestMoment() {
     let best = null;
@@ -2886,6 +2937,7 @@ export class GameSim {
         const aStat = this._stat(attacker.id);
         if (aStat && attacker.id !== target.id) aStat.sinks += 1;
         if (attacker.id !== target.id) this._momentSink(attacker, target, sourceLabel, hadBounty, isHeavy);
+        if (attacker.id !== target.id) this._nightKill(attacker, target);
 
         if (attacker.id !== target.id) {
           attacker.streak = (attacker.streak || 0) + 1;
@@ -4686,6 +4738,7 @@ export class GameSim {
           if (this.matchWinnerTeam) {
             this.sessionWins[this.matchWinnerTeam] = (this.sessionWins[this.matchWinnerTeam] || 0) + 1;
           }
+          this._commitNight();
           this.onEvent({ type: 'phase', phase: 'match_end', round: this.round });
           return;
         }
@@ -4705,6 +4758,7 @@ export class GameSim {
             this.sessionWins[s.id] = (this.sessionWins[s.id] || 0) + 1;
           }
         }
+        this._commitNight();
         this.onEvent({ type: 'phase', phase: 'match_end', round: this.round });
         return;
       }
@@ -5763,6 +5817,7 @@ export class GameSim {
   getLobbySnapshot() {
     return {
       version: GAME_VERSION,
+      night: this.night.matches ? this.night : null, // 📊 Gece Özeti (misafirler de görür)
       phase: this.phase,
       totalRounds: this.totalRounds,
       settings: { ...this.settings },
@@ -5905,6 +5960,7 @@ export class GameSim {
       matchWinnerTeam: this.matchWinnerTeam,
       matchWinnerName: this.matchWinnerName,
       matchStats: this.phase === 'match_end' ? Object.values(this.matchStats) : undefined,
+      night: this.phase === 'match_end' && this.night.matches ? this.night : undefined, // 📊
       players: this.players.map(p => ({
         id: p.id,
         slotIdx: p.slotIdx,
