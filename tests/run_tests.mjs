@@ -58,6 +58,7 @@ import {
   saveSeenTips,
   claimTutorialReward
 } from '../js/tutorial.js';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from '../js/killcam.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
@@ -100,7 +101,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -2410,6 +2411,102 @@ try {
   check(loadSeenTips(mem).size === 0, '[İPUCU] Bozuk kayıt boş küme dönmeli');
 } catch (err) {
   failures.push(`[ÖĞRETİCİ] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 17. 🎥 KILLCAM (son saniyelerin tekrarı)
+// ============================================================
+console.log('=== 17: Killcam ===');
+try {
+  const ks = new GameSim();
+  ks.updateSettings({ mode: 'ffa', totalRounds: 2, eventMode: 'off', roundDuration: 120 });
+  ks.addHuman('me', 'Kurban');
+  ks.startMatch();
+  for (let i = 0; i < 400 && ks.phase !== 'playing'; i++) {
+    for (const sl of ks.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) ks.setPlayerItems(sl.id, ks._botPickItems('ffa'), true);
+    ks.step(0.05);
+  }
+  check(ks.phase === 'playing', `[KILLCAM] FFA turu başlamalı (faz ${ks.phase})`);
+  const rec = new KillcamRecorder();
+  let clock = 10000;
+  const tickRec = (sec) => {
+    for (let t = 0; t < sec; t += 0.033) {
+      ks.step(0.033);
+      clock += 33;
+      const snap = ks.getStateSnapshot();
+      snap.ts = clock;
+      rec.record(snap);
+    }
+  };
+  tickRec(7);
+  check(rec.buf.length > 150 && rec.buf[rec.buf.length - 1].ts - rec.buf[0].ts <= KILLCAM.keepMs + 40, `[KILLCAM] Tampon ~${KILLCAM.keepMs} ms ile sınırlı olmalı (${rec.buf.length} kayıt)`);
+  check(rec.findDeathTs('me') === null, '[KILLCAM] Batmadan ölüm zamanı olmamalı');
+
+  // Bir bot oyuncuyu batırsın
+  const meP = ks.players.find(p => p.id === 'me');
+  const bot = ks.players.find(p => p.isBot && p.alive);
+  meP.shield = 0;
+  ks._applyDamage(meP, 9999, bot.id, 0, 0, 'Korsan Tabancası');
+  const deathClock = clock + 33;
+  tickRec(1.2);
+  const deathTs = rec.findDeathTs('me');
+  check(deathTs === deathClock, `[KILLCAM] Ölüm anı ilk batık pakette olmalı (${deathTs} / ${deathClock})`);
+  const meNow = ks.getStateSnapshot().players.find(p => p.id === 'me');
+  check(meNow.deathRecap?.killerId === bot.id && meNow.deathRecap?.src === 'Korsan Tabancası', '[KILLCAM] Ölüm kaydında katil kimliği ve silah olmalı');
+
+  const newest = rec.buf[rec.buf.length - 1].ts;
+  const plan = planKillcam(meNow, deathTs, newest);
+  check(plan && plan.slow && plan.fromTs === deathTs - KILLCAM.preMs && plan.toTs === deathTs + KILLCAM.postMs, '[KILLCAM] 1 canlı modda tam tekrar (yavaş çekimli) planlanmalı');
+  check(planKillcam({ ...meNow, alive: true }, deathTs, newest) === null, '[KILLCAM] Canlıyken tekrar olmamalı');
+
+  const kp = new KillcamPlayer(rec.clip(plan.fromTs, plan.toTs), { myId: 'me', deathTs, slow: plan.slow });
+  check(kp.viewerId === bot.id, '[KILLCAM] Kamera katili izlemeli');
+  check(kp.clip.length > 100, `[KILLCAM] Tekrar en az ~4 sn kayıt içermeli (${kp.clip.length})`);
+  const first = kp.view();
+  check(first.__killcam && first.__interp && first.players.find(p => p.id === 'me')?.alive === true, '[KILLCAM] Tekrar canlıyken başlamalı');
+  const real = kp.totalRealMs();
+  const span = plan.toTs - plan.fromTs;
+  check(real > span + 1000 && real < span + 2500, `[KILLCAM] Yavaş çekim süreyi uzatmalı (${Math.round(real)} ms / ${span} ms)`);
+  let crossings = 0;
+  let frames = 0;
+  let posOk = true;
+  let lastProg = 0;
+  while (!kp.done && frames < 2000) {
+    if (kp.step(16)) crossings++;
+    const v = kp.view();
+    if (v.players.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) posOk = false;
+    if (kp.progress() < lastProg) posOk = false;
+    lastProg = kp.progress();
+    frames++;
+  }
+  check(kp.done && crossings === 1, `[KILLCAM] Tekrar bitmeli ve ölüm anı bir kez geçilmeli (${crossings})`);
+  check(Math.abs(frames * 16 - real) < 120, `[KILLCAM] Gerçek süre tahmini tutmalı (${frames * 16} / ${Math.round(real)})`);
+  check(posOk, '[KILLCAM] Ara değerlenmiş konumlar geçerli ve ilerleme tekdüze olmalı');
+  check(kp.view().players.find(p => p.id === 'me')?.alive === false, '[KILLCAM] Tekrar batık hâlde bitmeli');
+
+  // Katil yoksa (fırtına vb.) kamera kendi teknende
+  const rec2 = new KillcamRecorder();
+  rec2.buf = rec.buf.map(e => ({ ...e, players: new Map([...e.players].map(([id, p]) => [id, id === 'me' && p.deathRecap ? { ...p, deathRecap: { ...p.deathRecap, killerId: null } } : p])) }));
+  const kp2 = new KillcamPlayer(rec2.clip(plan.fromTs, plan.toTs), { myId: 'me', deathTs, slow: true });
+  check(kp2.viewerId === 'me', '[KILLCAM] Katil yoksa kamera kendi tekneni izlemeli');
+
+  // Yeniden doğma: süre yetmezse kısa tekrar ya da hiç
+  const quick = planKillcam({ ...meNow, lives: 1, respawnTimer: 2.2 }, deathTs, newest);
+  check(quick && !quick.slow && quick.toTs - quick.fromTs <= 2200 - 150 && quick.toTs - quick.fromTs >= KILLCAM.minMs, `[KILLCAM] Doğmaya 2.2 sn varken kısa tekrar (${JSON.stringify(quick)})`);
+  check(planKillcam({ ...meNow, lives: 1, respawnTimer: 1.2 }, deathTs, newest) === null, '[KILLCAM] Doğmaya çok az kalmışsa tekrar olmamalı');
+  check(planKillcam({ ...meNow, lives: 1, respawnTimer: 12 }, deathTs, newest)?.slow === true, '[KILLCAM] Uzun bekleme varsa tam tekrar');
+
+  // Tur bitince / yeni tur başlayınca tampon temizlenir
+  rec.record({ phase: 'round_end', ts: clock + 100, round: ks.round, players: [] });
+  check(rec.buf.length === 0, '[KILLCAM] Oyun dışı fazda tampon temizlenmeli');
+  rec.record({ phase: 'playing', ts: clock + 200, round: 1, players: [] });
+  rec.record({ phase: 'playing', ts: clock + 233, round: 2, players: [] });
+  check(rec.buf.length === 1 && rec.buf[0].state.round === 2, '[KILLCAM] Yeni turda tampon sıfırlanmalı');
+  rec.record({ phase: 'playing', ts: clock + 233, round: 2, players: [] });
+  rec.record({ phase: 'playing', round: 2, players: [] });
+  check(rec.buf.length === 1, '[KILLCAM] Tekrarlanan / zaman damgasız paket eklenmemeli');
+} catch (err) {
+  failures.push(`[KILLCAM] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

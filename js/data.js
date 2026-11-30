@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.2';
+export const GAME_VERSION = 'v13.3';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -113,6 +113,18 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.3',
+    notes: [
+      '🎥 KILLCAM — NASIL BATTIĞINI GÖR:',
+      '  • Batınca kısa bir an sonra son ~4 saniye, seni batıranın gözünden yeniden oynatılır; ölüm anı yavaş çekimdir.',
+      '  • Fırtına, Kraken, tsunami gibi bir şey batırdıysa kamera kendi tekneni izler.',
+      '  • Yeniden doğacaksan (2-3 kalp, Altın Taç, Baskın) tekrar doğmadan önce biter: süre kısaysa yavaş çekimsiz kısa tekrar, çok kısaysa hiç gösterilmez.',
+      '  • SPACE / ESC / ENTER ile geçilir. K tuşu ya da Gerçek 3D ayar panelindeki (🎯) düğme ile kapatılıp açılır; tekrar ekranındaki 🚫 Kapat da kapatır.',
+      '  • Online maçlarda misafirde de çalışır: her oyuncu son saniyeleri kendi tarayıcısında tutar, ek ağ trafiği yok.',
+      '  • Tur sonunu getiren son vuruşta tekrar yok — orada zaten Son Vuruş yavaş çekimi var.'
+    ]
+  },
   {
     ver: 'v13.2',
     notes: [

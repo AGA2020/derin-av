@@ -25,7 +25,7 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.2';
+} from './data.js?v=13.3';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -2727,6 +2727,8 @@ export class GameSim {
       const attKill = attackerId ? this.players.find(pl => pl.id === attackerId) : null;
       target.deathRecap = {
         killer: attKill?.name || sourceLabel || 'Deniz',
+        killerId: attKill && attKill.id !== target.id ? attKill.id : null, // 🎥 Killcam kamerası için
+        src: sourceLabel || '',
         hits: (target.damageLog || []).slice(-3).map(h => ({ by: h.by, src: h.src, dmg: h.dmg }))
       };
       if (attKill && attKill.id !== target.id && sourceLabel === 'Barut Fıçısı') {

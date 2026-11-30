@@ -23,13 +23,13 @@ import {
   getComboPartners,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.2';
-import { sfx } from './audio.js?v=13.2';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.2';
-import { GameSim } from './sim.js?v=13.2';
-import { SeaRenderer } from './render.js?v=13.2';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.2';
-import { SnapshotInterpolator } from './interp.js?v=13.2';
+} from './data.js?v=13.3';
+import { sfx } from './audio.js?v=13.3';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.3';
+import { GameSim } from './sim.js?v=13.3';
+import { SeaRenderer } from './render.js?v=13.3';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.3';
+import { SnapshotInterpolator } from './interp.js?v=13.3';
 import {
   loadProgress,
   saveProgress,
@@ -43,7 +43,7 @@ import {
   rerollQuest,
   dayKey,
   msUntilReset
-} from './progress.js?v=13.2';
+} from './progress.js?v=13.3';
 import {
   FrameStats,
   PingStats,
@@ -54,7 +54,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.2';
+} from './netstats.js?v=13.3';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -66,7 +66,8 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=13.2';
+} from './tutorial.js?v=13.3';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.3';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -176,7 +177,12 @@ const app = {
   tutView: '', // panel en son hangi içerikle çizildi
   tipSeen: null, // 💡 görülen ilk kez ipuçları (Set)
   tipNextAt: 0,
-  tipCheckAt: 0
+  tipCheckAt: 0,
+  kcRec: new KillcamRecorder(), // 🎥 son ~6 sn'lik oyun paketleri
+  kc: null, // aktif killcam tekrarı { player, totalMs, elapsed }
+  kcPendingAt: 0,
+  kcPrevAlive: null,
+  kcEnabled: true
 };
 
 // ============================================================
@@ -1257,6 +1263,78 @@ function maybeShowTip(st, now) {
   app.tipNextAt = now + 11000; // ipuçları üst üste binmesin
 }
 
+// ============================================================
+// 🎥 KILLCAM — batınca son saniyelerin katilin gözünden yavaş çekim tekrarı
+// ============================================================
+
+function setKillcamEnabled(on, silent = false) {
+  app.kcEnabled = Boolean(on);
+  writeLs('derinav_killcam_v1', app.kcEnabled ? '1' : '0');
+  if (!app.kcEnabled && app.kc) stopKillcam();
+  syncTpsOptsPanel();
+  if (!silent) showToast(app.kcEnabled ? '🎥 Killcam açıldı (K ile kapatabilirsin)' : '🎥 Killcam kapatıldı (K ile tekrar açabilirsin)');
+}
+
+function startKillcam(me) {
+  const rec = app.kcRec;
+  const deathTs = rec.findDeathTs(app.myId);
+  const newest = rec.buf.length ? rec.buf[rec.buf.length - 1].ts : NaN;
+  const plan = planKillcam(me, deathTs, newest);
+  if (!plan) return false;
+  const player = new KillcamPlayer(rec.clip(plan.fromTs, plan.toTs), { myId: app.myId, deathTs, slow: plan.slow });
+  if (player.done) return false;
+  app.kc = { player, totalMs: player.totalRealMs(), elapsed: 0 };
+  const recap = player.recap || me.deathRecap || {};
+  const killerName = escapeHtmlLite(recap.killer || 'Deniz');
+  const src = recap.src && recap.src !== recap.killer ? ` · ${escapeHtmlLite(recap.src)}` : '';
+  const pov = player.viewerId !== app.myId ? '<span class="kc-pov">👁️ ONUN GÖZÜNDEN</span>' : '';
+  $('kc-title').innerHTML = `<b>${killerName}</b> seni batırdı${src} ${pov}`;
+  $('kc-fill').style.width = '0%';
+  $('killcam').classList.add('show');
+  document.body.classList.add('killcam-on');
+  sfx.play('ui');
+  return true;
+}
+
+function stopKillcam() {
+  if (!app.kc) return;
+  app.kc = null;
+  $('killcam')?.classList.remove('show');
+  document.body.classList.remove('killcam-on');
+}
+
+// Her karede: batışı yakala, tekrarı başlat / ilerlet / bitir
+function updateKillcam(now, dtMs) {
+  const st = app.liveState;
+  const me = st?.players?.find(p => p.id === app.myId);
+  if (app.kc) {
+    // Yeniden doğunca, tur bitince ya da oyundan çıkınca tekrar hemen kapanır
+    if (!st || st.phase !== 'playing' || !me || me.alive || !$('screen-game').classList.contains('active')) {
+      stopKillcam();
+      return;
+    }
+    const pl = app.kc.player;
+    if (pl.step(dtMs)) sfx.play('sink');
+    app.kc.elapsed += dtMs;
+    $('kc-fill').style.width = `${Math.round(Math.min(1, app.kc.elapsed / Math.max(1, app.kc.totalMs)) * 100)}%`;
+    $('killcam').classList.toggle('slow', pl.rateAt(pl.t) < 1);
+    if (pl.done) stopKillcam();
+    return;
+  }
+  if (!st || st.phase !== 'playing' || !me) {
+    app.kcPrevAlive = null;
+    app.kcPendingAt = 0;
+    return;
+  }
+  if (app.kcPrevAlive === true && !me.alive && app.kcEnabled) app.kcPendingAt = now + KILLCAM.startDelayMs;
+  app.kcPrevAlive = Boolean(me.alive);
+  if (me.alive) app.kcPendingAt = 0;
+  if (app.kcPendingAt && now >= app.kcPendingAt) {
+    app.kcPendingAt = 0;
+    startKillcam(me);
+  }
+}
+
 function joinOnlineRoom(rawCode) {
   const code = (rawCode || $('input-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if (code.length < 3) {
@@ -1310,6 +1388,10 @@ function leaveRoom() {
   app.hudCache = {};
   app.lobbyRoam = false;
   endTutorial();
+  stopKillcam();
+  app.kcRec.reset();
+  app.kcPendingAt = 0;
+  app.kcPrevAlive = null;
   $('overlay-invite').classList.remove('active');
   updateUrlRoom(null);
   setScreen('home');
@@ -1477,6 +1559,7 @@ function handleClientReceive(msg) {
       if (app.joinTimeout) { clearTimeout(app.joinTimeout); app.joinTimeout = null; }
       app.liveState = msg.data;
       interp.push(msg.data, performance.now());
+      app.kcRec.record(msg.data); // 🎥 killcam tamponu
       if (app.liveState.phase === 'lobby') {
         reconcileClientPrediction(app.liveState);
         updateLobbyRoamHud(app.liveState);
@@ -1654,6 +1737,7 @@ function broadcastState() {
   app.liveState = app.sim.getStateSnapshot();
   const snapT1 = performance.now();
   app.liveState.ts = Math.round(snapT1); // misafir interpolasyonu için host zaman damgası
+  app.kcRec.record(app.liveState); // 🎥 killcam tamponu
   perf.snapshotMs = perf.snapshotMs * 0.9 + (snapT1 - snapT0) * 0.1;
   app.hostStateDirty = false;
   if (app.mode === 'host' && app.net?.connected) {
@@ -3381,6 +3465,11 @@ function syncTpsOptsPanel() {
   document.querySelectorAll('[data-tps-dist]').forEach(b => {
     b.classList.toggle('selected', b.dataset.tpsDist === app.tpsDist);
   });
+  const kcBtn = $('tps-killcam');
+  if (kcBtn) {
+    kcBtn.classList.toggle('on', app.kcEnabled);
+    kcBtn.textContent = app.kcEnabled ? '✅ Açık' : '⛔ Kapalı';
+  }
 }
 
 function toggleTpsOptsPanel(force) {
@@ -3418,6 +3507,8 @@ function bindTpsOptsPanel() {
   document.querySelectorAll('[data-tps-dist]').forEach(b => {
     b.onclick = () => { sfx.play('ui'); setTpsDist(b.dataset.tpsDist); };
   });
+  const kcBtn = $('tps-killcam');
+  if (kcBtn) kcBtn.onclick = () => { sfx.play('ui'); setKillcamEnabled(!app.kcEnabled); };
   const close = $('btn-tps-opts-close');
   if (close) close.onclick = () => toggleTpsOptsPanel(false);
   syncTpsOptsPanel();
@@ -3480,7 +3571,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.2');
+        const mod = await import('./render3d.js?v=13.3');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3893,6 +3984,7 @@ function renderLoop(now) {
   }
   if (app.tutorial) stepTutorial(dt);
   maybeShowTip(app.liveState, now);
+  updateKillcam(now, frameGapMs);
 
   // 🔌 Host bağlantı kopması kontrolü (9.5 sn hiç paket gelmezse bekletmeden çık!)
   if (app.mode === 'client' && (app.lobbyState || app.liveState) && app.lastHostPacketAt > 0 && now - app.lastHostPacketAt > 9500) {
@@ -3986,7 +4078,13 @@ function renderLoop(now) {
       if (app.sim) {
         updateHudFromState(app.liveState);
       }
-      activeR.render(viewState, app.myId, dt, app.localAim, app.pred, app.touchJoy, tpsCfg);
+      const kcView = app.kc ? app.kc.player.view() : null;
+      if (kcView) {
+        // 🎥 Tekrar: kamera katili izler, nişan/tahmin/TPS yok (katilin baktığı yön kayıttan)
+        activeR.render(kcView, app.kc.player.viewerId, dt, NaN, null, null, null);
+      } else {
+        activeR.render(viewState, app.myId, dt, app.localAim, app.pred, app.touchJoy, tpsCfg);
+      }
     }
   }
 
@@ -4211,6 +4309,9 @@ function init() {
   $('btn-quick-solo').onclick = startQuickSolo;
   $('btn-tutorial').onclick = startTutorial;
   $('btn-tutorial-cta').onclick = startTutorial;
+  app.kcEnabled = readLs('derinav_killcam_v1') !== '0';
+  $('btn-kc-skip').onclick = () => { sfx.play('ui'); stopKillcam(); };
+  $('btn-kc-off').onclick = () => { sfx.play('ui'); setKillcamEnabled(false); };
   $('tutorial-panel').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tut]');
     if (b) handleTutorialAction(b.dataset.tut);
@@ -4603,6 +4704,12 @@ function init() {
   const isInfoModalOpen = () => INFO_MODALS.some(id => $(id)?.classList.contains('active'));
 
   window.addEventListener('keydown', (e) => {
+    // 🎥 Killcam: SPACE / ESC / ENTER tekrarı geçer
+    if (app.kc && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
+      e.preventDefault();
+      stopKillcam();
+      return;
+    }
     if (e.code === 'Escape') {
       if (app.lobbyPickerOpen) { sfx.play('ui'); toggleLobbyItemPicker(false); return; }
       if ($('overlay-invite')?.classList.contains('active')) { $('btn-invite-cancel').click(); return; }
@@ -4657,6 +4764,10 @@ function init() {
     }
     if (e.code === 'KeyI' && !e.repeat) {
       toggleNetStats();
+    }
+    if (e.code === 'KeyK' && !e.repeat) {
+      sfx.play('ui');
+      setKillcamEnabled(!app.kcEnabled);
     }
     if (e.code === 'KeyV' && !e.repeat) {
       sfx.play('ui');

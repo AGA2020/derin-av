@@ -41,6 +41,42 @@ function extrapolateEntity(e, sec) {
   return { ...e, x: e.x + e.vx * sec, y: e.y + e.vy * sec };
 }
 
+// Tampon kaydı: snapshot + id → varlık haritaları (ara değerleme için)
+export function makeEntry(state, recvNow = 0) {
+  return {
+    ts: state.ts,
+    recv: recvNow,
+    state,
+    players: byId(state.players),
+    projectiles: byId(state.projectiles),
+    barrels: byId(state.barrels),
+    decoys: byId(state.decoys)
+  };
+}
+
+// İki kayıt arasında (t: 0..1) ara değerlenmiş durum. myId'nin konumu değiştirilmez.
+// Killcam tekrarı da bunu kullanır (myId = null → herkes ara değerlenir).
+export function blendEntries(a, b, t, myId = null) {
+  const sb = b.state;
+  const sa = a.state;
+  return {
+    ...sb,
+    __interp: true,
+    players: (sb.players || []).map(p => {
+      if (p.id === myId) return p;
+      const pa = a.players.get(p.id);
+      if (!pa || !pa.alive || !p.alive) return p;
+      return lerpEntity(pa, p, t);
+    }),
+    // Henüz 'a' anında var olmayan mermi gösterilmez (atıcı da gecikmeli çiziliyor)
+    projectiles: (sb.projectiles || []).filter(pr => a.projectiles.has(pr.id)).map(pr => lerpEntity(a.projectiles.get(pr.id), pr, t)),
+    barrels: (sb.barrels || []).map(br => lerpEntity(a.barrels.get(br.id), br, t)),
+    decoys: (sb.decoys || []).map(d => lerpEntity(a.decoys.get(d.id), d, t)),
+    kraken: sb.kraken && sa.kraken && sa.kraken.id === sb.kraken.id ? lerpEntity(sa.kraken, sb.kraken, t) : sb.kraken,
+    lobbyBall: sb.lobbyBall && sa.lobbyBall ? lerpEntity(sa.lobbyBall, sb.lobbyBall, t) : sb.lobbyBall
+  };
+}
+
 export class SnapshotInterpolator {
   constructor({ minDelay = 45, maxDelay = 140 } = {}) {
     this.minDelay = minDelay;
@@ -89,15 +125,7 @@ export class SnapshotInterpolator {
     const target = Math.max(this.minDelay, Math.min(this.maxDelay, this.interval + this.jitter * 1.5 + 8));
     this.delay += (target - this.delay) * 0.08;
 
-    this.buf.push({
-      ts: state.ts,
-      recv: recvNow,
-      state,
-      players: byId(state.players),
-      projectiles: byId(state.projectiles),
-      barrels: byId(state.barrels),
-      decoys: byId(state.decoys)
-    });
+    this.buf.push(makeEntry(state, recvNow));
     while (this.buf.length > 2 && this.buf[0].ts < state.ts - BUFFER_MS) this.buf.shift();
   }
 
@@ -170,23 +198,6 @@ export class SnapshotInterpolator {
     const a = this.buf[i - 1];
     const b = this.buf[i];
     const t = Math.max(0, Math.min(1, (rt - a.ts) / Math.max(1, b.ts - a.ts)));
-    const sb = b.state;
-    const sa = a.state;
-    return {
-      ...sb,
-      __interp: true,
-      players: (sb.players || []).map(p => {
-        if (p.id === myId) return p;
-        const pa = a.players.get(p.id);
-        if (!pa || !pa.alive || !p.alive) return p;
-        return lerpEntity(pa, p, t);
-      }),
-      // Henüz 'a' anında var olmayan mermi gösterilmez (atıcı da gecikmeli çiziliyor)
-      projectiles: (sb.projectiles || []).filter(pr => a.projectiles.has(pr.id)).map(pr => lerpEntity(a.projectiles.get(pr.id), pr, t)),
-      barrels: (sb.barrels || []).map(br => lerpEntity(a.barrels.get(br.id), br, t)),
-      decoys: (sb.decoys || []).map(d => lerpEntity(a.decoys.get(d.id), d, t)),
-      kraken: sb.kraken && sa.kraken && sa.kraken.id === sb.kraken.id ? lerpEntity(sa.kraken, sb.kraken, t) : sb.kraken,
-      lobbyBall: sb.lobbyBall && sa.lobbyBall ? lerpEntity(sa.lobbyBall, sb.lobbyBall, t) : sb.lobbyBall
-    };
+    return blendEntries(a, b, t, myId);
   }
 }

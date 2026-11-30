@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=13.2" />
+  <link rel="stylesheet" href="./styles.css?v=13.3" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -245,6 +245,24 @@
       <button id="btn-team-ping" class="emote-btn ping-btn" title="T / Orta Tık: Takım Sinyali At"><span>T</span>📍</button>
     </div>
 
+    <!-- 🎥 KILLCAM (batınca son saniyelerin tekrarı) -->
+    <div id="killcam" class="killcam" aria-live="polite">
+      <div class="kc-letterbox top"></div>
+      <div class="kc-letterbox bottom"></div>
+      <div class="kc-head">
+        <span class="kc-rec">● KILLCAM</span>
+        <span id="kc-title" class="kc-title"></span>
+        <span class="kc-slow">🐢 YAVAŞ ÇEKİM</span>
+      </div>
+      <div class="kc-foot">
+        <div class="kc-progress"><i id="kc-fill"></i></div>
+        <div class="kc-actions">
+          <button id="btn-kc-skip" class="btn-mini primary">Geç <small>SPACE</small></button>
+          <button id="btn-kc-off" class="btn-mini" title="Killcam'i kapat (K ile tekrar açılır)">🚫 Kapat</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 💀 NASIL BATTIM? (ÖLÜM ÖZETİ KARTI) -->
     <div id="death-recap-card" class="death-recap-card"></div>
 
@@ -359,7 +377,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.2</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.3</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -585,6 +603,7 @@
           <div class="key-row"><kbd>SHIFT</kbd> / <kbd>E</kbd><span>Su Altına Dal / Yüzeye Çık (Sürpriz Çıkış!)</span></div>
           <div class="key-row"><kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> <kbd>6</kbd><span>Tekne üstü mini emoji tepkileri (😂 🦈 🔥 💀)</span></div>
           <div class="key-row"><kbd>T</kbd> / <kbd>Orta Tık</kbd><span>Takım arkadaşına harita sinyali (📍 Ping) at</span></div>
+          <div class="key-row"><kbd>K</kbd><span>🎥 Killcam aç/kapat (batınca son saniyelerin tekrarı · SPACE ile geçilir)</span></div>
           <div class="key-row"><kbd>V</kbd><span>📐 2.5D (Taktik) ↔ 🎥 Gerçek 3D (Omuz Üstü TPS) kamera geçişi</span></div>
           <div class="key-row"><kbd>C</kbd><span>🎥 Gerçek 3D: Kamera mesafesi (Yakın · Normal · Geniş) — 🎯 butonu: hassasiyet & nişan yardımı</span></div>
         </div>
@@ -683,6 +702,10 @@
       <button id="tps-assist" class="tps-opts-toggle on">✅ Açık</button>
     </div>
     <div class="tps-opts-row">
+      <span>🎥 Killcam <small>Batınca son saniyelerin katilin gözünden tekrarı · [K]</small></span>
+      <button id="tps-killcam" class="tps-opts-toggle on">✅ Açık</button>
+    </div>
+    <div class="tps-opts-row">
       <span>🎥 Kamera Mesafesi <small>[C] ile de değişir · Geniş: çevreyi daha iyi görürsün</small></span>
       <div class="tps-opts-seg">
         <button data-tps-dist="yakin">🔍 Yakın</button>
@@ -699,7 +722,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=13.2"></script>
+  <script type="module" src="./js/main.js?v=13.3"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {
