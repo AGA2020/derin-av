@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v14.0';
+export const GAME_VERSION = 'v14.1';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v14.1',
+    notes: [
+      '🏆 KUPA GECESİ:',
+      '🎯 Online odada kurucu "🏆 Kupa Gecesi Başlat" ile 3 ya da 5 maçlık puanlı seri açar. Herkes her maçı oynar, kimse sıra beklemez.',
+      '🔀 Karışık modda maçlar FFA · Takım · Altın Taç arasında döner (2 kişide 1v1 düello da gelir); takım maçlarında takımlar her maç kendiliğinden yeniden dengelenir.',
+      '🧮 Puanlar: FFA/Taç sıralaması 10-7-5-3-2-1, takım galibiyeti 8 / mağlubiyet 3, her batırma +1 (en fazla 4), maçın en çok batıranı +2. 🏁 Son maç FİNAL: puanlar ×2!',
+      '📋 Maç sonunda kim kaç puan aldı, lobide ve serbest yüzme çubuğunda canlı sıralama; son maçta 👑 KUPA ŞAMPİYONU ekranı.',
+      '💬 "Discord\'a Kopyala": madalyalı puan tablosu + maç maç sonuçlar. Kurucu sayfayı yenilese de kupa kaldığı yerden sürer.'
+    ]
+  },
   {
     ver: 'v14.0',
     notes: [

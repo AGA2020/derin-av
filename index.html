@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=14.0" />
+  <link rel="stylesheet" href="./styles.css?v=14.1" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -130,6 +130,8 @@
           </div>
 
           <div class="lobby-controls">
+            <!-- 🏆 KUPA GECESİ -->
+            <div id="lobby-cup" class="lobby-cup" style="display:none"></div>
             <!-- ⚖️ DENGELİ TAKIM -->
             <div id="lobby-team-tools" class="lobby-team-tools">
               <div id="team-odds" class="team-odds" title="Tahmini güç: bu gecenin maçları + kaptan seviyesi (boş yer = bot)">
@@ -180,9 +182,11 @@
         <button id="btn-roam-copy" class="btn-mini primary">🔗 Davet Linki</button>
         <button id="btn-roam-bot" class="btn-mini" title="Boş yerlere bot ekle">🤖 +Bot</button>
         <button id="btn-roam-balance" class="btn-mini" title="Takımları güce göre dengele">⚖️ Dengele</button>
+        <button id="btn-roam-cup" class="btn-mini" title="Kupa Gecesi: puanlı maç serisi">🏆 Kupa</button>
         <button id="btn-roam-weekly" class="btn-mini" title="Bu haftanın etkinlik ayarlarını uygula">🗓️ Etkinlik</button>
       </div>
       <div id="roam-polo-score" class="roam-polo-pill">🏐 ALTIN 0 - 0 TURKUAZ</div>
+      <button id="roam-cup-pill" class="roam-cup-pill" style="display:none" title="Kupa tablosu"></button>
       <div class="roam-right">
         <button id="btn-roam-panel" class="btn-mini roam-toggle-btn">🎭 Çar &amp; Takım (TAB)</button>
         <button id="btn-roam-settings" class="btn-mini" title="Maç Ayarları">⚙️ Ayarlar</button>
@@ -410,6 +414,7 @@
         <div id="match-mvp-banner" class="mvp-banner" style="display:none"></div>
         <div id="match-potg" class="match-potg" style="display:none"></div>
         <div id="match-night" class="match-night" style="display:none"></div>
+        <div id="match-cup" class="match-cup" style="display:none"></div>
         <div id="match-xp-panel" class="xp-panel" style="display:none"></div>
         <div id="match-end-stats" class="stats-list"></div>
         <div class="modal-actions">
@@ -425,7 +430,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.0</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.1</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -730,6 +735,43 @@
     </div>
   </div>
 
+  <!-- 🏆 KUPA GECESİ -->
+  <div id="overlay-cup" class="overlay">
+    <div class="modal compact-modal cup-modal">
+      <div class="draft-badge">PUANLI MAÇ SERİSİ · ODA İÇİ</div>
+      <h2>🏆 Kupa Gecesi</h2>
+      <div id="cup-setup" class="cup-setup">
+        <p class="cup-lead">Herkes her maçı oynar, kimse sıra beklemez. Modlar maçtan maça değişir, takım maçlarında takımlar her seferinde yeniden dengelenir. En çok puanı toplayan kupayı kaldırır!</p>
+        <div class="setting-row">
+          <div class="setting-label">Maç Sayısı</div>
+          <div class="seg-group cup-seg" data-cup="length">
+            <button class="seg-btn" data-val="3">3 Maç (~25 dk)</button>
+            <button class="seg-btn" data-val="5">5 Maç (~40 dk)</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label">Modlar</div>
+          <div class="seg-group cup-seg" data-cup="rotation">
+            <button class="seg-btn" data-val="mix">🔀 Karışık (FFA · Takım · Taç)</button>
+            <button class="seg-btn" data-val="keep">📌 Mevcut Ayar</button>
+          </div>
+        </div>
+        <div id="cup-preview" class="cup-preview"></div>
+        <div class="cup-rules">
+          <b>Puanlar:</b> FFA/Taç sıralaması 10 · 7 · 5 · 3 · 2 · 1 &nbsp;|&nbsp; Takım: kazanan 8, kaybeden 3<br>
+          + her batırma 1 (en fazla 4) &nbsp;+&nbsp; maçın en çok batıranı 2 &nbsp;·&nbsp; <b>🏁 Final: puanlar ×2</b>
+        </div>
+      </div>
+      <div id="cup-body"></div>
+      <div class="modal-actions" style="margin-top:16px">
+        <button id="btn-cup-start" class="btn primary">🏆 Kupayı Başlat</button>
+        <button id="btn-cup-copy" class="btn primary">📋 Discord'a Kopyala</button>
+        <button id="btn-cup-end" class="btn ghost">✕ Kupayı Bitir</button>
+        <button id="btn-close-cup" class="btn">Kapat</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 🔒 GİZLİ DENGE & TELEMETRİ RAPORU (?admin=1 veya sürüm rozetine 5 tık) -->
   <div id="overlay-admin" class="overlay">
     <div class="modal guide-modal">
@@ -804,7 +846,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=14.0"></script>
+  <script type="module" src="./js/main.js?v=14.1"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

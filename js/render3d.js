@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=14.0';
-import { hasLineOfSight } from './sim.js?v=14.0';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=14.1';
+import { hasLineOfSight } from './sim.js?v=14.1';
 
 // 🎥 Gerçek 3D (TPS) kamera mesafe modları
 // 💰 Sandık Baskını takım renkleri (lobideki Takım A ALTIN / Takım B TURKUAZ ile aynı)
@@ -1058,9 +1058,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=14.0'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=14.0'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=14.0'],
+      ['chest', './vendor/models/pirate/chest.glb?v=14.1'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=14.1'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=14.1'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];

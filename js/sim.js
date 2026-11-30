@@ -25,9 +25,10 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=14.0';
-import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.0';
-import { pickSplit } from './balance.js?v=14.0';
+} from './data.js?v=14.1';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.1';
+import { pickSplit } from './balance.js?v=14.1';
+import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=14.1';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -168,6 +169,9 @@ export class GameSim {
     this.scores = { A: 0, B: 0 };
     this.ffaScores = {}; // playerId -> round wins in FFA / Crown
     this.sessionWins = {}; // 🏆 Bu akşamki oda içi maç galibiyetleri (playerId -> count)
+    this.cup = null; // 🏆 Kupa Gecesi (puanlı maç serisi)
+    this.lastCupGains = null; // son kupa maçında kim kaç puan aldı
+    this._cupPending = false;
     this.teamPick = null; // ⚖️ Son takım dağıtımı { seq, kind, pctA, pctB } (misafirlere bildirim)
     this.night = emptyNight(); // 📊 Gece Özeti (isimle eşlenir, maçlar boyunca birikir)
     this._nightMatch = null; // bu maçın rakiplik / seri verisi (maç bitince geceye işlenir)
@@ -656,6 +660,7 @@ export class GameSim {
     this.matchStats = {};
     this.moments = [];
     this._nightMatch = { vs: {}, streak: {}, bots: {} };
+    this._cupPending = Boolean(this.cup && !this.cup.finished); // 🏆 bu maç kupaya sayılır
     for (const s of this.getActiveSlots(true)) {
       s.skills = [];
       s.skillPoints = 0;
@@ -727,6 +732,7 @@ export class GameSim {
     this.lobbyGoals = { A: 0, B: 0 };
     this.lobbyDummy = { x: 800, y: 335, r: 22, hp: 200, maxHp: 200, lastHitAt: 0, lastDmg: 0, hitAnim: 0 };
     this._syncLobbyPlayers();
+    this._applyCupMode(); // 🏆 kupa sürüyorsa sıradaki maçın modu + dengeli takımlar
   }
 
   setLobbyItem(playerId, slotIdx, itemId) {
@@ -2799,6 +2805,60 @@ export class GameSim {
     commitMatch(this.night, { players, vs: nm.vs, moment: best ? { title: best.title, name: best.name } : null });
   }
 
+  // ───────────── 🏆 KUPA GECESİ ─────────────
+  startCup({ length = 3, rotation = 'mix' } = {}) {
+    if (this.phase !== 'lobby') return { ok: false, reason: 'phase' };
+    const humans = this._humanCount();
+    if (humans < 2) return { ok: false, reason: 'humans' };
+    this.cup = newCup({ length, rotation, humans, currentMode: this.settings.mode });
+    this.lastCupGains = null;
+    this._applyCupMode();
+    return { ok: true };
+  }
+
+  endCup() {
+    this.cup = null;
+    this.lastCupGains = null;
+  }
+
+  loadCup(raw) {
+    this.cup = normalizeCup(raw);
+    this.lastCupGains = null;
+    if (this.cup && !this.cup.finished && this.phase === 'lobby') this._applyCupMode();
+  }
+
+  // Sıradaki kupa maçının modunu kur; takım modunda takımları yeniden dengele
+  _applyCupMode() {
+    if (!this.cup || this.cup.finished || this.phase !== 'lobby') return;
+    let mode = cupNextMode(this.cup);
+    if (!this.canSwitchMode(mode)) mode = 'ffa'; // (örn. 1v1 sırası geldi ama 3 kişi oldunuz)
+    this.updateSettings({ mode });
+    if (this.isTeamMode() && this._humanCount() >= 2) this.balanceTeams('balance');
+  }
+
+  _commitCup() {
+    if (!this.cup || this.cup.finished || !this._cupPending) return;
+    this._cupPending = false;
+    const solo = this.isSoloMode();
+    const stats = Object.values(this.matchStats);
+    const players = stats.map(st => {
+      const p = this.players.find(pl => pl.id === st.id) || this.slots.find(sl => sl.id === st.id);
+      return { id: st.id, name: st.name, bot: Boolean(p?.isBot), team: st.team, sinks: st.sinks };
+    });
+    let ranking = [];
+    if (solo) {
+      ranking = stats
+        .map(st => ({ id: st.id, pts: this.ffaScores[st.id] || 0, sinks: st.sinks, deaths: st.deaths }))
+        .sort((a, b) => b.pts - a.pts || b.sinks - a.sinks || a.deaths - b.deaths)
+        .map(r => r.id);
+      // Maç kazananı her durumda 1. sırada
+      if (this.matchWinnerTeam && ranking.includes(this.matchWinnerTeam)) {
+        ranking = [this.matchWinnerTeam, ...ranking.filter(id => id !== this.matchWinnerTeam)];
+      }
+    }
+    this.lastCupGains = commitCupMatch(this.cup, { mode: this.settings.mode, solo, winner: this.matchWinnerTeam, players, ranking });
+  }
+
   loadNight(raw) {
     this.night = normalizeNight(raw);
   }
@@ -4777,6 +4837,7 @@ export class GameSim {
             this.sessionWins[this.matchWinnerTeam] = (this.sessionWins[this.matchWinnerTeam] || 0) + 1;
           }
           this._commitNight();
+          this._commitCup();
           this.onEvent({ type: 'phase', phase: 'match_end', round: this.round });
           return;
         }
@@ -4797,6 +4858,7 @@ export class GameSim {
           }
         }
         this._commitNight();
+        this._commitCup();
         this.onEvent({ type: 'phase', phase: 'match_end', round: this.round });
         return;
       }
@@ -5857,6 +5919,7 @@ export class GameSim {
       version: GAME_VERSION,
       night: this.night.matches ? this.night : null, // 📊 Gece Özeti (misafirler de görür)
       teamPick: this.teamPick, // ⚖️ son takım dağıtımı
+      cup: this.cup, // 🏆 Kupa Gecesi
       phase: this.phase,
       totalRounds: this.totalRounds,
       settings: { ...this.settings },
@@ -6000,6 +6063,8 @@ export class GameSim {
       matchWinnerName: this.matchWinnerName,
       matchStats: this.phase === 'match_end' ? Object.values(this.matchStats) : undefined,
       night: this.phase === 'match_end' && this.night.matches ? this.night : undefined, // 📊
+      cup: this.phase === 'match_end' && this.cup ? this.cup : undefined, // 🏆
+      cupGains: this.phase === 'match_end' && this.cup ? this.lastCupGains : undefined,
       players: this.players.map(p => ({
         id: p.id,
         slotIdx: p.slotIdx,

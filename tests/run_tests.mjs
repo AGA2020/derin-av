@@ -52,6 +52,7 @@ import {
   msUntilWeekReset
 } from '../js/progress.js';
 import { GameSim, LAG_COMP, RAID, hasLineOfSight } from '../js/sim.js';
+import { CUP, cupModes, newCup, scoreCupMatch, commitCupMatch, cupTable, normalizeCup, cupDiscordText, cupNextMode, isFinalNext } from '../js/cup.js';
 import { playerPower, teamOdds, pickSplit, winChance, BALANCE } from '../js/balance.js';
 import { encodeRules, decodeRules, extractRuleCode, formatRuleCode, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FIELDS, RULE_DEFAULTS, RULE_FAVS_MAX } from '../js/rulecode.js';
 import {
@@ -117,7 +118,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js', 'js/rulecode.js', 'js/balance.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js', 'js/rulecode.js', 'js/balance.js', 'js/cup.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -3361,6 +3362,128 @@ try {
   }
 } catch (err) {
   failures.push(`[DENGE] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 25: KUPA GECESİ
+// ============================================================
+console.log('=== 25: Kupa Gecesi ===');
+try {
+  // Mod sırası
+  check(JSON.stringify(cupModes(2, 3)) === JSON.stringify(['1v1', 'ffa', 'ffa']), `[KUPA] 2 kişi 3 maç (${cupModes(2, 3)})`);
+  check(cupModes(3, 5).every(m => m !== '1v1') && cupModes(3, 5).length === 5, '[KUPA] 3 kişide 1v1 yok');
+  check(cupModes(4, 5)[4] === '2v2' && cupModes(6, 3).every(m => m !== '1v1'), '[KUPA] Kalabalıkta final takım maçı');
+  check(cupModes(4, 3, 'keep', 'crown').every(m => m === 'crown') && cupModes(4, 3, 'keep', '1v1').every(m => m === 'ffa'), '[KUPA] Mevcut ayar (1v1 sığmazsa FFA)');
+  check(cupModes(2, 7).length === 3, '[KUPA] Geçersiz uzunluk → 3');
+  // Puanlama
+  const soloRes = {
+    mode: 'ffa', solo: true, ranking: ['b', 'a', 'bot', 'c'],
+    players: [
+      { id: 'a', name: 'Ali', sinks: 6 }, { id: 'b', name: 'Bora', sinks: 2 },
+      { id: 'c', name: 'Can', sinks: 0 }, { id: 'bot', name: 'Yunus Bot', bot: true, sinks: 9 }
+    ]
+  };
+  const g1 = scoreCupMatch(soloRes);
+  check(!g1['h:Yunus Bot'] && !g1['b:Yunus Bot'], '[KUPA] Botlar puan almaz');
+  check(g1['h:Bora'].pts === 10 + 2 && g1['h:Bora'].place === 1 && g1['h:Bora'].won, `[KUPA] FFA 1.'si 10 + batırma (${g1['h:Bora'].pts})`);
+  check(g1['h:Ali'].pts === 7 + CUP.sinkCap + CUP.mvp && g1['h:Ali'].mvp, `[KUPA] Batırma sınırı + MVP (${g1['h:Ali'].pts})`);
+  check(g1['h:Can'].pts === 3 && g1['h:Can'].place === 4, `[KUPA] Bot arkada kalanın sırasını düşürür (${g1['h:Can'].pts})`);
+  const gF = scoreCupMatch(soloRes, true);
+  check(gF['h:Bora'].pts === g1['h:Bora'].pts * 2, '[KUPA] Final ×2');
+  const teamRes = { mode: '2v2', solo: false, winner: 'B', players: [{ id: 'a', name: 'Ali', team: 'A', sinks: 1 }, { id: 'b', name: 'Bora', team: 'B', sinks: 1 }] };
+  const g2 = scoreCupMatch(teamRes);
+  check(g2['h:Bora'].pts === 8 + 1 + 2 && g2['h:Ali'].pts === 3 + 1 + 2, `[KUPA] Takım puanı + eşit MVP (${g2['h:Bora'].pts}/${g2['h:Ali'].pts})`);
+  check(scoreCupMatch({ mode: 'ffa', solo: true, ranking: [], players: [{ id: 'a', name: 'A', sinks: 0 }] })['h:A'].mvp === false, '[KUPA] Batırma yoksa MVP yok');
+  // Kupa akışı
+  const cup = newCup({ length: 3, humans: 3 });
+  check(cupNextMode(cup) === 'ffa' && !isFinalNext(cup), '[KUPA] İlk mod');
+  commitCupMatch(cup, soloRes);
+  commitCupMatch(cup, teamRes);
+  check(isFinalNext(cup) && cup.played === 2 && !cup.finished, '[KUPA] Final sırası');
+  commitCupMatch(cup, { ...soloRes, ranking: ['c', 'a', 'b', 'bot'] });
+  check(cup.finished && cup.champion && cup.history.length === 3 && cup.history[2].final, '[KUPA] 3 maç sonra bitmeli');
+  check(commitCupMatch(cup, soloRes) === null && cup.played === 3, '[KUPA] Biten kupaya maç eklenmez');
+  const tbl = cupTable(cup);
+  check(tbl[0].name === cup.champion.name && tbl[0].pts >= tbl[1].pts, '[KUPA] Şampiyon tablo lideri');
+  check(tbl.reduce((a, r) => a + r.matches, 0) === 8, '[KUPA] Maç sayıları (Can takım maçında yoktu)');
+  const txt = cupDiscordText(cup);
+  check(txt.includes('ŞAMPİYON') && txt.includes('```') && txt.includes('🥇') && txt.length < CUP.discordMax, '[KUPA] Discord metni');
+  // Kayıt / doğrulama
+  const back = normalizeCup(JSON.parse(JSON.stringify(cup)));
+  check(back && back.finished && back.champion.name === cup.champion.name && cupTable(back)[0].pts === tbl[0].pts, '[KUPA] Kayıttan geri yükleme');
+  check(normalizeCup({ ...cup, updatedAt: Date.now() - CUP.keepMs - 1000 }) === null, '[KUPA] Bayat kupa yüklenmez');
+  check(normalizeCup(null) === null && normalizeCup({ v: 1, length: 4 }) === null && normalizeCup({ ...cup, modes: ['ffa'] }) === null, '[KUPA] Bozuk kupa null');
+  const dirty = normalizeCup({ ...cup, standings: { 'h:X': { name: '<b>', pts: -5 }, 'b:Bot': { pts: 99 } } });
+  check(dirty && dirty.standings['h:X'].pts === 0 && !dirty.standings['b:Bot'], '[KUPA] Puan temizleme');
+
+  // Sim: 3 kişilik tam kupa
+  const g = new GameSim();
+  g.updateSettings({ totalRounds: 2, roundDuration: 45, eventMode: 'off' });
+  g.addHuman('a', 'Ali');
+  check(g.startCup({ length: 3 }).reason === 'humans', '[KUPA] Tek kişiyle kupa yok');
+  g.addHuman('b', 'Bora');
+  g.addHuman('c', 'Can');
+  check(g.startCup({ length: 3 }).ok && g.settings.mode === 'ffa', '[KUPA] Kupa başlar, ilk mod kurulur');
+  check(g.getLobbySnapshot().cup && g.getLobbySnapshot().cup.length === 3, '[KUPA] Lobi paketinde kupa');
+  const modesPlayed = [];
+  for (let m = 0; m < 3; m++) {
+    modesPlayed.push(g.settings.mode);
+    if (g.isTeamMode()) {
+      const act = g.getActiveSlots();
+      const hA = act.filter(s => s.team === 'A' && s.id && !s.isBot).length;
+      const hB = act.filter(s => s.team === 'B' && s.id && !s.isBot).length;
+      check(Math.abs(hA - hB) === 1, `[KUPA] Takım maçında takımlar dengelenmeli (${hA}-${hB})`);
+      check(g.teamPick && g.teamPick.kind === 'balance', '[KUPA] Takım maçı öncesi dengeleme yapılmalı');
+    }
+    g.startMatch();
+    let k = 0;
+    while (g.phase !== 'match_end' && k < 40000) {
+      k++;
+      if (g.phase === 'draft') for (const sl of g.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) g.setPlayerItems(sl.id, g._botPickItems(g.getTeamRole(sl.team)), true);
+      g.step(0.05);
+    }
+    check(g.phase === 'match_end' && g.cup.played === m + 1, `[KUPA] Maç ${m + 1} kupaya işlenmeli`);
+    const snap = g.getStateSnapshot();
+    check(snap.cup && snap.cupGains && Object.keys(snap.cupGains).length === 3, '[KUPA] Maç sonu paketinde puanlar (3 oyuncu)');
+    g.backToLobby();
+  }
+  check(JSON.stringify(modesPlayed) === JSON.stringify(cupModes(3, 3)), `[KUPA] Mod sırası uygulanmalı (${modesPlayed})`);
+  check(g.cup.finished && Boolean(g.cup.champion) && cupTable(g.cup).length === 3, '[KUPA] Sim kupası bitmeli');
+  const modeAfter = g.settings.mode;
+  g.backToLobby();
+  check(g.settings.mode === modeAfter, '[KUPA] Biten kupa modu değiştirmez');
+  // Kupa dışı maç kupaya sayılmaz
+  g.endCup();
+  check(g.cup === null && g.getLobbySnapshot().cup === null, '[KUPA] Kupa kapatma');
+  // Yarıda bırakılan maç sayılmaz
+  const h = new GameSim();
+  h.addHuman('a', 'A'); h.addHuman('b', 'B');
+  h.startCup({ length: 5, rotation: 'keep' });
+  h.startMatch();
+  for (let i = 0; i < 50; i++) h.step(0.05);
+  h.backToLobby();
+  check(h.cup.played === 0, '[KUPA] Yarıda bırakılan maç sayılmaz');
+  // Yeniden yükleme: kaldığı yerden
+  const h2 = new GameSim();
+  h2.addHuman('a', 'A'); h2.addHuman('b', 'B');
+  const saved = JSON.parse(JSON.stringify(newCup({ length: 3, humans: 2 })));
+  saved.played = 1;
+  h2.loadCup(saved);
+  check(h2.cup && h2.cup.played === 1 && h2.settings.mode === cupNextMode(h2.cup), '[KUPA] Yüklenen kupa sıradaki modu kurar');
+  // 1v1 sırası geldi ama 3 kişi var → FFA
+  const h3 = new GameSim();
+  h3.addHuman('a', 'A'); h3.addHuman('b', 'B'); h3.addHuman('c', 'C');
+  h3.loadCup(JSON.parse(JSON.stringify(newCup({ length: 3, humans: 2 }))));
+  check(h3.settings.mode === 'ffa', '[KUPA] Sığmayan 1v1 yerine FFA');
+  // Arayüz
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+  for (const id of ['lobby-cup', 'roam-cup-pill', 'btn-roam-cup', 'match-cup', 'overlay-cup', 'cup-setup', 'cup-body', 'btn-cup-start', 'btn-cup-copy', 'btn-cup-end', 'btn-close-cup']) {
+    check(html.includes(`id="${id}"`) && mainJs.includes(`'${id}'`), `[KUPA] Arayüz öğesi eksik: ${id}`);
+  }
+  check(mainJs.includes("'overlay-cup']"), '[KUPA] Esc kupa penceresini kapatmalı');
+} catch (err) {
+  failures.push(`[KUPA] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

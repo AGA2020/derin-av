@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=14.0';
-import { sfx } from './audio.js?v=14.0';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.0';
-import { GameSim } from './sim.js?v=14.0';
-import { SeaRenderer } from './render.js?v=14.0';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=14.0';
-import { SnapshotInterpolator } from './interp.js?v=14.0';
+} from './data.js?v=14.1';
+import { sfx } from './audio.js?v=14.1';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.1';
+import { GameSim } from './sim.js?v=14.1';
+import { SeaRenderer } from './render.js?v=14.1';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.1';
+import { SnapshotInterpolator } from './interp.js?v=14.1';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=14.0';
+} from './progress.js?v=14.1';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=14.0';
+} from './netstats.js?v=14.1';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,14 +74,15 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=14.0';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.0';
-import { MomentCollector } from './potg.js?v=14.0';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.0';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.0';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.0';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.0';
-import { teamOdds } from './balance.js?v=14.0';
+} from './tutorial.js?v=14.1';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.1';
+import { MomentCollector } from './potg.js?v=14.1';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.1';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.1';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.1';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.1';
+import { teamOdds } from './balance.js?v=14.1';
+import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.1';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -1186,6 +1187,7 @@ function startHostOnline() {
   initNet(true, code);
   createHostSim();
   loadNightForSim();
+  loadCupForSim();
   updateUrlRoom(code);
 
   app.lobbyState = app.sim.getLobbySnapshot();
@@ -2027,6 +2029,7 @@ function renderLobby() {
   });
   renderLobbyRulesSummary(st);
   renderTeamTools(st, isHostLike, isTeamMode, humanCount);
+  renderLobbyCup(st, humanCount);
 
   // 🚪 Sadece online Host, sadece lobi fazında oyuncu atabilir (iki tıklamalı onay)
   const canKick = app.mode === 'host' && st.phase === 'lobby';
@@ -3853,7 +3856,9 @@ function renderMatchEnd(st) {
     const awards = computeMatchAwards(st);
     recordCareerMatch(st, awards);
     saveNightFromSim();
+    saveCupFromSim();
     renderMatchNightLine(st);
+    renderMatchCup(st);
     renderMatchXp(app.lastXpResult);
     applyTutorialXpToPanel();
     setupVictoryStage(st, awards, meKey);
@@ -4237,7 +4242,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=14.0');
+        const mod = await import('./render3d.js?v=14.1');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4843,6 +4848,7 @@ function renderSettingsModal() {
   const s = app.sim.settings;
   document.querySelectorAll('.seg-group').forEach(grp => {
     const key = grp.dataset.setting;
+    if (!key) return; // (🏆 kupa penceresinin kendi seçenekleri var)
     const cur = key === 'eventMode'
       ? String(s.eventMode || (s.roundEvents === false ? 'off' : 'random'))
       : String(s[key]);
@@ -4872,6 +4878,230 @@ function renderSettingsModal() {
     btn.classList.toggle('on', on);
   });
   renderRuleCodeBox();
+}
+
+// ============================================================
+// 🏆 KUPA GECESİ
+// ============================================================
+const CUP_LS_KEY = 'derinav_cup_v1';
+
+function getCup() {
+  if (app.sim) return app.sim.cup;
+  return (app.liveState?.phase === 'match_end' ? app.liveState?.cup : null) || app.lobbyState?.cup || null;
+}
+
+function saveCupFromSim() {
+  if (!app.sim || app.mode !== 'host') return;
+  writeLs(CUP_LS_KEY, JSON.stringify(app.sim.cup || null));
+}
+
+function loadCupForSim() {
+  if (!app.sim || app.mode !== 'host') return;
+  let raw = null;
+  try { raw = JSON.parse(readLs(CUP_LS_KEY) || 'null'); } catch (_) {}
+  app.sim.loadCup(raw);
+  if (app.sim.cup?.finished) app.sim.endCup(); // biten kupa yeni odada açılmaz
+}
+
+const cupModeLabel = (m) => CUP_MODE_LABEL[m] || m;
+const MEDALS = ['🥇', '🥈', '🥉'];
+
+function cupStatusLine(cup) {
+  if (cup.finished) return `👑 KUPA ŞAMPİYONU: ${cup.champion?.name || '?'} (${cup.champion?.pts || 0} puan)`;
+  const nm = cupNextMode(cup);
+  return `🏆 KUPA · Maç ${cup.played + 1}/${cup.length} · ${isFinalNext(cup) ? '🏁 FİNAL ×2 · ' : ''}${cupModeLabel(nm)}`;
+}
+
+function renderLobbyCup(st, humanCount) {
+  const el = $('lobby-cup');
+  const cup = st.cup;
+  const isHost = app.mode === 'host';
+  const pill = $('roam-cup-pill');
+  const rBtn = $('btn-roam-cup');
+  if (rBtn) rBtn.style.display = isHost && (!cup || cup.finished) && st.phase === 'lobby' ? '' : 'none';
+  if (pill) {
+    pill.style.display = cup ? '' : 'none';
+    if (cup) {
+      const lead = cupTable(cup)[0];
+      pill.textContent = cup.finished
+        ? `👑 ${cup.champion?.name || '?'} kupayı aldı!`
+        : `🏆 Maç ${cup.played + 1}/${cup.length}${isFinalNext(cup) ? ' · FİNAL' : ''}${lead && cup.played ? ` · 🥇 ${lead.name} ${lead.pts}` : ''}`;
+      pill.classList.toggle('champ', Boolean(cup.finished));
+    }
+  }
+  if (!cup && !isHost) { el.style.display = 'none'; return; }
+  el.style.display = '';
+  if (!cup) {
+    const can = humanCount >= 2;
+    el.className = 'lobby-cup idle';
+    el.innerHTML = `<button class="btn ghost compact cup-start-btn" data-cup-open ${can ? '' : 'disabled'}>🏆 Kupa Gecesi Başlat${can ? '' : ' (en az 2 oyuncu)'}</button>`;
+  } else {
+    const rows = cupTable(cup).slice(0, 3);
+    el.className = `lobby-cup${cup.finished ? ' champ' : ''}`;
+    el.innerHTML = `
+      <div class="lc-head">${escapeHtmlLite(cupStatusLine(cup))}</div>
+      ${rows.length && cup.played ? `<div class="lc-top">${rows.map((r, i) => `${MEDALS[i]} ${escapeHtmlLite(r.name)} <b>${r.pts}</b>`).join(' · ')}</div>` : '<div class="lc-top">Puanlar ilk maçtan sonra burada.</div>'}
+      <button class="btn-mini" data-cup-open>📋 Kupa Tablosu</button>`;
+  }
+}
+
+function renderCupTable(cup, gains) {
+  const rows = cupTable(cup);
+  if (!rows.length) return '<div class="cup-empty">Henüz puan yok — ilk maçtan sonra tablo dolar.</div>';
+  const meKey = `h:${String(app.myName || '').slice(0, 24)}`;
+  return `
+    <div class="night-table-wrap">
+      <table class="night-table cup-table">
+        <thead><tr><th>#</th><th class="nt-name">Oyuncu</th><th>Puan</th><th>Son</th><th>G</th><th>Bat</th><th>MVP</th></tr></thead>
+        <tbody>${rows.map((r, i) => {
+          const g = gains ? gains[r.key] : null;
+          const last = g ? g.pts : (r.last || 0);
+          return `<tr class="${r.key === meKey ? 'me' : ''}${cup.finished && i === 0 ? ' champ' : ''}">
+            <td>${MEDALS[i] || i + 1}</td>
+            <td class="nt-name">${escapeHtmlLite(r.name)}</td>
+            <td><b>${r.pts}</b></td>
+            <td class="cup-gain">${last ? `+${last}` : '–'}</td>
+            <td>${r.wins}</td><td>${r.sinks}</td><td>${r.mvps}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>`;
+}
+
+function renderCupHistory(cup) {
+  const chips = cup.modes.map((m, i) => {
+    const h = cup.history[i];
+    const fin = i === cup.length - 1;
+    const cls = h ? 'done' : i === cup.played ? 'next' : '';
+    return `<span class="cup-step ${cls}">${fin ? '🏁' : `${i + 1}.`} ${cupModeLabel(h ? h.mode : m)}${h?.winner ? ` <small>→ ${escapeHtmlLite(h.winner)}</small>` : ''}${fin ? ' <small>×2</small>' : ''}</span>`;
+  });
+  return `<div class="cup-steps">${chips.join('')}</div>`;
+}
+
+function cupSetupHumans() {
+  return (app.sim?.slots || []).filter(s => s.id && !s.isBot).length;
+}
+
+function renderCupModal() {
+  const cup = getCup();
+  const isHost = app.mode === 'host' && app.sim?.phase === 'lobby';
+  const setup = isHost && (!cup || cup.finished);
+  $('cup-setup').style.display = setup ? '' : 'none';
+  if (setup) {
+    const cs = app.cupSetup || (app.cupSetup = { length: 3, rotation: 'mix' });
+    document.querySelectorAll('[data-cup] .seg-btn').forEach(b => {
+      const key = b.parentElement.dataset.cup;
+      b.classList.toggle('active', String(cs[key]) === b.dataset.val);
+    });
+    const humans = cupSetupHumans();
+    const modes = cupModes(humans, cs.length, cs.rotation, app.sim.settings.mode);
+    $('cup-preview').innerHTML = modes.map((m, i) => `<span class="cup-step">${i === modes.length - 1 ? '🏁' : `${i + 1}.`} ${cupModeLabel(m)}${i === modes.length - 1 ? ' <small>×2</small>' : ''}</span>`).join('<span class="cup-arrow">→</span>');
+  }
+  $('cup-body').innerHTML = cup
+    ? `${cup.finished ? `<div class="cup-champ">👑 KUPA ŞAMPİYONU<b>${escapeHtmlLite(cup.champion?.name || '?')}</b><small>${cup.champion?.pts || 0} puan</small></div>` : `<div class="cup-status">${escapeHtmlLite(cupStatusLine(cup))}</div>`}
+       ${renderCupHistory(cup)}
+       ${renderCupTable(cup)}`
+    : '';
+  const humans = cupSetupHumans();
+  const startBtn = $('btn-cup-start');
+  startBtn.style.display = setup ? '' : 'none';
+  startBtn.disabled = humans < 2;
+  startBtn.textContent = humans < 2 ? '🏆 En az 2 oyuncu gerekli' : (cup?.finished ? '🏆 Yeni Kupa Başlat' : '🏆 Kupayı Başlat');
+  $('btn-cup-copy').style.display = cup && cup.played ? '' : 'none';
+  const endBtn = $('btn-cup-end');
+  endBtn.style.display = isHost && cup ? '' : 'none';
+  endBtn.dataset.armed = '';
+  endBtn.textContent = cup?.finished ? '✕ Kupayı Kapat' : '✕ Kupayı Bitir';
+}
+
+function openCupModal() {
+  renderCupModal();
+  $('overlay-cup').classList.add('active');
+  sfx.play('ui');
+}
+
+function startCupFromModal() {
+  if (!app.sim || app.mode !== 'host') return;
+  const cs = app.cupSetup || { length: 3, rotation: 'mix' };
+  const res = app.sim.startCup(cs);
+  if (!res.ok) {
+    showToast(res.reason === 'humans' ? '🏆 Kupa için lobide en az 2 gerçek oyuncu olmalı.' : '🏆 Kupa sadece lobide başlatılabilir.');
+    sfx.play('empty');
+    return;
+  }
+  saveCupFromSim();
+  broadcastLobby();
+  renderLobby();
+  $('overlay-cup').classList.remove('active');
+  showToast(`🏆 Kupa başladı! ${app.sim.cup.length} maç · Maç 1: ${cupModeLabel(app.sim.settings.mode)}`);
+  sfx.play('ui');
+}
+
+function endCupFromModal() {
+  const btn = $('btn-cup-end');
+  const cup = app.sim?.cup;
+  if (!cup) return;
+  if (!cup.finished && btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = '⚠️ Emin misin? Tekrar bas';
+    clearTimeout(btn._t);
+    btn._t = setTimeout(() => { btn.dataset.armed = ''; btn.textContent = '✕ Kupayı Bitir'; }, 3500);
+    return;
+  }
+  app.sim.endCup();
+  saveCupFromSim();
+  broadcastLobby();
+  renderLobby();
+  $('overlay-cup').classList.remove('active');
+  showToast(cup.finished ? '🏆 Kupa kapatıldı.' : '🏆 Kupa iptal edildi.');
+  sfx.play('ui');
+}
+
+async function copyCupToClipboard() {
+  const txt = cupDiscordText(getCup());
+  if (!txt) return;
+  const ok = await copyText(txt);
+  showToast(ok ? '📋 Kupa tablosu kopyalandı — Discord kanalına yapıştır!' : 'Kopyalanamadı (tarayıcı izin vermedi)');
+}
+
+// Maç sonu ekranı: bu maçta kim kaç puan aldı + (son maçsa) şampiyon
+function renderMatchCup(st) {
+  const el = $('match-cup');
+  if (!el) return;
+  const cup = st.cup || app.sim?.cup || null;
+  if (!cup || app.tutorial || !cup.played) { el.style.display = 'none'; return; }
+  const gains = st.cupGains || app.sim?.lastCupGains || null;
+  const lastH = cup.history[cup.history.length - 1];
+  el.className = `match-cup${cup.finished ? ' champ' : ''}`;
+  el.innerHTML = `
+    ${cup.finished
+      ? `<div class="cup-champ">👑 KUPA ŞAMPİYONU<b>${escapeHtmlLite(cup.champion?.name || '?')}</b><small>${cup.length} maçta ${cup.champion?.pts || 0} puan</small></div>`
+      : `<div class="mc-head">🏆 KUPA · Maç ${cup.played}/${cup.length}${lastH?.final ? ' · 🏁 FİNAL (×2)' : ''} bitti · Sıradaki: ${isFinalNext(cup) ? '🏁 FİNAL ×2 · ' : ''}${cupModeLabel(cupNextMode(cup))}</div>`}
+    ${renderCupTable(cup, gains)}
+    <div class="mc-actions"><button class="btn-mini primary" data-cup-copy>📋 Discord'a Kopyala</button></div>`;
+  el.style.display = '';
+  el.querySelector('[data-cup-copy]').onclick = () => { sfx.play('ui'); copyCupToClipboard(); };
+  if (cup.finished) sfx.play('win');
+}
+
+function initCupUI() {
+  document.querySelectorAll('[data-cup] .seg-btn').forEach(b => {
+    b.onclick = () => {
+      const key = b.parentElement.dataset.cup;
+      app.cupSetup = app.cupSetup || { length: 3, rotation: 'mix' };
+      app.cupSetup[key] = key === 'length' ? Number(b.dataset.val) : b.dataset.val;
+      renderCupModal();
+      sfx.play('ui');
+    };
+  });
+  $('btn-cup-start').onclick = startCupFromModal;
+  $('btn-cup-end').onclick = endCupFromModal;
+  $('btn-cup-copy').onclick = () => { sfx.play('ui'); copyCupToClipboard(); };
+  $('btn-close-cup').onclick = () => $('overlay-cup').classList.remove('active');
+  $('overlay-cup').onclick = (e) => { if (e.target === $('overlay-cup')) $('overlay-cup').classList.remove('active'); };
+  $('lobby-cup').addEventListener('click', (e) => { if (e.target.closest('[data-cup-open]')) openCupModal(); });
+  $('roam-cup-pill').onclick = openCupModal;
+  if ($('btn-roam-cup')) $('btn-roam-cup').onclick = openCupModal;
 }
 
 // ============================================================
@@ -5274,6 +5504,7 @@ function init() {
   };
 
   initRuleCodeUI();
+  initCupUI();
   $('btn-balance-teams').onclick = () => doBalanceTeams('balance');
   $('btn-shuffle-teams').onclick = () => doBalanceTeams('shuffle');
   if ($('btn-roam-balance')) $('btn-roam-balance').onclick = () => doBalanceTeams('balance');
@@ -5322,6 +5553,7 @@ function init() {
 
   document.querySelectorAll('.seg-group').forEach(grp => {
     const key = grp.dataset.setting;
+    if (!key) return; // (🏆 kupa penceresinin kendi seçenekleri var)
     grp.querySelectorAll('.seg-btn').forEach(btn => {
       btn.onclick = () => {
         if (!app.sim) return;
@@ -5596,7 +5828,7 @@ function init() {
   if ($('btn-roam-space')) $('btn-roam-space').onclick = () => useSpace();
   if ($('btn-roam-dive')) $('btn-roam-dive').onclick = () => useDive();
 
-  const INFO_MODALS = ['overlay-guide', 'overlay-settings', 'overlay-career', 'overlay-admin', 'overlay-changelog', 'overlay-daily', 'overlay-night'];
+  const INFO_MODALS = ['overlay-guide', 'overlay-settings', 'overlay-career', 'overlay-admin', 'overlay-changelog', 'overlay-daily', 'overlay-night', 'overlay-cup'];
   const isInfoModalOpen = () => INFO_MODALS.some(id => $(id)?.classList.contains('active'));
 
   window.addEventListener('keydown', (e) => {
