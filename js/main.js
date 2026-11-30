@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=13.4';
-import { sfx } from './audio.js?v=13.4';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.4';
-import { GameSim } from './sim.js?v=13.4';
-import { SeaRenderer } from './render.js?v=13.4';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.4';
-import { SnapshotInterpolator } from './interp.js?v=13.4';
+} from './data.js?v=13.5';
+import { sfx } from './audio.js?v=13.5';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.5';
+import { GameSim } from './sim.js?v=13.5';
+import { SeaRenderer } from './render.js?v=13.5';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.5';
+import { SnapshotInterpolator } from './interp.js?v=13.5';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=13.4';
+} from './progress.js?v=13.5';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.4';
+} from './netstats.js?v=13.5';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,8 +74,9 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=13.4';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.4';
+} from './tutorial.js?v=13.5';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.5';
+import { MomentCollector } from './potg.js?v=13.5';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -188,6 +189,9 @@ const app = {
   tipCheckAt: 0,
   kcRec: new KillcamRecorder(), // 🎥 son ~6 sn'lik oyun paketleri
   kc: null, // aktif killcam tekrarı { player, totalMs, elapsed }
+  potgCol: new MomentCollector(), // 🏆 Maçın Anı klipleri
+  potg: null, // aktif Maçın Anı tekrarı { player, totalMs, elapsed, pick }
+  potgAutoKey: '', // bu maç sonu için otomatik tekrar gösterildi mi
   kcPendingAt: 0,
   kcPrevAlive: null,
   kcEnabled: true
@@ -1534,6 +1538,9 @@ function leaveRoom() {
   app.kcRec.reset();
   app.kcPendingAt = 0;
   app.kcPrevAlive = null;
+  stopPotg(false);
+  app.potgCol.reset();
+  app.potgAutoKey = '';
   $('overlay-invite').classList.remove('active');
   updateUrlRoom(null);
   setScreen('home');
@@ -1702,6 +1709,7 @@ function handleClientReceive(msg) {
       app.liveState = msg.data;
       interp.push(msg.data, performance.now());
       app.kcRec.record(msg.data); // 🎥 killcam tamponu
+      app.potgCol.record(msg.data); // 🏆 Maçın Anı
       if (app.liveState.phase === 'lobby') {
         reconcileClientPrediction(app.liveState);
         updateLobbyRoamHud(app.liveState);
@@ -1880,6 +1888,7 @@ function broadcastState() {
   const snapT1 = performance.now();
   app.liveState.ts = Math.round(snapT1); // misafir interpolasyonu için host zaman damgası
   app.kcRec.record(app.liveState); // 🎥 killcam tamponu
+  app.potgCol.record(app.liveState); // 🏆 Maçın Anı
   perf.snapshotMs = perf.snapshotMs * 0.9 + (snapT1 - snapT0) * 0.1;
   app.hostStateDirty = false;
   if (app.mode === 'host' && app.net?.connected) {
@@ -1904,12 +1913,13 @@ function syncPhaseScreens(phase) {
     $('overlay-match').classList.remove('active');
   } else {
     setScreen('game');
+    if (phase === 'match_end' && app.liveState) maybeAutoPotg(app.liveState);
     $('overlay-draft').classList.toggle('active', phase === 'draft');
     $('overlay-intro').classList.toggle('active', phase === 'intro');
     // 🎬 Son Vuruş Slow-Mo (0.95s) boyunca tur sonu penceresini gizle ki yavaş çekim görünsün!
     // 🎥 Killcam sürerken tur sonu penceresi bekler (tekrar bitince açılır)
     $('overlay-round').classList.toggle('active', phase === 'round_end' && !app.liveState?.slowMo && !app.kc);
-    $('overlay-match').classList.toggle('active', phase === 'match_end');
+    $('overlay-match').classList.toggle('active', phase === 'match_end' && !app.potg); // 🏆 tekrar bitince açılır
     if (phase !== 'playing') {
       sfx.setMusicIntensity('off');
       $('death-recap-card')?.classList.remove('show');
@@ -3321,11 +3331,118 @@ function applyStageLayout() {
   }
 }
 
+function matchEndKey(st) {
+  return `${st.mode}_${st.round}_${st.scores?.A}_${st.scores?.B}_${st.matchWinnerTeam}_${st.matchWinnerName}`;
+}
+
+// ============================================================
+// 🏆 MAÇIN ANI — maç sonunda maçın en iyi anı, kahramanın gözünden yavaş çekim
+// ============================================================
+
+function setPotgEnabled(on, silent = false) {
+  app.potgEnabled = Boolean(on);
+  writeLs('derinav_potg_v1', app.potgEnabled ? '1' : '0');
+  syncTpsOptsPanel();
+  if (!silent) showToast(app.potgEnabled ? '🏆 Maçın Anı açıldı — maç sonunda otomatik oynar' : '🏆 Maçın Anı otomatik oynamayacak (sonuç ekranından izleyebilirsin)');
+}
+
+function potgPick(st) {
+  return app.potgCol.pick(st?.potg || null);
+}
+
+function startPotg(st) {
+  const pick = potgPick(st);
+  const player = app.potgCol.makePlayer(pick, app.myId);
+  if (!player) return false;
+  stopKillcam();
+  app.potg = { player, pick, totalMs: player.totalRealMs(), elapsed: 0, hold: 0 };
+  const m = pick.m;
+  const isMe = m.pid === app.myId;
+  const who = isMe ? '<span class="kc-pov">⭐ SENİN ANIN!</span>' : `<span class="kc-pov">👁️ ${escapeHtmlLite(m.name || '')} GÖZÜNDEN</span>`;
+  $('potg-title').innerHTML = `<b>${escapeHtmlLite(m.title || 'MAÇIN ANI')}</b> ${who}`;
+  $('potg-sub').textContent = `${m.sub || ''}${m.round ? ` · Tur ${m.round}` : ''}`;
+  $('potg-fill').style.width = '0%';
+  $('potg').classList.add('show');
+  $('potg').classList.toggle('mine', isMe);
+  document.body.classList.add('potg-on');
+  $('overlay-match').classList.remove('active');
+  sfx.play('round_start');
+  return true;
+}
+
+function stopPotg(resync = true) {
+  if (!app.potg) return;
+  app.potg = null;
+  $('potg')?.classList.remove('show');
+  document.body.classList.remove('potg-on');
+  if (resync && app.liveState?.phase === 'match_end' && $('screen-game').classList.contains('active')) syncPhaseScreens('match_end');
+}
+
+function updatePotg(now, dtMs) {
+  const st = app.liveState;
+  if (app.potg) {
+    if (!st || st.phase !== 'match_end' || !$('screen-game').classList.contains('active')) {
+      stopPotg(false);
+      return;
+    }
+    const pl = app.potg.player;
+    if (pl.step(dtMs)) sfx.play('sink');
+    app.potg.elapsed += dtMs;
+    $('potg-fill').style.width = `${Math.round(Math.min(1, app.potg.elapsed / Math.max(1, app.potg.totalMs)) * 100)}%`;
+    $('potg').classList.toggle('slow', !pl.done && pl.rateAt(pl.t) < 1);
+    if (pl.done) {
+      app.potg.hold += dtMs; // son kare kısa bir an donar
+      if (app.potg.hold > 700) stopPotg();
+    }
+    return;
+  }
+  maybeAutoPotg(st);
+}
+
+// Maç sonu ilk kez görüldüğünde (eğitim maçı hariç) otomatik oynat — sonuç ekranı açılmadan önce
+function maybeAutoPotg(st) {
+  if (app.potg || st?.phase !== 'match_end' || !st.matchStats || !$('screen-game').classList.contains('active')) return;
+  const key = matchEndKey(st);
+  if (app.potgAutoKey === key) return;
+  app.potgAutoKey = key;
+  if (app.potgEnabled && !app.tutorial) startPotg(st);
+}
+
+function renderMatchPotgCard(st) {
+  const el = $('match-potg');
+  if (!el) return;
+  const pick = potgPick(st);
+  const key = pick ? `${pick.m.id}_${pick.m.title}` : 'none';
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  if (!pick) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  const m = pick.m;
+  el.innerHTML = `
+    <div class="mp-text">
+      <span class="mp-badge">🏆 MAÇIN ANI</span>
+      <b>${escapeHtmlLite(m.title || '')}</b>
+      <small>${escapeHtmlLite(m.sub || '')}${m.round ? ` · Tur ${m.round}` : ''}</small>
+    </div>
+    <button class="btn-mini primary" data-potg-replay>▶ İzle</button>
+  `;
+  el.style.display = '';
+  el.querySelector('[data-potg-replay]').onclick = () => {
+    sfx.play('ui');
+    if (app.stageOnly) { app.stageOnly = false; applyStageLayout(); }
+    startPotg(app.liveState);
+  };
+}
+
 function renderMatchEnd(st) {
   // Maç sonu ilk anda eski (tur sonu) anlık görüntüyle gelebilir — kesin sonuç (matchStats) gelene kadar bekle,
   // yoksa kariyer & XP aynı maçı iki kez sayar.
   if (st.phase !== 'match_end' || !st.matchStats) return;
-  const meKey = `${st.mode}_${st.round}_${st.scores?.A}_${st.scores?.B}_${st.matchWinnerTeam}_${st.matchWinnerName}`;
+  const meKey = matchEndKey(st);
+  renderMatchPotgCard(st);
   setIfChanged('matchEnd', meKey, () => {
     const isSolo = st.mode === 'ffa' || st.mode === 'crown';
     if (isSolo) {
@@ -3614,6 +3731,11 @@ function syncTpsOptsPanel() {
     kcBtn.classList.toggle('on', app.kcEnabled);
     kcBtn.textContent = app.kcEnabled ? '✅ Açık' : '⛔ Kapalı';
   }
+  const pgBtn = $('tps-potg');
+  if (pgBtn) {
+    pgBtn.classList.toggle('on', app.potgEnabled);
+    pgBtn.textContent = app.potgEnabled ? '✅ Açık' : '⛔ Kapalı';
+  }
 }
 
 function toggleTpsOptsPanel(force) {
@@ -3653,6 +3775,8 @@ function bindTpsOptsPanel() {
   });
   const kcBtn = $('tps-killcam');
   if (kcBtn) kcBtn.onclick = () => { sfx.play('ui'); setKillcamEnabled(!app.kcEnabled); };
+  const pgBtn = $('tps-potg');
+  if (pgBtn) pgBtn.onclick = () => { sfx.play('ui'); setPotgEnabled(!app.potgEnabled); };
   const close = $('btn-tps-opts-close');
   if (close) close.onclick = () => toggleTpsOptsPanel(false);
   syncTpsOptsPanel();
@@ -3715,7 +3839,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.4');
+        const mod = await import('./render3d.js?v=13.5');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4129,6 +4253,7 @@ function renderLoop(now) {
   if (app.tutorial) stepTutorial(dt);
   maybeShowTip(app.liveState, now);
   updateKillcam(now, frameGapMs);
+  updatePotg(now, frameGapMs);
 
   // 🔌 Host bağlantı kopması kontrolü (9.5 sn hiç paket gelmezse bekletmeden çık!)
   if (app.mode === 'client' && (app.lobbyState || app.liveState) && app.lastHostPacketAt > 0 && now - app.lastHostPacketAt > 9500) {
@@ -4211,7 +4336,11 @@ function renderLoop(now) {
     }
   } else if ($('screen-game').classList.contains('active')) {
     const gamePhase = app.lobbyState?.phase === 'draft' ? 'draft' : (app.liveState?.phase || app.lobbyState?.phase);
-    if ((gamePhase === 'draft' || gamePhase === 'intro') && app.viewMode === '3d' && app.renderer3d) {
+    const potgView = app.potg && activeR ? app.potg.player.view() : null;
+    if (potgView) {
+      // 🏆 Maçın Anı: kamera anın kahramanını izler (kayıttan)
+      activeR.render(potgView, app.potg.player.viewerId, dt, NaN, null, null, null);
+    } else if ((gamePhase === 'draft' || gamePhase === 'intro') && app.viewMode === '3d' && app.renderer3d) {
       const flyMapIdx = gamePhase === 'draft'
         ? (app.lobbyState?.mapIndex ?? app.liveState?.mapIndex ?? 0)
         : (app.liveState?.mapIndex ?? app.lobbyState?.mapIndex ?? 0);
@@ -4463,6 +4592,8 @@ function init() {
   $('btn-tutorial').onclick = startTutorial;
   $('btn-tutorial-cta').onclick = startTutorial;
   app.kcEnabled = readLs('derinav_killcam_v1') !== '0';
+  app.potgEnabled = readLs('derinav_potg_v1') !== '0';
+  $('btn-potg-skip').onclick = () => { sfx.play('ui'); stopPotg(); };
   $('btn-kc-skip').onclick = () => { sfx.play('ui'); stopKillcam(); };
   $('btn-kc-off').onclick = () => { sfx.play('ui'); setKillcamEnabled(false); };
   $('tutorial-panel').addEventListener('click', (e) => {
@@ -4863,6 +4994,12 @@ function init() {
     if (app.kc && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
       e.preventDefault();
       stopKillcam();
+      return;
+    }
+    // 🏆 Maçın Anı: SPACE / ESC / ENTER sonuçlara geçer
+    if (app.potg && (e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) {
+      e.preventDefault();
+      stopPotg();
       return;
     }
     if (e.code === 'Escape') {

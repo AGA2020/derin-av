@@ -69,6 +69,7 @@ import {
   claimTutorialReward
 } from '../js/tutorial.js';
 import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from '../js/killcam.js';
+import { MomentCollector, POTG, tsAtMatchTime } from '../js/potg.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
@@ -111,7 +112,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -2642,6 +2643,172 @@ try {
   check(normalizeProgress({ weekly: { week: wk, eventId: 'baska', quests: [] } }, day).weekly.eventId === evNow.id, '[ETKİNLİK] Bozuk haftalık kayıt yenilenmeli');
 } catch (err) {
   failures.push(`[ETKİNLİK] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 19. 🏆 MAÇIN ANI
+// ============================================================
+console.log('=== 19: Maçın Anı ===');
+try {
+  const toPlaying = (g) => {
+    for (let i = 0; i < 600 && g.phase !== 'playing'; i++) {
+      for (const sl of g.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) g.setPlayerItems(sl.id, g._botPickItems(g.getTeamRole(sl.team)), true);
+      g.step(0.05);
+    }
+  };
+  const ps = new GameSim();
+  ps.updateSettings({ mode: 'ffa', totalRounds: 2, eventMode: 'off', roundDuration: 120 });
+  ps.addHuman('me', 'Kahraman');
+  ps.startMatch();
+  toPlaying(ps);
+  check(ps.phase === 'playing' && ps.players.length >= 4, `[POTG] FFA turu en az 4 oyuncuyla başlamalı (${ps.players.length})`);
+  const col = new MomentCollector();
+  let clock = 50000;
+  const kc = new KillcamRecorder();
+  const tick = (sec, freeze = true) => {
+    for (let t = 0; t < sec; t += 0.033) {
+      if (freeze) for (const p of ps.players) { p.vx = 0; p.vy = 0; p.stunTimer = 1; } // botlar kendi aralarında batırmasın
+      ps.step(0.033);
+      clock += 33;
+      const snap = ps.getStateSnapshot();
+      snap.ts = clock;
+      col.record(snap);
+      kc.record(snap);
+    }
+  };
+  tick(3.5);
+  check(Number.isFinite(ps.getStateSnapshot().mt) && Array.isArray(ps.getStateSnapshot().moments), '[POTG] Pakette mt ve moments olmalı');
+  const me = ps.players.find(p => p.id === 'me');
+  const foes = ps.players.filter(p => p.id !== 'me');
+  // Kahraman 1.5 sn arayla iki rakibi batırır → tek "ÇİFTE BATIRMA" anı
+  foes[0].shield = 0;
+  ps._applyDamage(foes[0], 9999, 'me', 0, 0, 'Korsan Tabancası');
+  const kill1Clock = clock + 33;
+  const kill1Mt = Math.round(ps.matchTime * 1000);
+  tick(1.5);
+  foes[1].shield = 0;
+  ps._applyDamage(foes[1], 9999, 'me', 0, 0, 'Barut Fıçısı');
+  tick(0.5);
+  const snapM = ps.getStateSnapshot().moments;
+  const chain = snapM.find(m => m.pid === 'me');
+  check(snapM.length === 1 && chain && chain.kills === 2 && chain.ks.length === 2, `[POTG] İki batırma tek anda birleşmeli (${JSON.stringify(snapM.map(m => [m.title, m.kills]))})`);
+  check(chain && /ÇİFTE/.test(chain.title) && chain.score >= 100 + 100 + 120 + 60 && chain.w === Math.round(chain.score * 1.15), `[POTG] Çifte batırma puanı + fıçı bonusu + oyuncu ağırlığı (${chain?.score}/${chain?.w})`);
+  check(chain && chain.sub.includes(foes[0].name) && chain.sub.includes(foes[1].name), '[POTG] Açıklamada iki kurban olmalı');
+  check(Math.abs(tsAtMatchTime(kc.buf, kill1Mt) - kill1Clock) <= 40, `[POTG] An süresi paket zamanına çevrilmeli (${tsAtMatchTime(kc.buf, kill1Mt)} / ${kill1Clock})`);
+  check(!col.clips.has(chain.id), '[POTG] Seri bitmeden klip kesilmemeli');
+  // Seri penceresi dışında bir bot başka bir botu batırır → ayrı (daha zayıf) an
+  tick(5.5);
+  check(col.clips.has(chain.id), '[POTG] Seri bitince klip kesilmeli');
+  foes[2].shield = 0;
+  ps._applyDamage(foes[2], 9999, foes[3] ? foes[3].id : 'me', 0, 0, 'Korsan Tabancası');
+  tick(5.5);
+  check(ps.moments.length === 2 && ps.bestMoment().id === chain.id, '[POTG] En iyi an çifte batırma olmalı');
+  check(col.clips.size === 2, `[POTG] İki anın da klibi olmalı (${col.clips.size})`);
+  const c = col.clips.get(chain.id);
+  check(c.focusTs.length === 2 && Math.abs(c.focusTs[0] - kill1Clock) <= 40 && c.clip[0].ts <= kill1Clock - POTG.preMs + 40, '[POTG] Klip ilk batırmadan önce başlamalı, iki odak noktası olmalı');
+  check(c.clip[c.clip.length - 1].ts >= c.focusTs[1] + POTG.postMs - 40, '[POTG] Klip son batırmadan sonra devam etmeli');
+  // Oynatma: kahramanın gözünden, iki yavaş çekim
+  const pick = col.pick({ id: chain.id, title: chain.title });
+  check(pick && pick.m.id === chain.id, '[POTG] Kurucunun seçtiği an bulunmalı');
+  const pl = col.makePlayer(pick, 'izleyici');
+  check(pl && pl.viewerId === 'me', '[POTG] Kamera anın kahramanını izlemeli');
+  check(pl.rateAt(c.focusTs[0]) === POTG.slowCfg.rate && pl.rateAt(c.focusTs[1]) === POTG.slowCfg.rate && pl.rateAt(c.clip[0].ts) === 1, '[POTG] Her batırmada yavaş çekim');
+  let cross = 0;
+  let fr = 0;
+  let okPos = true;
+  while (!pl.done && fr < 3000) {
+    if (pl.step(16)) cross++;
+    const v = pl.view();
+    if (!v || v.players.some(p => !Number.isFinite(p.x))) okPos = false;
+    fr++;
+  }
+  check(pl.done && cross === 2 && okPos, `[POTG] Tekrar bitmeli, iki an geçilmeli (${cross})`);
+  check(fr * 16 > (c.clip[c.clip.length - 1].ts - c.clip[0].ts) + 500 && fr * 16 < 14000, `[POTG] Tekrar süresi makul (${fr * 16} ms)`);
+  check(col.pick({ id: 99999 })?.m.id === chain.id && col.pick(null)?.m.id === chain.id, '[POTG] Seçilen an yoksa elimizdeki en iyi an');
+  // Maç sonu paketi en iyi anı taşır; maç sonu klipleri silmez; lobi / yeni maç siler
+  const realPhase = ps.phase;
+  ps.phase = 'match_end';
+  const endSnap = ps.getStateSnapshot();
+  ps.phase = realPhase;
+  check(endSnap.potg?.id === chain.id && endSnap.moments.length === 0, '[POTG] Maç sonu paketinde en iyi an olmalı');
+  col.record({ ...endSnap, ts: clock + 100 });
+  check(col.clips.size === 2, '[POTG] Maç sonu klipleri silmemeli');
+  col.record({ phase: 'draft', round: 1, ts: clock + 200, players: [] });
+  check(col.clips.size === 0 && col.pick(null) === null, '[POTG] Yeni maçta eski anlar silinmeli');
+  check(new MomentCollector().makePlayer(null, 'x') === null, '[POTG] An yoksa oynatıcı yok');
+
+  // Sade batırma turu bitirirse başlık değişir
+  const tb = new GameSim();
+  tb.phase = 'playing';
+  tb._momentSink({ id: 'x', name: 'X', team: 'A', alive: true, hp: 100, maxHp: 100 }, { name: 'Y', x: 0, y: 0 }, '', false, false);
+  tb._endRound('ffa', 'x', 'test', 'X');
+  check(tb.moments[0]?.title === '🏁 TURU BİTİREN VURUŞ' && tb.moments[0].score === 170, `[POTG] Sade batırma turu bitirince başlık (${tb.moments[0]?.title})`);
+
+  // Lobide (ısınma) batırma anı yok
+  const ls2 = new GameSim();
+  ls2.addHuman('a', 'A');
+  ls2._momentSink(ls2.players[0] || { id: 'a', name: 'A' }, { name: 'B' }, '', false, false);
+  check(ls2.moments.length === 0, '[POTG] Oyun dışında an kaydedilmemeli');
+
+  // Turu bitiren an: ekstra puan + tur sonu ağır çekimi klipte
+  const d = new GameSim();
+  d.updateSettings({ mode: '1v1', totalRounds: 3, eventMode: 'off', roundDuration: 120 });
+  d.addHuman('me', 'Kahraman');
+  d.startMatch();
+  toPlaying(d);
+  const dc = new MomentCollector();
+  let dclk = 90000;
+  const dtick = (sec) => {
+    for (let t = 0; t < sec; t += 0.033) {
+      d.step(0.033);
+      dclk += 33;
+      const sn = d.getStateSnapshot();
+      sn.ts = dclk;
+      dc.record(sn);
+    }
+  };
+  dtick(4);
+  const opp = d.players.find(p => p.id !== 'me');
+  opp.shield = 0;
+  if (d.players.find(p => p.id === 'me').alive && opp.alive) d._applyDamage(opp, 9999, 'me', 0, 0, 'Sürpriz Çıkış');
+  dtick(0.2);
+  const lastM = d.moments[d.moments.length - 1];
+  check(d.phase === 'round_end' && lastM && lastM.decider && /TURU BİTİRDİ/.test(lastM.title) && lastM.score >= 100 + 70 + 70, `[POTG] Turu bitiren an bonus almalı (${d.phase} ${lastM?.title} ${lastM?.score})`);
+  dtick(2.5);
+  const dClip = dc.clips.get(lastM?.id);
+  check(dClip && dClip.clip.some(e => e.state.phase === 'round_end'), '[POTG] Tur bitiren anın klibi tur sonu karelerini içermeli');
+  dtick(6);
+  check(d.phase !== 'round_end' && dc.clips.has(lastM?.id), `[POTG] Sonraki tura geçince klip korunmalı (${d.phase})`);
+
+  // Tam bot maçı: maç sonu an = en iyi an, istemcide klibi var
+  const fm = new GameSim();
+  fm.updateSettings({ mode: 'ffa', totalRounds: 2, eventMode: 'off', roundDuration: 50, botLevel: 'hard' });
+  fm.addHuman('me', 'Ben');
+  fm.startMatch();
+  const fc = new MomentCollector();
+  let fclk = 1000;
+  let n = 0;
+  while (fm.phase !== 'match_end' && n < 20000) {
+    n++;
+    if (fm.phase === 'draft') for (const sl of fm.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) fm.setPlayerItems(sl.id, fm._botPickItems('ffa'), true);
+    fm.step(0.033);
+    fclk += 33;
+    if (n % 2 === 0) {
+      const sn = fm.getStateSnapshot();
+      sn.ts = fclk;
+      fc.record(sn);
+    }
+  }
+  const fs = fm.getStateSnapshot();
+  fs.ts = fclk + 33;
+  fc.record(fs);
+  check(fm.phase === 'match_end' && fm.moments.length > 0, `[POTG] Bot maçında an olmalı (${fm.moments.length})`);
+  check(fs.potg && fs.potg.id === fm.bestMoment().id && fm.moments.every(m => m.w <= fs.potg.w), '[POTG] Maç sonu anı en yüksek puanlı an olmalı');
+  const fp = fc.pick(fs.potg);
+  check(fp && fp.m.id === fs.potg.id && fc.clips.size <= POTG.maxClips, `[POTG] 15 Hz paketle bile seçilen anın klibi olmalı (${fc.clips.size} klip)`);
+  check(fp && fc.makePlayer(fp, 'me') !== null, '[POTG] Seçilen an oynatılabilmeli');
+} catch (err) {
+  failures.push(`[POTG] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

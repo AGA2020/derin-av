@@ -3,7 +3,7 @@
 // Batınca tampon kesilir ve ölüm anı yavaş çekimle, ara değerlenerek yeniden oynatılır.
 // Saf mantık: DOM / renderer yok → Node testlerinde de çalışır.
 
-import { makeEntry, blendEntries } from './interp.js?v=13.4';
+import { makeEntry, blendEntries } from './interp.js?v=13.5';
 
 export const KILLCAM = {
   keepMs: 6500, // tamponda tutulan süre
@@ -18,8 +18,9 @@ export const KILLCAM = {
 };
 
 export class KillcamRecorder {
-  constructor(keepMs = KILLCAM.keepMs) {
+  constructor(keepMs = KILLCAM.keepMs, phases = ['playing']) {
     this.keepMs = keepMs;
+    this.phases = phases;
     this.buf = [];
   }
 
@@ -30,7 +31,7 @@ export class KillcamRecorder {
   // Sadece oyun sırasındaki paketler tutulur; tur değişince tampon sıfırlanır.
   record(state) {
     if (!state || !Number.isFinite(state.ts)) return;
-    if (state.phase !== 'playing') {
+    if (!this.phases.includes(state.phase)) {
       if (this.buf.length) this.buf = [];
       return;
     }
@@ -63,11 +64,15 @@ export class KillcamRecorder {
 
 // Tekrar oynatıcı: sanal saat (paket zaman damgası, ms) ölüm anı çevresinde yavaşlar.
 export class KillcamPlayer {
-  constructor(clip, { myId, deathTs, slow = true }) {
+  // Seçenekler: viewerId (kamerayı zorla), focusTs (yavaş çekim anları; varsayılan ölüm anı),
+  // slowCfg { before, after, rate } (varsayılan KILLCAM ayarları)
+  constructor(clip, { myId, deathTs, slow = true, viewerId = null, focusTs = null, slowCfg = null }) {
     this.clip = clip;
     this.myId = myId;
     this.deathTs = deathTs;
     this.slow = slow;
+    this.focusTs = (focusTs && focusTs.length ? focusTs : [deathTs]).filter(Number.isFinite);
+    this.slowCfg = slowCfg || { before: KILLCAM.slowBeforeMs, after: KILLCAM.slowAfterMs, rate: KILLCAM.slowRate };
     this.t = clip.length ? clip[0].ts : 0;
     this.startTs = this.t;
     this.endTs = clip.length ? clip[clip.length - 1].ts : 0;
@@ -79,13 +84,15 @@ export class KillcamPlayer {
     const rec = meAtDeath?.deathRecap || null;
     this.recap = rec;
     // Kamera katili izler; katil yoksa (fırtına, Kraken, tsunami...) ya da tekrarda yoksa kendi tekneni
-    const killerId = rec?.killerId || null;
+    const killerId = viewerId || rec?.killerId || null;
     this.viewerId = killerId && clip.some(e => e.players.has(killerId)) ? killerId : myId;
   }
 
   rateAt(ts) {
     if (!this.slow) return 1;
-    return ts >= this.deathTs - KILLCAM.slowBeforeMs && ts <= this.deathTs + KILLCAM.slowAfterMs ? KILLCAM.slowRate : 1;
+    const c = this.slowCfg;
+    for (const f of this.focusTs) if (ts >= f - c.before && ts <= f + c.after) return c.rate;
+    return 1;
   }
 
   // Gerçek süre (ms) kadar ilerle. Ölüm anı geçildiği karede true döner (ses vb. için).
@@ -97,8 +104,9 @@ export class KillcamPlayer {
       this.t = this.endTs;
       this.done = true;
     }
-    const crossed = !this.deathPassed && before < this.deathTs && this.t >= this.deathTs;
-    if (crossed) this.deathPassed = true;
+    // Bir odak anı (ölüm / batırma) bu karede geçildiyse true (ses vb. için)
+    const crossed = this.focusTs.some(f => before < f && this.t >= f);
+    if (crossed && this.t >= this.deathTs) this.deathPassed = true;
     return crossed;
   }
 

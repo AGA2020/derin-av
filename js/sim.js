@@ -25,7 +25,7 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.4';
+} from './data.js?v=13.5';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -183,6 +183,8 @@ export class GameSim {
     this.megaChestSpawned = false;
     this.pings = []; // 📍 2v2 Takım Sinyalleri
     this.matchStats = {}; // playerId -> cumulative match stats across all rounds!
+    this.moments = []; // 🏆 Maçın Anı adayları (batırma serileri, kurtarmalar, Kraken)
+    this._nextMomentId = 1;
     this.phaseTimer = 0;
     this.roundWinnerRole = null;
     this.roundWinnerTeam = null;
@@ -611,6 +613,7 @@ export class GameSim {
     this.scores = { A: 0, B: 0 };
     this.ffaScores = {};
     this.matchStats = {};
+    this.moments = [];
     for (const s of this.getActiveSlots(true)) {
       s.skills = [];
       s.skillPoints = 0;
@@ -2634,6 +2637,114 @@ export class GameSim {
     });
   }
 
+  // ============================================================
+  // 🏆 MAÇIN ANI — maçın en etkili anlarını puanla (tekrar istemcide oynatılır)
+  // ============================================================
+  _momentWeight(m) {
+    return Math.round(m.score * (m.bot ? 1 : 1.15)); // eşitlikte gerçek oyuncunun anı öne çıksın
+  }
+
+  _noteMoment(p, kind, score, title, sub) {
+    if (this.phase !== 'playing' || !p) return null;
+    const t = this.matchTime;
+    const m = {
+      id: this._nextMomentId++,
+      round: this.round,
+      pid: p.id,
+      name: p.name,
+      team: p.team,
+      bot: Boolean(p.isBot),
+      kind,
+      title,
+      sub,
+      score,
+      kills: 0,
+      victims: [],
+      ks: [t],
+      t0: t,
+      t1: t,
+      decider: false
+    };
+    m.w = this._momentWeight(m);
+    this.moments.push(m);
+    if (this.moments.length > 60) {
+      // En zayıf eski anı at (liste sınırsız büyümesin)
+      let wi = 0;
+      for (let i = 1; i < this.moments.length - 5; i++) if (this.moments[i].w < this.moments[wi].w) wi = i;
+      this.moments.splice(wi, 1);
+    }
+    return m;
+  }
+
+  _momentSink(attacker, target, sourceLabel, hadBounty, isHeavy) {
+    if (this.phase !== 'playing') return;
+    const t = this.matchTime;
+    let bonus = 0;
+    let tag = '';
+    let tagScore = 0;
+    const addTag = (sc, label) => {
+      bonus += sc;
+      if (sc > tagScore) { tagScore = sc; tag = label; }
+    };
+    if (sourceLabel === 'Barut Fıçısı') addTag(60, '🧨 BARUT USTASI');
+    if (sourceLabel === 'Sürpriz Çıkış') addTag(70, '🦈 KÖPEKBALIĞI PUSUSU');
+    if (hadBounty) addTag(80, '💰 KELLE AVI');
+    if (attacker.flyTimer > 0) addTag(60, '🚀 HAVADAN İNDİRME');
+    if (attacker.alive && attacker.maxHp > 0 && attacker.hp / attacker.maxHp < 0.25) addTag(60, '😮‍💨 KIL PAYI');
+    if (isHeavy && dist(attacker.x, attacker.y, target.x, target.y) > 520) addTag(50, '🎯 UZAK MESAFE');
+    // Seri: aynı oyuncunun 4.5 sn içindeki batırmaları tek anda birleşir
+    const last = [...this.moments].reverse().find(m => m.round === this.round && m.pid === attacker.id && m.kind === 'sink');
+    if (last && t - last.t1 <= 4.5 && t - last.t0 <= 12) {
+      last.kills += 1;
+      last.ks.push(t);
+      last.t1 = t;
+      last.victims.push(target.name);
+      const chain = last.kills === 2 ? 120 : last.kills === 3 ? 200 : 250;
+      last.score += 100 + bonus + chain;
+      last.title = last.kills === 2 ? '🔥 ÇİFTE BATIRMA' : last.kills === 3 ? '💥 ÜÇLÜ BATIRMA' : `👑 DURDURULAMAZ ×${last.kills}`;
+      last.sub = `${attacker.name}: ${last.victims.join(', ')}`;
+      last.w = this._momentWeight(last);
+      if (last !== this.moments[this.moments.length - 1]) {
+        // En yeni an sona gelsin (tur sonu bonusu ve istemci yakalama sırası için)
+        this.moments.splice(this.moments.indexOf(last), 1);
+        this.moments.push(last);
+      }
+      return;
+    }
+    const m = this._noteMoment(attacker, 'sink', 100 + bonus, tag || '⚓ BATIRMA', `${attacker.name}, ${target.name}'i batırdı`);
+    if (m) {
+      m.kills = 1;
+      m.victims.push(target.name);
+    }
+  }
+
+  // Maçın en iyi anı (ağırlıklı puan; eşitlikte sonraki an)
+  bestMoment() {
+    let best = null;
+    for (const m of this.moments) if (!best || m.w >= best.w) best = m;
+    return best;
+  }
+
+  _momentPacket(m) {
+    return {
+      id: m.id,
+      round: m.round,
+      pid: m.pid,
+      name: m.name,
+      team: m.team,
+      bot: m.bot,
+      kind: m.kind,
+      title: m.title,
+      sub: m.sub,
+      score: m.score,
+      w: m.w,
+      kills: m.kills,
+      ks: m.ks.map(x => Math.round(x * 1000)),
+      t0: Math.round(m.t0 * 1000),
+      t1: Math.round(m.t1 * 1000)
+    };
+  }
+
   _pushFeed(text, kind = 'info') {
     this.feed.unshift({ id: this._nextEntityId++, text, kind, ttl: 6.5 });
     if (this.feed.length > 5) this.feed.pop();
@@ -2774,6 +2885,7 @@ export class GameSim {
         attacker.sinks += 1;
         const aStat = this._stat(attacker.id);
         if (aStat && attacker.id !== target.id) aStat.sinks += 1;
+        if (attacker.id !== target.id) this._momentSink(attacker, target, sourceLabel, hadBounty, isHeavy);
 
         if (attacker.id !== target.id) {
           attacker.streak = (attacker.streak || 0) + 1;
@@ -3411,6 +3523,10 @@ export class GameSim {
           this._addPulse(rb.x, rb.y, 145, 'heal', rb.team);
           this._addFloatText(rb.x, rb.y - 28, `🛟 ${fallen.name} KURTARILDI!`, '#06d6a0');
           this._pushFeed(`🛟 ${rescuer.name}, ${fallen.name}'i sudan kurtardı!`, 'sink');
+          {
+            const foeNear = this.players.some(o => o.alive && o.team !== rb.team && dist(o.x, o.y, rb.x, rb.y) < 300);
+            this._noteMoment(rescuer, 'rescue', foeNear ? 190 : 130, foeNear ? '🛟 ATEŞ ALTINDA KURTARMA' : '🛟 KURTARMA', `${rescuer.name}, ${fallen.name}'i sudan çekti`);
+          }
           this.onEvent({ type: 'sfx', name: 'boost' });
           this.rescueBuoys.splice(i, 1);
         }
@@ -4262,6 +4378,14 @@ export class GameSim {
   }
 
   _endRound(winnerRole, winnerTeam, reason, winnerName = '') {
+    // 🏆 Turu bitiren an daha değerli
+    const lastM = this.moments[this.moments.length - 1];
+    if (lastM && lastM.round === this.round && !lastM.decider && this.matchTime - lastM.t1 <= 1.6) {
+      lastM.decider = true;
+      lastM.score += 70;
+      lastM.w = this._momentWeight(lastM);
+      lastM.title = lastM.title === '⚓ BATIRMA' ? '🏁 TURU BİTİREN VURUŞ' : `${lastM.title} · TURU BİTİRDİ`;
+    }
     this.phase = 'round_end';
     this.phaseTimer = 5.2;
     this.roundWinnerRole = winnerRole;
@@ -4502,6 +4626,7 @@ export class GameSim {
         }
         this._triggerBanner('🐙 KRAKEN AVLANDI!', `${killer.name} son vuruşu çaldı! (TÜM İtemler Dolu + 55 Kalkan + Hız!)`, '#d946ef');
         this.onEvent({ type: 'ach', id: 'kraken_slayer', playerId: killer.id });
+        this._noteMoment(killer, 'kraken', 180, '🐙 KRAKEN AVCISI', `${killer.name} dev Kraken'e son vuruşu indirdi`);
         this._pushFeed(`🐙 ${killer.name} DEV KRAKEN'İ BATIRDI! (Kraken Gücü: Full Şarj + 55 Kalkan + Hız!)`, 'firearm');
       } else {
         this._pushFeed('🐙 Dev Kraken derinlere gömüldü!', 'info');
@@ -5675,6 +5800,12 @@ export class GameSim {
       mapIndex: this.mapIndex,
       roundEvent: this.roundEvent,
       eventTag: this.settings.eventTag || null,
+      mt: Math.round(this.matchTime * 1000), // 🏆 an zamanlarını paket zamanına çevirmek için
+      // Son ~7 sn'deki anlar (istemci kendi tamponundan klibi keser) ve maç sonunda en iyisi
+      moments: (this.phase === 'playing' || this.phase === 'round_end')
+        ? this.moments.filter(m => this.matchTime - m.t1 < 7).map(m => this._momentPacket(m))
+        : [],
+      potg: this.phase === 'match_end' && this.moments.length ? this._momentPacket(this.bestMoment()) : null,
       forceTps: Boolean(this.settings.forceTps),
       banner: this.banner ? { id: this.banner.id, text: this.banner.text, sub: this.banner.sub, color: this.banner.color } : null,
       scores: { ...this.scores },

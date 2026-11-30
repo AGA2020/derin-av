@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.4';
+export const GAME_VERSION = 'v13.5';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,16 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.5',
+    notes: [
+      '🏆 MAÇIN ANI:',
+      '  • Maç bitince, maçın en etkili anı herkese yavaş çekimle, o anın kahramanının gözünden oynatılır. Sonra sonuç ekranı açılır.',
+      '  • Puanlanan anlar: batırma serileri (🔥 Çifte, 💥 Üçlü, 👑 Durdurulamaz), 🧨 fıçıyla, 🦈 pusudan, 🚀 havadan, 🎯 uzaktan, 😮‍💨 kıl payı batırmalar, 💰 kelle avı, 🛟 ateş altında kurtarma ve 🐙 Kraken avı. Turu bitiren an ekstra puan alır.',
+      '  • Online maçta herkes aynı anı izler. Sonuç ekranındaki 🏆 Maçın Anı kartından tekrar izleyebilirsin.',
+      '  • SPACE / ESC / ENTER ile geçilir. Otomatik oynatma ⚙️ kamera ayarlarından kapatılabilir.'
+    ]
+  },
   {
     ver: 'v13.4',
     notes: [

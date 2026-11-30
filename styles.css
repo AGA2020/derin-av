@@ -4375,3 +4375,30 @@ body.killcam-on #hud-feed { visibility: hidden; }
 .weekly-desc small { color: #94a3b8; }
 body.tutorial-on #btn-weekly-apply,
 body.tutorial-on #btn-roam-weekly { display: none !important; }
+
+/* 🏆 MAÇIN ANI */
+.killcam.potg { z-index: 16; }
+.killcam.potg .kc-head { border-color: rgba(255, 209, 102, 0.75); box-shadow: 0 0 24px rgba(255, 209, 102, 0.25); }
+.killcam.potg .potg-rec { color: #ffd166; animation: none; }
+.killcam.potg.mine .kc-pov { color: #ffd166; }
+.killcam.potg .potg-sub { flex-basis: 100%; text-align: center; font-size: 12px; font-weight: 600; color: #cbd5e1; }
+.killcam.potg .potg-sub:empty { display: none; }
+.killcam.potg .kc-progress i { background: #ffd166; }
+body.potg-on #death-recap-card,
+body.potg-on .emote-bar,
+body.potg-on .hud-bottom,
+body.potg-on #hud-feed,
+body.potg-on #hud-banner,
+body.potg-on .hud-top,
+body.potg-on .hud-top-row,
+body.potg-on #hud-flight { visibility: hidden; }
+.match-potg {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 8px 0; padding: 8px 12px; border-radius: 12px; text-align: left;
+  background: rgba(255, 209, 102, 0.08); border: 1px solid rgba(255, 209, 102, 0.45);
+}
+.match-potg .mp-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.match-potg .mp-badge { font-size: 10.5px; font-weight: 900; letter-spacing: 0.08em; color: #ffd166; }
+.match-potg b { color: #fff; font-size: 14px; }
+.match-potg small { color: #94a3b8; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-potg .btn-mini { flex-shrink: 0; }

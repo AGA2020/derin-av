@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=13.4" />
+  <link rel="stylesheet" href="./styles.css?v=13.5" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -250,6 +250,22 @@
     </div>
 
     <!-- 🎥 KILLCAM (batınca son saniyelerin tekrarı) -->
+    <div id="potg" class="killcam potg" aria-live="polite">
+      <div class="kc-letterbox top"></div>
+      <div class="kc-letterbox bottom"></div>
+      <div class="kc-head">
+        <span class="kc-rec potg-rec">🏆 MAÇIN ANI</span>
+        <span id="potg-title" class="kc-title"></span>
+        <span class="kc-slow">🐢 YAVAŞ ÇEKİM</span>
+        <span id="potg-sub" class="potg-sub"></span>
+      </div>
+      <div class="kc-foot">
+        <div class="kc-progress"><i id="potg-fill"></i></div>
+        <div class="kc-actions">
+          <button id="btn-potg-skip" class="btn-mini primary">Sonuçlar <small>SPACE</small></button>
+        </div>
+      </div>
+    </div>
     <div id="killcam" class="killcam" aria-live="polite">
       <div class="kc-letterbox top"></div>
       <div class="kc-letterbox bottom"></div>
@@ -366,6 +382,7 @@
         <h2 id="match-end-title">🏆 TAKIM A ŞAMPİYON!</h2>
         <div id="match-end-score" class="big-score">FİNAL SKORU</div>
         <div id="match-mvp-banner" class="mvp-banner" style="display:none"></div>
+        <div id="match-potg" class="match-potg" style="display:none"></div>
         <div id="match-xp-panel" class="xp-panel" style="display:none"></div>
         <div id="match-end-stats" class="stats-list"></div>
         <div class="modal-actions">
@@ -381,7 +398,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.4</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.5</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -710,6 +727,10 @@
       <button id="tps-killcam" class="tps-opts-toggle on">✅ Açık</button>
     </div>
     <div class="tps-opts-row">
+      <span>🏆 Maçın Anı <small>Maç sonunda maçın en iyi anının yavaş çekim tekrarı</small></span>
+      <button id="tps-potg" class="tps-opts-toggle on">✅ Açık</button>
+    </div>
+    <div class="tps-opts-row">
       <span>🎥 Kamera Mesafesi <small>[C] ile de değişir · Geniş: çevreyi daha iyi görürsün</small></span>
       <div class="tps-opts-seg">
         <button data-tps-dist="yakin">🔍 Yakın</button>
@@ -726,7 +747,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=13.4"></script>
+  <script type="module" src="./js/main.js?v=13.5"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {
