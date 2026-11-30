@@ -123,7 +123,7 @@ function freshDaily(day) {
 }
 
 export function defaultProgress(day) {
-  return { xp: 0, matches: 0, lastMatchKey: '', daily: freshDaily(day) };
+  return { xp: 0, matches: 0, lastMatchKey: '', tutorialDone: false, daily: freshDaily(day) };
 }
 
 // Bozuk / eski kayıtları tolere eder ve günü değiştiyse görevleri yeniler.
@@ -133,6 +133,7 @@ export function normalizeProgress(raw, day) {
     xp: Math.max(0, Math.floor(Number(p.xp) || 0)),
     matches: Math.max(0, Math.floor(Number(p.matches) || 0)),
     lastMatchKey: typeof p.lastMatchKey === 'string' ? p.lastMatchKey : '',
+    tutorialDone: Boolean(p.tutorialDone), // 🎓 İlk Dalış öğreticisi bitti mi (mezuniyet XP'si bir kez)
     daily: null
   };
   const d = p.daily;

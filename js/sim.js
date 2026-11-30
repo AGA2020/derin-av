@@ -25,7 +25,7 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.1';
+} from './data.js?v=13.2';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -157,6 +157,7 @@ export class GameSim {
     this.lobbyBall = { x: 800, y: 465, vx: 0, vy: 0, r: 26, lastTouchTeam: null, lastTouchName: '' };
     this.lobbyGoals = { A: 0, B: 0 };
     this.lobbyDummy = { x: 800, y: 335, r: 22, hp: 200, maxHp: 200, lastHitAt: 0, lastDmg: 0, hitAnim: 0 };
+    this.tutorialMarker = null; // 🎓 Öğretici hedef halkası { x, y, r, label, kind } (sadece çevrimdışı öğreticide)
     this.mapOrder = null; // 🗺️ 'Sırayla' modunda maç başına karıştırılan harita sırası (her harita eşit şans)
     this.overtimeHunterTeam = null; // 🪙 Uzatma turunda yazı-tura ile seçilen avcı takım
     this.roundEvent = null; // 🎲 Aktif rastgele tur olayı id
@@ -695,7 +696,7 @@ export class GameSim {
     return true;
   }
 
-  _hitLobbyDummy(dmg, sourceLabel, attacker) {
+  _hitLobbyDummy(dmg, sourceLabel, attacker, kind = 'melee') {
     if (this.phase !== 'lobby' || !this.lobbyDummy) return;
     const d = this.lobbyDummy;
     const val = Math.max(1, Math.round(dmg));
@@ -706,6 +707,8 @@ export class GameSim {
     this._addPulse(d.x, d.y, 68, 'boom', attacker?.team || 'N');
     this._addFloatText(d.x + (Math.random() - 0.5) * 26, d.y - 28, `🎯 -${val} (${sourceLabel || 'Vuruş'})`, '#ffd166');
     this.onEvent({ type: 'sfx', name: val >= 60 ? 'shot_heavy' : 'hit' });
+    // 🎓 Öğretici görevleri için: kim, neyle vurdu ('melee' | 'shot' | 'space')
+    this.onEvent({ type: 'dummy_hit', by: attacker?.id || null, kind, dmg: val });
     if (d.hp <= 0) {
       d.hp = d.maxHp;
       this._addPulse(d.x, d.y, 130, 'heal', 'N');
@@ -1146,7 +1149,7 @@ export class GameSim {
       if (this.lobbyDummy && dist(pr.x, pr.y, this.lobbyDummy.x, this.lobbyDummy.y) <= (pr.r || 7) + this.lobbyDummy.r) {
         const owner = this.players.find(pl => pl.id === pr.ownerId);
         const label = ALL_ITEMS[pr.itemId]?.name || 'Atış';
-        this._hitLobbyDummy(pr.damage || 30, label, owner);
+        this._hitLobbyDummy(pr.damage || 30, label, owner, 'shot');
         this.projectiles.splice(i, 1);
         continue;
       }
@@ -2365,7 +2368,7 @@ export class GameSim {
       p.vx = Math.cos(angle) * power;
       p.vy = Math.sin(angle) * power;
       if (this.phase === 'lobby' && this.lobbyDummy && dist(p.x, p.y, this.lobbyDummy.x, this.lobbyDummy.y) <= 84) {
-        this._hitLobbyDummy(42, 'Suya Bastır', p);
+        this._hitLobbyDummy(42, 'Suya Bastır', p, 'space');
       }
       if (this.phase === 'lobby' && this.lobbyBall && dist(p.x, p.y, this.lobbyBall.x, this.lobbyBall.y) <= 84) {
         this.lobbyBall.vx = Math.cos(angle) * 590;
@@ -5680,6 +5683,7 @@ export class GameSim {
         hitAnim: Number((this.lobbyDummy.hitAnim || 0).toFixed(2)),
         lastDmg: this.lobbyDummy.lastDmg || 0
       } : null,
+      tutorialMarker: this.tutorialMarker ? { ...this.tutorialMarker } : null,
       ffaScores: { ...this.ffaScores },
       crown: this.crown ? { x: Math.round(this.crown.x), y: Math.round(this.crown.y), holderId: this.crown.holderId } : null,
       crownScores: this.crown ? Object.fromEntries(Object.entries(this.crownScores).map(([k, v]) => [k, Math.round(v)])) : null,

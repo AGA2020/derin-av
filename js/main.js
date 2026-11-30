@@ -23,13 +23,13 @@ import {
   getComboPartners,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.1';
-import { sfx } from './audio.js?v=13.1';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.1';
-import { GameSim } from './sim.js?v=13.1';
-import { SeaRenderer } from './render.js?v=13.1';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.1';
-import { SnapshotInterpolator } from './interp.js?v=13.1';
+} from './data.js?v=13.2';
+import { sfx } from './audio.js?v=13.2';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.2';
+import { GameSim } from './sim.js?v=13.2';
+import { SeaRenderer } from './render.js?v=13.2';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.2';
+import { SnapshotInterpolator } from './interp.js?v=13.2';
 import {
   loadProgress,
   saveProgress,
@@ -43,7 +43,7 @@ import {
   rerollQuest,
   dayKey,
   msUntilReset
-} from './progress.js?v=13.1';
+} from './progress.js?v=13.2';
 import {
   FrameStats,
   PingStats,
@@ -54,7 +54,19 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.1';
+} from './netstats.js?v=13.2';
+import {
+  TutorialRunner,
+  TUTORIAL_STEPS,
+  TUTORIAL_XP,
+  TUTORIAL_ACH,
+  TIPS,
+  matchHint,
+  pickTip,
+  loadSeenTips,
+  saveSeenTips,
+  claimTutorialReward
+} from './tutorial.js?v=13.2';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -159,7 +171,12 @@ const app = {
   lastTouchAt: 0,
   touchJoy: null,
   lobbyPickerOpen: false,
-  lobbyPickerSlot: 0
+  lobbyPickerSlot: 0,
+  tutorial: null, // 🎓 İlk Dalış öğreticisi (TutorialRunner) — sadece çevrimdışı
+  tutView: '', // panel en son hangi içerikle çizildi
+  tipSeen: null, // 💡 görülen ilk kez ipuçları (Set)
+  tipNextAt: 0,
+  tipCheckAt: 0
 };
 
 // ============================================================
@@ -408,6 +425,11 @@ function renderHomeProgress() {
     <button id="btn-daily-home" class="btn-mini daily-pill ${done < prog.daily.quests.length ? 'has-todo' : ''}">🎯 Görevler ${done}/${prog.daily.quests.length}</button>
   `;
   $('btn-daily-home').onclick = openDailyModal;
+  // 🎓 Yeni oyuncuya (hiç maç yok, öğretici bitmemiş) İlk Dalış önerisi
+  const cta = $('home-tutorial-cta');
+  if (cta) cta.style.display = (!prog.tutorialDone && prog.matches === 0) ? '' : 'none';
+  const tb = $('btn-tutorial');
+  if (tb) tb.textContent = prog.tutorialDone ? '🎓 İlk Dalış ✓' : '🎓 İlk Dalış';
 }
 
 function fmtCountdown(ms) {
@@ -955,6 +977,8 @@ function createHostSim() {
       else if (app.mode === 'host' && ev.playerId) app.net?.send({ type: 'ach', id: ev.id, targetId: ev.playerId });
     } else if (ev.type === 'round_telemetry') {
       recordRoundTelemetry(ev);
+    } else if (ev.type === 'dummy_hit') {
+      app.tutorial?.onSimEvent(ev, app.myId);
     } else if (ev.type === 'phase') {
       broadcastLobby();
       if (ev.phase === 'playing' || ev.phase === 'intro') broadcastState();
@@ -1032,6 +1056,192 @@ function startQuickSolo() {
   sfx.play('ui');
 }
 
+// ============================================================
+// 🎓 İLK DALIŞ — OYNANARAK ÖĞRENİLEN ÖĞRETİCİ (çevrimdışı)
+// ============================================================
+
+function startTutorial() {
+  const name = ($('input-name').value || '').trim() || 'Kaptan';
+  app.myName = name.slice(0, 14);
+  localStorage.setItem('derinav_name', app.myName);
+
+  if (app.net) app.net.disconnect();
+  app.mode = 'offline';
+  app.myId = 'local_host';
+  app.roomCode = 'SOLO';
+  createHostSim(); // botsuz: koyda sadece sen ve hedef kuklası
+  app.tutorial = new TutorialRunner((cue) => {
+    if (cue === 'ring') sfx.play('ping');
+    else if (cue === 'step') sfx.play('round_start');
+    else if (cue === 'graduate') completeTutorial();
+  });
+  app.tutorial.begin(app.sim, app.myId);
+  app.tutView = '';
+  document.body.classList.add('tutorial-on');
+  $('net-status').textContent = '🎓 İlk Dalış (Çevrimdışı)';
+  $('net-status').dataset.state = 'connected';
+  app.lobbyState = app.sim.getLobbySnapshot();
+  setScreen('lobby');
+  renderLobby();
+  renderTutorialPanel(true);
+  sfx.play('ui');
+}
+
+function endTutorial() {
+  app.tutorial = null;
+  app.tutView = '';
+  if ($('draft-tut-hint')) $('draft-tut-hint').style.display = 'none';
+  document.body.classList.remove('tutorial-on');
+  const el = $('tutorial-panel');
+  if (el) { el.classList.remove('show'); el.innerHTML = ''; }
+  if (app.sim) app.sim.tutorialMarker = null;
+}
+
+// Mezuniyet: bir kez +XP, başarım ve kıyafet
+function completeTutorial() {
+  const prog = getProgress();
+  const gained = claimTutorialReward(prog);
+  if (gained > 0) saveProgress(localStorage, prog);
+  const newAch = unlockAchievement(TUTORIAL_ACH, true);
+  app.tutorialReward = { xp: gained, ach: newAch };
+  sfx.play('round_end');
+  setTimeout(() => showToast(gained > 0
+    ? `🎓 MEZUN OLDUN! +${gained} XP · 🎓 Akademi Laciverti kıyafeti açıldı`
+    : '🎓 Mezuniyet maçını yine bitirdin — aferin kaptan!'), 300);
+  renderTutorialPanel(true);
+}
+
+function isTouchRecent() {
+  if (app.touchAimMode || (app.lastTouchAt && performance.now() - app.lastTouchAt < 20000)) return true;
+  try { return window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches; } catch (_) { return false; }
+}
+
+function renderTutorialPanel(force = false) {
+  const el = $('tutorial-panel');
+  const tut = app.tutorial;
+  if (!el) return;
+  if (!tut || !app.sim) {
+    if (el.classList.contains('show')) { el.classList.remove('show'); el.innerHTML = ''; }
+    return;
+  }
+  const step = tut.step;
+  const idx = tut.stepIdx;
+  const total = TUTORIAL_STEPS.length;
+  const phase = app.sim.phase;
+  let body = '';
+  let actions = '';
+  let progress = '';
+  let title = `${step.icon} ${step.title}`;
+  if (tut.finished) {
+    const rw = app.tutorialReward || {};
+    title = '🎓 Mezun Oldun!';
+    body = `Artık denize hazırsın kaptan.${rw.xp ? ` <b>+${rw.xp} XP</b> ve <b>🎓 Akademi Laciverti</b> kıyafeti senin (lobide seçebilirsin).` : ''}<br>Sıradaki adım: arkadaşlarınla <b>online oda</b> kur ya da botlarla 2v2 oyna.`;
+    actions = `
+      <button class="btn-mini primary" data-tut="online">⚓ Online Oda Kur</button>
+      <button class="btn-mini" data-tut="solo">🤖 Botlarla Oyna</button>
+      <button class="btn-mini" data-tut="home">Ana Menü</button>`;
+  } else if (step.id === 'match') {
+    if (phase === 'lobby') {
+      body = 'Mezuniyet maçından çıktın. Hazır olduğunda yeniden başlat.';
+      actions = `<button class="btn-mini primary" data-tut="rematch">🔁 Maçı Yeniden Başlat</button>`;
+    } else {
+      body = matchHint(app.sim, app.myId) || step.text;
+      progress = `Tur ${Math.min(app.sim.round, app.sim.totalRounds)}/${app.sim.totalRounds} · Skor ${app.sim.scores.A}-${app.sim.scores.B}`;
+    }
+    actions += `<button class="btn-mini danger" data-tut="exit">Öğreticiden Çık</button>`;
+  } else {
+    body = (isTouchRecent() && step.touch) ? step.touch : step.text;
+    progress = tut.progressText();
+    actions = step.info
+      ? `<button class="btn-mini primary" data-tut="next">${idx + 1 === total - 1 ? '🎓 Mezuniyet Maçına Başla' : 'Devam'} <small>ENTER</small></button>`
+      : `<button class="btn-mini" data-tut="next">Atla ⏭</button>`;
+    actions += `<button class="btn-mini danger" data-tut="exit">Çık</button>`;
+  }
+  const key = `${tut.version}|${tut.finished}|${idx}|${phase}|${body}|${progress}`;
+  if (!force && key === app.tutView) return;
+  app.tutView = key;
+  // İtem seçiminde ve VS ekranında panel kenara çekilir; seçim ipucu pencerenin içinde görünür
+  const tucked = !tut.finished && step.id === 'match' && (phase === 'draft' || phase === 'intro');
+  const dh = $('draft-tut-hint');
+  if (dh) {
+    dh.style.display = tucked && phase === 'draft' ? '' : 'none';
+    if (tucked) dh.innerHTML = `<span class="tut-kicker">🎓 İLK DALIŞ</span> ${body}`;
+  }
+  el.classList.toggle('tucked', tucked);
+  const dots = TUTORIAL_STEPS.map((s, i) => `<i class="${i < idx || tut.finished ? 'done' : i === idx ? 'cur' : ''}" title="${s.title}"></i>`).join('');
+  el.classList.toggle('in-match', step.id === 'match' && phase !== 'lobby' && !tut.finished);
+  el.classList.toggle('finished', tut.finished);
+  el.innerHTML = `
+    <div class="tut-head"><span class="tut-kicker">🎓 İLK DALIŞ · ${tut.finished ? 'TAMAMLANDI' : `ADIM ${idx + 1}/${total}`}</span><span class="tut-dots">${dots}</span></div>
+    <div class="tut-title">${title}</div>
+    <div class="tut-body">${body}</div>
+    ${progress ? `<div class="tut-progress">${progress}</div>` : ''}
+    <div class="tut-actions">${actions}</div>`;
+  el.classList.add('show');
+}
+
+function handleTutorialAction(act) {
+  const tut = app.tutorial;
+  if (!tut || !app.sim) return;
+  sfx.play('ui');
+  if (act === 'next') {
+    tut.next(app.sim, app.myId);
+    if (app.sim.phase !== 'lobby') broadcastLobby();
+  } else if (act === 'rematch') {
+    app.hudCache = {};
+    app.matchRecordedKey = '';
+    app.draftRoundSeen = -1;
+    tut.restartMatch(app.sim);
+    broadcastLobby();
+  } else if (act === 'exit' || act === 'home') {
+    leaveRoom();
+    return;
+  } else if (act === 'online') {
+    leaveRoom();
+    startHostOnline();
+    return;
+  } else if (act === 'solo') {
+    leaveRoom();
+    startQuickSolo();
+    return;
+  }
+  renderTutorialPanel(true);
+}
+
+function stepTutorial(dt) {
+  const tut = app.tutorial;
+  if (!tut || !app.sim) return;
+  tut.update(app.sim, app.myId, dt);
+  // Mezun olduktan sonra maç sonu ekranından çıkınca (rövanş / lobi) öğretici kapanır
+  if (tut.finished && app.sim.phase !== 'match_end') {
+    endTutorial();
+    return;
+  }
+  renderTutorialPanel();
+}
+
+// ============================================================
+// 💡 İLK KEZ İPUÇLARI (tüm maçlarda, her biri bir kez)
+// ============================================================
+
+function maybeShowTip(st, now) {
+  if (!st || st.phase !== 'playing' || now < app.tipNextAt || now < app.tipCheckAt) return;
+  app.tipCheckAt = now + 500;
+  if (!app.tipSeen) app.tipSeen = loadSeenTips(localStorage);
+  const key = pickTip(st, app.myId, app.tipSeen);
+  if (!key) return;
+  app.tipSeen.add(key);
+  saveSeenTips(localStorage, app.tipSeen);
+  const tip = TIPS[key];
+  const el = $('tip-card');
+  if (!el || !tip) return;
+  el.innerHTML = `<b>💡 ${tip.icon} ${tip.title}</b><span>${tip.text}</span>`;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 8500);
+  app.tipNextAt = now + 11000; // ipuçları üst üste binmesin
+}
+
 function joinOnlineRoom(rawCode) {
   const code = (rawCode || $('input-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if (code.length < 3) {
@@ -1084,6 +1294,7 @@ function leaveRoom() {
   app.roomCode = null;
   app.hudCache = {};
   app.lobbyRoam = false;
+  endTutorial();
   $('overlay-invite').classList.remove('active');
   updateUrlRoom(null);
   setScreen('home');
@@ -3253,7 +3464,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.1');
+        const mod = await import('./render3d.js?v=13.2');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -3664,6 +3875,8 @@ function renderLoop(now) {
     app.hostStateDirty = false;
     app.liveState = app.sim.getStateSnapshot();
   }
+  if (app.tutorial) stepTutorial(dt);
+  maybeShowTip(app.liveState, now);
 
   // 🔌 Host bağlantı kopması kontrolü (9.5 sn hiç paket gelmezse bekletmeden çık!)
   if (app.mode === 'client' && (app.lobbyState || app.liveState) && app.lastHostPacketAt > 0 && now - app.lastHostPacketAt > 9500) {
@@ -3980,6 +4193,12 @@ function init() {
   $('btn-host').onclick = startHostOnline;
   $('btn-join').onclick = () => joinOnlineRoom();
   $('btn-quick-solo').onclick = startQuickSolo;
+  $('btn-tutorial').onclick = startTutorial;
+  $('btn-tutorial-cta').onclick = startTutorial;
+  $('tutorial-panel').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tut]');
+    if (b) handleTutorialAction(b.dataset.tut);
+  });
   $('btn-career-home').onclick = openCareerModal;
   $('btn-daily-lobby').onclick = openDailyModal;
   $('btn-stage-view').onclick = () => {
@@ -4388,6 +4607,11 @@ function init() {
     }
     if (document.activeElement?.tagName === 'INPUT') return;
     if (isInfoModalOpen()) return;
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && app.tutorial?.step?.info && !app.tutorial.finished) {
+      e.preventDefault();
+      handleTutorialAction('next');
+      return;
+    }
     if (e.code === 'Tab' && $('screen-lobby')?.classList.contains('active')) {
       e.preventDefault();
       sfx.unlock();

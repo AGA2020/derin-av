@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.1';
+export const GAME_VERSION = 'v13.2';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -48,6 +48,7 @@ export const BOAT_SKINS = [
   { id: 'galaksi', name: 'Derin Uzay', icon: '🌌', hull: '#6366f1', wake: '165, 180, 255', lockedBy: 'win_5' },
   { id: 'altin_ejder', name: 'Altın Ejderha', icon: '🐲', hull: '#f59e0b', wake: '254, 240, 138', lockedBy: 'sinks_50' },
   { id: 'kraken_mor', name: 'Kraken Zırhı', icon: '🐙', hull: '#d946ef', wake: '240, 171, 252', lockedBy: 'kraken_slayer' },
+  { id: 'akademi', name: 'Akademi Laciverti', icon: '🎓', hull: '#1e40af', wake: '147, 197, 253', lockedBy: 'ilk_dalis' },
   // 📈 Kaptan Seviyesi ödülleri
   { id: 'gun_batimi', name: 'Gün Batımı', icon: '🌅', hull: '#fb923c', wake: '255, 190, 140', lockedByLevel: 4 },
   { id: 'buz_kristali', name: 'Buz Kristali', icon: '❄️', hull: '#7dd3fc', wake: '225, 245, 255', lockedByLevel: 8 },
@@ -68,7 +69,8 @@ export const ACHIEVEMENTS = [
   { id: 'barrel_boom', icon: '🧨', name: 'Barut Ustası', desc: 'Barut fıçısıyla rakip batır', reward: 'Unvan: Barut Kralı' },
   { id: 'ambush_king', icon: '🦈', name: 'Sessiz Köpekbalığı', desc: 'Toplam 5 Sürpriz Çıkış yap', reward: 'Unvan: Gölge Dalgıç' },
   { id: 'rescue_hero', icon: '🛟', name: 'Can Kurtaran', desc: 'Toplam 3 takım arkadaşını kurtar', reward: 'Unvan: Kıyı Muhafızı' },
-  { id: 'tsunami_surfer', icon: '🌊', name: 'Dalga Ustası', desc: 'Tsunami dalgasından siper/dalış/sörfle kurtul', reward: 'Unvan: Dalga Kıran' }
+  { id: 'tsunami_surfer', icon: '🌊', name: 'Dalga Ustası', desc: 'Tsunami dalgasından siper/dalış/sörfle kurtul', reward: 'Unvan: Dalga Kıran' },
+  { id: 'ilk_dalis', icon: '🎓', name: 'İlk Dalış', desc: 'Öğreticiyi ve Mezuniyet Maçını bitir', reward: '🎓 Akademi Laciverti Kıyafeti' }
 ];
 export const ACHIEVEMENT_MAP = Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, a]));
 
@@ -111,6 +113,20 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.2',
+    notes: [
+      '🎓 İLK DALIŞ — OYNANARAK ÖĞRENİLEN ÖĞRETİCİ:',
+      '  • Ana menüde yeni 🎓 İlk Dalış düğmesi. Oyuna yeni başlayanlara ana menüde ayrıca önerilir.',
+      '  • Isınma Koyunda 5 kısa görev: halkalara yüz, 2 sn dal (nefes barı), Korsan Palası ile kuklaya vur, Korsan Tabancası ile uzaktan vur, SPACE ile kuklaya atıl.',
+      '  • Parlayan altın halkalar ve kadraj dışındayken ekran kenarında yön oku (2.5D ve Gerçek 3D).',
+      '  • Av & Avcı kuralları tek kartta, ardından kolay bota karşı 2 turluk 1v1 Mezuniyet Maçı: tur başında, maç içinde ve tur sonunda role göre tek satırlık yönlendirme.',
+      '  • Mezun olana bir kez +250 XP, 🎓 İlk Dalış başarımı ve 🎓 Akademi Laciverti kıyafeti.',
+      '  • Her adım atlanabilir; öğreticiden istediğin an çıkabilirsin. Gerçek 3D’de fare kilitliyken bilgi kartı ENTER ile geçilir.',
+      '💡 İLK KEZ İPUÇLARI (TÜM MAÇLARDA):',
+      '  • Bir modu ilk kez oynadığında kuralları, Büyük Hazine / uçuş / son fırtına / nefes bitmesi / takım arkadaşı kurtarma ile ilk karşılaştığında kısa bir ipucu kartı çıkar. Her ipucu yalnızca bir kez gösterilir.'
+    ]
+  },
   {
     ver: 'v13.1',
     notes: [

@@ -41,7 +41,23 @@ import {
   dayKey,
   msUntilReset
 } from '../js/progress.js';
-import { GameSim, LAG_COMP, RAID } from '../js/sim.js';
+import { GameSim, LAG_COMP, RAID, hasLineOfSight } from '../js/sim.js';
+import {
+  TutorialRunner,
+  TUTORIAL_STEPS,
+  TUTORIAL_RINGS,
+  RING_RADIUS,
+  FIRE_SPOT,
+  TUTORIAL_MATCH_SETTINGS,
+  TUTORIAL_XP,
+  TUTORIAL_ACH,
+  TIPS,
+  matchHint,
+  pickTip,
+  loadSeenTips,
+  saveSeenTips,
+  claimTutorialReward
+} from '../js/tutorial.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
@@ -84,7 +100,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -2230,6 +2246,170 @@ try {
   check(allowed.has(r.mapIndex), '[KİLİT] Kilitli sabit harita maçta dönüşüme düşmeli');
 } catch (err) {
   failures.push(`[KİLİT] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 16. 🎓 İLK DALIŞ ÖĞRETİCİSİ & İLK KEZ İPUÇLARI
+// ============================================================
+console.log('=== 16: İlk Dalış Öğreticisi & İpuçları ===');
+try {
+  const cues = [];
+  const ts = new GameSim();
+  const hits = [];
+  const tut = new TutorialRunner((c) => cues.push(c));
+  ts.onEvent = (ev) => { if (ev.type === 'dummy_hit') { hits.push(ev); tut.onSimEvent(ev, 'me'); } };
+  ts.addHuman('me', 'Çaylak');
+  ts.step(0.05);
+  tut.begin(ts, 'me');
+  const me = () => ts.players.find(p => p.id === 'me');
+  const tick = (sec, fn) => { for (let t = 0; t < sec; t += 0.05) { fn?.(); ts.step(0.05); tut.update(ts, 'me', 0.05); } };
+
+  check(ts.players.length === 1 && !ts.slots.some(sl => sl.isBot), '[ÖĞRETİCİ] Koyda bot olmamalı (sadece oyuncu)');
+  check(tut.step.id === 'move' && ts.getStateSnapshot().tutorialMarker?.x === TUTORIAL_RINGS[0].x, '[ÖĞRETİCİ] İlk adım halka ve işaretçi ile başlamalı');
+
+  // Halka noktaları: suda, engelsiz, sığ suyun ve kumsalın dışında
+  const cove = SEA_MAPS[3];
+  for (const pt of [...TUTORIAL_RINGS, FIRE_SPOT]) {
+    check(!ts._hitsObstacle(pt.x, pt.y, 22, cove) && pt.y > cove.beach.shallowY + 40 && !ts._isOnLand(pt.x, pt.y, cove), `[ÖĞRETİCİ] Halka engelde/sığ suda (${pt.x},${pt.y})`);
+  }
+  check(hasLineOfSight(cove, FIRE_SPOT.x, FIRE_SPOT.y, ts.lobbyDummy.x, ts.lobbyDummy.y), '[ÖĞRETİCİ] Atış noktasından kuklaya görüş hattı açık olmalı');
+
+  // 1) Yüz: halkalara sırayla git (yanlış sırada sayılmaz)
+  const last = TUTORIAL_RINGS[TUTORIAL_RINGS.length - 1];
+  me().x = last.x; me().y = last.y; tick(0.1);
+  check(tut.ringIdx === 0, '[ÖĞRETİCİ] Sıradaki olmayan halka sayılmamalı');
+  for (let i = 0; i < TUTORIAL_RINGS.length; i++) {
+    const r = TUTORIAL_RINGS[i];
+    me().x = r.x + RING_RADIUS * 0.5; me().y = r.y; me().vx = 0; me().vy = 0;
+    tick(0.1);
+  }
+  check(tut.step.id === 'dive' && cues.includes('ring') && cues.includes('step'), `[ÖĞRETİCİ] 3 halka sonrası dalış adımı (adım: ${tut.step.id})`);
+
+  // 2) Dal: 2 sn su altında kal (yüzeye çıkınca sayaç sıfırlanır)
+  ts.toggleDive('me');
+  tick(0.8);
+  ts.toggleDive('me');
+  tick(0.2);
+  check(tut.step.id === 'dive' && tut.diveHeld === 0, '[ÖĞRETİCİ] Erken yüzeye çıkınca dalış sayacı sıfırlanmalı');
+  me().diveCd = 0;
+  ts.toggleDive('me');
+  check(me().submerged, '[ÖĞRETİCİ] Halka 3 noktasında dalınabilmeli');
+  tick(2.2);
+  check(tut.step.id === 'melee', `[ÖĞRETİCİ] 2 sn dalış sonrası yakın dövüş adımı (adım: ${tut.step.id})`);
+  check(me().items[0].id === 'cutlass', '[ÖĞRETİCİ] 1. slota Korsan Palası verilmeli');
+
+  // 3) Pala: kuklaya 2 vuruş
+  const dm = ts.lobbyDummy;
+  const aimDummy = () => Math.atan2(dm.y - me().y, dm.x - me().x);
+  for (let i = 0; i < 2; i++) {
+    if (me().submerged) ts.toggleDive('me');
+    me().x = dm.x - 50; me().y = dm.y + 10; me().vx = 0; me().vy = 0;
+    me().items[0].cd = 0;
+    ts.triggerItem('me', 0, aimDummy());
+    tick(0.05);
+  }
+  check(hits.filter(h => h.kind === 'melee').length >= 2, '[ÖĞRETİCİ] Pala vuruşu melee olarak bildirilmeli');
+  check(tut.step.id === 'firearm' && me().items[1].id === 'flintlock', `[ÖĞRETİCİ] Pala sonrası tabanca adımı (adım: ${tut.step.id})`);
+
+  // 4) Tabanca: atış noktasından kuklaya mermi isabeti
+  let fired = false;
+  tick(1.5, () => {
+    if (!fired) {
+      me().x = FIRE_SPOT.x; me().y = FIRE_SPOT.y; me().vx = 0; me().vy = 0;
+      me().items[1].cd = 0;
+      ts.triggerItem('me', 1, aimDummy());
+      fired = true;
+    }
+  });
+  check(hits.some(h => h.kind === 'shot' && h.by === 'me'), '[ÖĞRETİCİ] Tabanca isabeti "shot" olarak bildirilmeli');
+  check(tut.step.id === 'space', `[ÖĞRETİCİ] Tabanca sonrası SPACE adımı (adım: ${tut.step.id})`);
+
+  // 5) SPACE: kuklanın dibinde atıl
+  me().x = dm.x - 40; me().y = dm.y; me().spaceCd = 0;
+  ts.triggerSpace('me', aimDummy());
+  tick(0.1);
+  check(hits.some(h => h.kind === 'space'), '[ÖĞRETİCİ] SPACE çarpması "space" olarak bildirilmeli');
+  check(tut.step.id === 'roles' && TUTORIAL_STEPS.find(st => st.id === 'roles').info, '[ÖĞRETİCİ] SPACE sonrası bilgi kartı (Av & Avcı)');
+  tick(3);
+  check(tut.step.id === 'roles', '[ÖĞRETİCİ] Bilgi kartı kendiliğinden geçmemeli');
+  check(TUTORIAL_STEPS.every(st => st.title && st.text), '[ÖĞRETİCİ] Her adımın başlığı ve metni olmalı');
+
+  // 6) Mezuniyet maçı: 1v1, kolay bot, olaysız, 2 tur
+  tut.next(ts, 'me');
+  check(tut.step.id === 'match' && ts.phase === 'draft', `[ÖĞRETİCİ] Devam ile maç (draft) başlamalı (faz: ${ts.phase})`);
+  check(ts.settings.mode === '1v1' && ts.settings.botLevel === 'easy' && ts.settings.eventMode === 'off' && ts.totalRounds === 2, '[ÖĞRETİCİ] Maç ayarları 1v1 / kolay / olaysız / 2 tur olmalı');
+  check(ts.mapIndex === Number(TUTORIAL_MATCH_SETTINGS.mapMode), '[ÖĞRETİCİ] Maç sabit haritada oynanmalı');
+  check(ts.getActiveSlots(true).filter(sl => sl.isBot).length === 1, '[ÖĞRETİCİ] Tam 1 bot rakip olmalı');
+  check(ts.getStateSnapshot().tutorialMarker === null, '[ÖĞRETİCİ] Maçta işaretçi olmamalı');
+  check(/Avcı|Av/.test(matchHint(ts, 'me')), '[ÖĞRETİCİ] Draft ipucu role göre olmalı');
+  tut.next(ts, 'me');
+  check(tut.step.id === 'match', '[ÖĞRETİCİ] Maç adımı atlanamamalı');
+
+  let hintsOk = true;
+  let mt = 0;
+  const rolesSeen = new Set();
+  while (ts.phase !== 'match_end' && mt < 20000) {
+    mt++;
+    if (ts.phase === 'draft') {
+      const mySlot = ts.slots.find(sl => sl.id === 'me');
+      const want = ts.getTeamRole(mySlot.team) === 'hunter' ? 'Avcısın' : 'Avsın';
+      if (!matchHint(ts, 'me').includes(want)) hintsOk = false;
+      for (const sl of ts.getActiveSlots(true)) if (sl.id && !sl.isBot && !sl.readyItems) ts.setPlayerItems(sl.id, ts._botPickItems(ts.getTeamRole(sl.team)), true);
+    }
+    if (ts.phase === 'playing') {
+      if (me()) rolesSeen.add(me().role);
+      if (mt % 40 === 0 && typeof matchHint(ts, 'me') !== 'string') hintsOk = false;
+      if (mt % 40 === 0 && me()?.alive && !matchHint(ts, 'me')) hintsOk = false;
+    }
+    ts.step(0.05);
+    tut.update(ts, 'me', 0.05);
+  }
+  check(ts.phase === 'match_end', `[ÖĞRETİCİ] Mezuniyet maçı bitmeli (faz: ${ts.phase}, ${mt} kare)`);
+  check(hintsOk, '[ÖĞRETİCİ] Maç içinde her an bir yönlendirme olmalı');
+  check(rolesSeen.has('hunter') && rolesSeen.has('prey'), '[ÖĞRETİCİ] Oyuncu hem Avcı hem Av olmalı');
+  check(tut.finished && cues.filter(c => c === 'graduate').length === 1, '[ÖĞRETİCİ] Maç sonunda bir kez mezuniyet');
+  tut.update(ts, 'me', 0.05);
+  check(cues.filter(c => c === 'graduate').length === 1, '[ÖĞRETİCİ] Mezuniyet tekrar tetiklenmemeli');
+
+  // Maçtan çıkıp yeniden başlatma
+  const t2 = new TutorialRunner();
+  const s2 = new GameSim();
+  s2.addHuman('me', 'x');
+  t2.begin(s2, 'me');
+  while (t2.step.id !== 'match') t2.next(s2, 'me');
+  s2.backToLobby();
+  t2.restartMatch(s2);
+  check(s2.phase === 'draft' && s2.settings.mode === '1v1', '[ÖĞRETİCİ] Mezuniyet maçı yeniden başlatılabilmeli');
+
+  // Ödül: bir kez, kayıt normalize edilince korunur
+  const prog = defaultProgress('2026-11-30');
+  check(prog.tutorialDone === false, '[ÖĞRETİCİ] Yeni kayıtta öğretici bitmemiş olmalı');
+  check(claimTutorialReward(prog) === TUTORIAL_XP && prog.xp === TUTORIAL_XP && prog.tutorialDone, '[ÖĞRETİCİ] İlk mezuniyet XP vermeli');
+  check(claimTutorialReward(prog) === 0 && prog.xp === TUTORIAL_XP, '[ÖĞRETİCİ] Mezuniyet XP’si ikinci kez verilmemeli');
+  check(normalizeProgress(JSON.parse(JSON.stringify(prog)), '2026-11-30').tutorialDone === true, '[ÖĞRETİCİ] tutorialDone kayıtta korunmalı');
+  check(normalizeProgress({ xp: 10 }, '2026-11-30').tutorialDone === false, '[ÖĞRETİCİ] Eski kayıtta tutorialDone false olmalı');
+  check(BOAT_SKINS.some(sk => sk.lockedBy === TUTORIAL_ACH), '[ÖĞRETİCİ] Mezuniyet kıyafeti başarıma bağlı olmalı');
+
+  // İpuçları
+  const seen = new Set();
+  const st = { phase: 'playing', mode: 'raid', players: [{ id: 'me', team: 'A', alive: true, submerged: false, breath: 70, maxBreath: 70 }], storm: { active: true }, rescueBuoys: [] };
+  check(pickTip({ ...st, phase: 'draft' }, 'me', seen) === null, '[İPUCU] Sadece oyun sırasında ipucu');
+  check(pickTip(st, 'me', seen) === 'mode_raid', '[İPUCU] Önce mod ipucu gelmeli');
+  seen.add('mode_raid');
+  check(pickTip(st, 'me', seen) === 'storm', '[İPUCU] Görülen ipucu tekrar gelmemeli, sıradaki fırtına olmalı');
+  seen.add('storm');
+  check(pickTip(st, 'me', seen) === null, '[İPUCU] Uygun ipucu kalmayınca null');
+  const st2 = { ...st, storm: { active: false }, players: [{ ...st.players[0], submerged: true, breath: 10 }], rescueBuoys: [{ team: 'A' }] };
+  check(pickTip(st2, 'me', seen) === 'breath', '[İPUCU] Nefes azalınca nefes ipucu');
+  check(['mode_2v2', 'mode_1v1', 'mode_ffa', 'mode_crown', 'mode_raid'].every(k => TIPS[k]?.text), '[İPUCU] Her modun ipucu olmalı');
+  const mem = { d: {}, getItem(k) { return this.d[k] ?? null; }, setItem(k, v) { this.d[k] = String(v); } };
+  saveSeenTips(mem, new Set(['storm', 'flight']));
+  const back = loadSeenTips(mem);
+  check(back.has('storm') && back.has('flight') && back.size === 2, '[İPUCU] Görülen ipuçları kaydedilip okunmalı');
+  mem.d.derinav_tips_v1 = '{bozuk';
+  check(loadSeenTips(mem).size === 0, '[İPUCU] Bozuk kayıt boş küme dönmeli');
+} catch (err) {
+  failures.push(`[ÖĞRETİCİ] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

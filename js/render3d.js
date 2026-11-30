@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=13.1';
-import { hasLineOfSight } from './sim.js?v=13.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=13.2';
+import { hasLineOfSight } from './sim.js?v=13.2';
 
 // 🎥 Gerçek 3D (TPS) kamera mesafe modları
 // 💰 Sandık Baskını takım renkleri (lobideki Takım A ALTIN / Takım B TURKUAZ ile aynı)
@@ -1058,9 +1058,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=13.1'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=13.1'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=13.1'],
+      ['chest', './vendor/models/pirate/chest.glb?v=13.2'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=13.2'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=13.2'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -1341,6 +1341,39 @@ export class SeaRenderer3D {
     this.stormRing.position.y = 62;
     this.stormRing.visible = false;
     this.fxGroup.add(this.stormRing);
+
+    // 🎓 Öğretici hedef halkası: su yüzünde altın halka + uzaktan görünen ışık sütunu
+    const tut = new THREE.Group();
+    const tutRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.86, 1, 48),
+      new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+    );
+    tutRing.rotation.x = -Math.PI / 2;
+    tutRing.position.y = 3.2;
+    tut.add(tutRing);
+    const tutBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 1, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+    );
+    tut.add(tutBeam);
+    tut.visible = false;
+    this.fxGroup.add(tut);
+    this.tutorialRig = { group: tut, ring: tutRing, beam: tutBeam };
+  }
+
+  _syncTutorialMarker(m) {
+    const rig = this.tutorialRig;
+    if (!rig) return;
+    rig.group.visible = Boolean(m);
+    if (!m) return;
+    const r = (m.r || 52) * (1 + Math.sin(this.time * 4.5) * 0.07);
+    rig.group.position.set(m.x, 0, m.y);
+    rig.ring.scale.set(r, r, 1);
+    const beamR = m.kind === 'target' ? r * 0.18 : r * 0.55;
+    const beamH = 260;
+    rig.beam.scale.set(beamR, beamH, beamR);
+    rig.beam.position.y = beamH / 2;
+    rig.beam.material.opacity = 0.12 + 0.06 * Math.sin(this.time * 3);
   }
 
   triggerShake(amount = 8) {
@@ -4458,6 +4491,7 @@ export class SeaRenderer3D {
     this._syncMegaChest(state.megaChest);
     this._syncRaid(state.raid, players);
     this._syncLobbyArena(state, dt);
+    this._syncTutorialMarker(state.tutorialMarker);
 
     if (state.storm && state.storm.active) {
       this.stormRing.visible = true;
@@ -6783,6 +6817,52 @@ export class SeaRenderer3D {
         }
         ctx.restore();
       }
+    }
+
+    // 3d. 🎓 Öğretici halkası: etiket + kadraj dışındaysa ekran kenarında altın yön oku
+    if (state.tutorialMarker) {
+      const tm = state.tutorialMarker;
+      const scr = this._worldToScreen(tm.x, tm.kind === 'target' ? 86 : 46, tm.y);
+      const margin = 46;
+      const onScreen = scr.inFront && scr.x > margin && scr.x < this.viewW - margin && scr.y > margin && scr.y < this.viewH - margin;
+      ctx.save();
+      if (onScreen && tm.label) {
+        ctx.textAlign = 'center';
+        ctx.font = '900 14px system-ui, sans-serif';
+        ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
+        ctx.lineWidth = 4;
+        ctx.strokeText(`🎓 ${tm.label}`, scr.x, scr.y);
+        ctx.fillStyle = '#ffd166';
+        ctx.fillText(`🎓 ${tm.label}`, scr.x, scr.y);
+      } else if (!onScreen) {
+        const ecx = this.viewW / 2;
+        const ecy = this.viewH / 2;
+        let ang;
+        if (this._tpsCfg?.active && me) {
+          const myPos = this.smoothPos.get(me.id) || me;
+          const rel = Math.atan2(tm.y - myPos.y, tm.x - myPos.x) - (this._tpsCfg.yaw || 0);
+          ang = Math.atan2(-Math.cos(rel), Math.sin(rel));
+        } else {
+          ang = scr.inFront ? Math.atan2(scr.y - ecy, scr.x - ecx) : Math.atan2(ecy - scr.y, ecx - scr.x);
+        }
+        const ex = ecx + Math.cos(ang) * this.viewW * 0.44;
+        const ey = ecy + Math.sin(ang) * this.viewH * (Math.sin(ang) > 0 ? 0.3 : 0.38);
+        const size = 15 + Math.sin(this.time * 6) * 2;
+        ctx.translate(ex, ey);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(size, 0);
+        ctx.lineTo(-size * 0.75, size * 0.85);
+        ctx.lineTo(-size * 0.3, 0);
+        ctx.lineTo(-size * 0.75, -size * 0.85);
+        ctx.closePath();
+        ctx.fillStyle = '#ffd166';
+        ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     // 4. Floating damage / event texts

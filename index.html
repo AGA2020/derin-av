@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=13.1" />
+  <link rel="stylesheet" href="./styles.css?v=13.2" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -32,10 +32,16 @@
 
         <div id="home-progress" class="home-progress"></div>
 
+        <div id="home-tutorial-cta" class="home-tutorial-cta" style="display:none">
+          <div class="htc-text"><b>🎓 Yeni misin?</b><span>2-3 dakikalık <b>İlk Dalış</b> ile yüzmeyi, dalmayı, silahları ve Av &amp; Avcı kurallarını oynayarak öğren. Bitirince <b>+250 XP</b> ve özel kıyafet!</span></div>
+          <button id="btn-tutorial-cta" class="btn primary">Başla</button>
+        </div>
+
         <div class="home-actions">
           <button id="btn-host" class="btn primary big">⚓ Online Oda Kur</button>
           <button id="btn-quick-solo" class="btn ghost big">🤖 Botlarla Hemen Test Et</button>
           <div class="home-sub-actions">
+            <button id="btn-tutorial" class="btn ghost" title="Oynanarak öğrenilen öğretici">🎓 İlk Dalış</button>
             <button id="btn-guide-home" class="btn ghost">📖 Nasıl Oynanır?</button>
             <button id="btn-career-home" class="btn ghost">📊 İstatistiklerim</button>
           </div>
@@ -283,6 +289,7 @@
         </div>
         <div id="draft-map-card" class="map-preview-card"></div>
         <div id="draft-role-banner" class="role-banner hunter"></div>
+        <div id="draft-tut-hint" class="draft-tut-hint" style="display:none"></div>
         <div id="draft-skill-tree" class="draft-skill-tree" style="display:none"></div>
         <div class="draft-toolbar">
           <div class="draft-filters">
@@ -352,7 +359,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.1</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.2</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -655,6 +662,12 @@
 
   <div id="toast" class="toast"></div>
 
+  <!-- 🎓 İLK DALIŞ ÖĞRETİCİ PANELİ -->
+  <div id="tutorial-panel" class="tutorial-panel" aria-live="polite"></div>
+
+  <!-- 💡 İLK KEZ İPUCU KARTI -->
+  <div id="tip-card" class="tip-card" aria-live="polite"></div>
+
   <!-- 🎯 GERÇEK 3D (TPS) AYAR PANELİ -->
   <div id="tps-opts" class="tps-opts" role="dialog" aria-label="Gerçek 3D Ayarları">
     <div class="tps-opts-head">
@@ -686,7 +699,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=13.1"></script>
+  <script type="module" src="./js/main.js?v=13.2"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

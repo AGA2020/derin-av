@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=13.1';
-import { hasLineOfSight } from './sim.js?v=13.1';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=13.2';
+import { hasLineOfSight } from './sim.js?v=13.2';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -321,6 +321,7 @@ export class SeaRenderer {
     this._drawBubbles(ctx, me);
     this._drawParticles(ctx);
     this._drawFloatTexts(ctx, state.floatTexts || []);
+    this._drawTutorialMarker(ctx, state.tutorialMarker);
 
     // Subtle sea border buoys
     ctx.strokeStyle = 'rgba(255, 183, 3, 0.35)';
@@ -415,6 +416,9 @@ export class SeaRenderer {
       ctx.fillRect(0, 0, this.viewW, 130);
       ctx.restore();
     }
+
+    // 🎓 Öğretici halkası kadraj dışındaysa ekran kenarında yön oku
+    this._drawTutorialArrow(ctx, state.tutorialMarker);
 
     // Minimap (sağ üst)
     this._drawMinimap(ctx, state, map, me);
@@ -2603,6 +2607,71 @@ export class SeaRenderer {
       ctx.fillRect(-bw / 2 + 1, -dm.r - 7, (bw - 2) * pct, 3);
       ctx.restore();
     }
+    ctx.restore();
+  }
+
+  // 🎓 İlk Dalış hedef halkası (dünya koordinatında, nabız gibi atan altın halka + etiket)
+  _drawTutorialMarker(ctx, m) {
+    if (!m) return;
+    const t = this.time;
+    const pulse = 1 + Math.sin(t * 4.5) * 0.07;
+    const r = (m.r || 52) * pulse;
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    const g = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
+    g.addColorStop(0, 'rgba(255, 209, 102, 0)');
+    g.addColorStop(0.75, 'rgba(255, 209, 102, 0.10)');
+    g.addColorStop(1, 'rgba(255, 209, 102, 0.32)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(2, 10, 20, 0.75)';
+    ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([16, 10]);
+    ctx.lineDashOffset = -t * 30;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    if (m.label) {
+      ctx.font = '900 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
+      ctx.lineWidth = 4;
+      const ly = -r - 10 - (m.kind === 'target' ? 26 : 0);
+      ctx.strokeText(`🎓 ${m.label}`, 0, ly);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText(`🎓 ${m.label}`, 0, ly);
+    }
+    ctx.restore();
+  }
+
+  _drawTutorialArrow(ctx, m) {
+    if (!m) return;
+    const sx = m.x - this.camX + this.viewW / 2;
+    const sy = m.y - this.camY + this.viewH / 2;
+    const margin = 46;
+    if (sx > margin && sx < this.viewW - margin && sy > margin && sy < this.viewH - margin) return;
+    const cx = this.viewW / 2;
+    const cy = this.viewH / 2;
+    const a = Math.atan2(sy - cy, sx - cx);
+    const ex = cx + Math.cos(a) * (this.viewW * 0.44);
+    const ey = cy + Math.sin(a) * (this.viewH * (Math.sin(a) > 0 ? 0.3 : 0.38));
+    const size = 15 + Math.sin(this.time * 6) * 2;
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(size, 0);
+    ctx.lineTo(-size * 0.75, size * 0.85);
+    ctx.lineTo(-size * 0.3, 0);
+    ctx.lineTo(-size * 0.75, -size * 0.85);
+    ctx.closePath();
+    ctx.fillStyle = '#ffd166';
+    ctx.strokeStyle = 'rgba(2, 10, 20, 0.9)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fill();
     ctx.restore();
   }
 
