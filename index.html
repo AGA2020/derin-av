@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=13.9" />
+  <link rel="stylesheet" href="./styles.css?v=14.0" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -130,6 +130,18 @@
           </div>
 
           <div class="lobby-controls">
+            <!-- ⚖️ DENGELİ TAKIM -->
+            <div id="lobby-team-tools" class="lobby-team-tools">
+              <div id="team-odds" class="team-odds" title="Tahmini güç: bu gecenin maçları + kaptan seviyesi (boş yer = bot)">
+                <span class="odds-a" id="odds-a">ALTIN %50</span>
+                <div class="odds-bar"><i id="odds-fill" style="width:50%"></i></div>
+                <span class="odds-b" id="odds-b">%50 TURKUAZ</span>
+              </div>
+              <div id="team-tools-row" class="lobby-ctrl-row">
+                <button id="btn-balance-teams" class="btn ghost compact" title="Takımları bu gecenin performansına ve seviyeye göre dengele (tekrar bas: başka adil dağılım)">⚖️ Dengeli Takım</button>
+                <button id="btn-shuffle-teams" class="btn ghost compact" title="Gerçek oyuncuları iki takıma rastgele dağıt">🎲 Karıştır</button>
+              </div>
+            </div>
             <div class="lobby-ctrl-row">
               <button id="btn-switch-team" class="btn ghost compact" title="Takım Değiştir">⇄ Takım</button>
               <button id="btn-fill-bots" class="btn ghost compact" title="Boş Yerleri Botla Doldur">🤖 Bot Doldur</button>
@@ -167,6 +179,7 @@
         <span class="roam-code-lbl">Oda: <b id="roam-code">----</b></span>
         <button id="btn-roam-copy" class="btn-mini primary">🔗 Davet Linki</button>
         <button id="btn-roam-bot" class="btn-mini" title="Boş yerlere bot ekle">🤖 +Bot</button>
+        <button id="btn-roam-balance" class="btn-mini" title="Takımları güce göre dengele">⚖️ Dengele</button>
         <button id="btn-roam-weekly" class="btn-mini" title="Bu haftanın etkinlik ayarlarını uygula">🗓️ Etkinlik</button>
       </div>
       <div id="roam-polo-score" class="roam-polo-pill">🏐 ALTIN 0 - 0 TURKUAZ</div>
@@ -412,7 +425,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.9</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.0</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -791,7 +804,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=13.9"></script>
+  <script type="module" src="./js/main.js?v=14.0"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

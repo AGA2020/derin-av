@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=13.9';
-import { sfx } from './audio.js?v=13.9';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.9';
-import { GameSim } from './sim.js?v=13.9';
-import { SeaRenderer } from './render.js?v=13.9';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.9';
-import { SnapshotInterpolator } from './interp.js?v=13.9';
+} from './data.js?v=14.0';
+import { sfx } from './audio.js?v=14.0';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.0';
+import { GameSim } from './sim.js?v=14.0';
+import { SeaRenderer } from './render.js?v=14.0';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.0';
+import { SnapshotInterpolator } from './interp.js?v=14.0';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=13.9';
+} from './progress.js?v=14.0';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.9';
+} from './netstats.js?v=14.0';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,13 +74,14 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=13.9';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.9';
-import { MomentCollector } from './potg.js?v=13.9';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=13.9';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=13.9';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=13.9';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=13.9';
+} from './tutorial.js?v=14.0';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.0';
+import { MomentCollector } from './potg.js?v=14.0';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.0';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.0';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.0';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.0';
+import { teamOdds } from './balance.js?v=14.0';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -1511,6 +1512,7 @@ function joinOnlineRoom(rawCode) {
   app.pingMs = null;
   app.lastPingSent = 0;
   app.lobbyState = null;
+  app.lastTeamPickSeq = undefined;
   app.liveState = null;
   initNet(false, code);
   updateUrlRoom(code);
@@ -1539,6 +1541,7 @@ function leaveRoom() {
   predictor.reset();
   interp.reset();
   app.lobbyState = null;
+  app.lastTeamPickSeq = undefined;
   app.liveState = null;
   app.roomCode = null;
   app.hudCache = {};
@@ -2023,6 +2026,7 @@ function renderLobby() {
     btn.disabled = !isHostLike;
   });
   renderLobbyRulesSummary(st);
+  renderTeamTools(st, isHostLike, isTeamMode, humanCount);
 
   // 🚪 Sadece online Host, sadece lobi fazında oyuncu atabilir (iki tıklamalı onay)
   const canKick = app.mode === 'host' && st.phase === 'lobby';
@@ -4233,7 +4237,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.9');
+        const mod = await import('./render3d.js?v=14.0');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4871,6 +4875,62 @@ function renderSettingsModal() {
 }
 
 // ============================================================
+// ⚖️ DENGELİ TAKIM KUR
+// ============================================================
+function renderTeamTools(st, isHostLike, isTeamMode, humanCount) {
+  const box = $('lobby-team-tools');
+  const show = isTeamMode && st.phase === 'lobby';
+  box.style.display = show ? '' : 'none';
+  const canBalance = isHostLike && show && humanCount >= 2;
+  $('team-tools-row').style.display = isHostLike && app.mode !== 'offline' ? '' : 'none'; // botlarla tek kişilik modda gereksiz
+  for (const id of ['btn-balance-teams', 'btn-shuffle-teams']) $(id).disabled = !canBalance;
+  $('btn-balance-teams').title = canBalance
+    ? 'Takımları bu gecenin performansına ve seviyeye göre dengele (tekrar bas: başka adil dağılım)'
+    : 'Dengelemek için lobide en az 2 gerçek oyuncu olmalı';
+  const rb = $('btn-roam-balance');
+  if (rb) rb.style.display = isHostLike && show && humanCount >= 2 ? '' : 'none';
+  // Misafirler: kurucu takımları dağıtınca bildirim
+  const tp = st.teamPick;
+  if (app.mode === 'client' && tp && app.lastTeamPickSeq !== undefined && tp.seq !== app.lastTeamPickSeq) {
+    showToast(teamPickText(st, tp));
+  }
+  app.lastTeamPickSeq = tp ? tp.seq : 0;
+  if (!show) return;
+  const odds = teamOdds(st.slots || [], st.night, st.settings?.botLevel);
+  $('odds-a').textContent = `ALTIN %${odds.pctA}`;
+  $('odds-b').textContent = `%${odds.pctB} TURKUAZ`;
+  $('odds-fill').style.width = `${odds.pctA}%`;
+  const gap = Math.abs(odds.pctA - 50);
+  $('team-odds').classList.toggle('lopsided', gap >= 15);
+  $('team-odds').classList.toggle('even', gap <= 5);
+}
+
+function teamNames(st, team) {
+  const list = (st.slots || []).filter(s => s.team === team).map(s => (s.id ? (s.isBot ? '🤖' : s.name) : '🤖'));
+  return list.join(' + ');
+}
+
+function teamPickText(st, tp) {
+  const head = tp.kind === 'shuffle' ? '🎲 Takımlar karıştırıldı' : '⚖️ Dengeli takımlar';
+  return `${head}: ${teamNames(st, 'A')} 🆚 ${teamNames(st, 'B')} · %${tp.pctA}–%${tp.pctB}`;
+}
+
+function doBalanceTeams(kind) {
+  if (!app.sim) return;
+  const res = app.sim.balanceTeams(kind);
+  if (!res.ok) {
+    showToast(res.reason === 'humans' ? '⚖️ Dengelemek için lobide en az 2 gerçek oyuncu olmalı.' : '⚖️ Takım dağıtımı sadece takım modlarında (2v2 / 3v3 / Baskın).');
+    sfx.play('empty');
+    return;
+  }
+  broadcastLobby();
+  renderLobby();
+  const st = app.sim.getLobbySnapshot();
+  showToast(res.changed ? teamPickText(st, app.sim.teamPick) : `⚖️ Zaten en dengeli dağılım bu (%${res.pctA}–%${res.pctB}).`);
+  sfx.play('ui');
+}
+
+// ============================================================
 // 🔗 ÖZEL KURAL KODU & ⭐ FAVORİ KURALLAR
 // ============================================================
 const RULE_FAVS_KEY = 'derinav_rule_favs_v1';
@@ -5214,6 +5274,9 @@ function init() {
   };
 
   initRuleCodeUI();
+  $('btn-balance-teams').onclick = () => doBalanceTeams('balance');
+  $('btn-shuffle-teams').onclick = () => doBalanceTeams('shuffle');
+  if ($('btn-roam-balance')) $('btn-roam-balance').onclick = () => doBalanceTeams('balance');
 
   $('btn-open-settings').onclick = () => {
     if (!app.sim) return;

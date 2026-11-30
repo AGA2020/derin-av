@@ -25,8 +25,9 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=13.9';
-import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=13.9';
+} from './data.js?v=14.0';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.0';
+import { pickSplit } from './balance.js?v=14.0';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -167,6 +168,7 @@ export class GameSim {
     this.scores = { A: 0, B: 0 };
     this.ffaScores = {}; // playerId -> round wins in FFA / Crown
     this.sessionWins = {}; // 🏆 Bu akşamki oda içi maç galibiyetleri (playerId -> count)
+    this.teamPick = null; // ⚖️ Son takım dağıtımı { seq, kind, pctA, pctB } (misafirlere bildirim)
     this.night = emptyNight(); // 📊 Gece Özeti (isimle eşlenir, maçlar boyunca birikir)
     this._nightMatch = null; // bu maçın rakiplik / seri verisi (maç bitince geceye işlenir)
     this.crown = null; // 👑 Altın Taç modu objesi { x, y, holderId, dropGrace }
@@ -479,6 +481,42 @@ export class GameSim {
     cur.name = '';
     cur.isBot = false;
     return true;
+  }
+
+  // ⚖️ Dengeli Takım Kur / 🎲 Karıştır (sadece lobide, takım modlarında, en az 2 gerçek oyuncu)
+  // Döner: { ok, reason?, A, B, pctA, pctB, changed }
+  balanceTeams(kind = 'balance', rng = Math.random) {
+    if (this.phase !== 'lobby') return { ok: false, reason: 'phase' };
+    if (!this.isTeamMode()) return { ok: false, reason: 'mode' };
+    const active = this.getActiveSlots();
+    if (active.filter(s => s.id && !s.isBot).length < 2) return { ok: false, reason: 'humans' };
+    const res = pickSplit(active, this.night, { kind: kind === 'shuffle' ? 'shuffle' : 'balance', botLevel: this.settings.botLevel, rng });
+    if (!res) return { ok: false, reason: 'slots' };
+    const FIELDS = ['id', 'name', 'isBot', 'lvl', 'charId', 'skinId', 'items', 'readyItems', 'skills', 'skillPoints'];
+    const data = {};
+    for (const s of active) data[s.idx] = Object.fromEntries(FIELDS.map(f => [f, s[f]]));
+    const place = (team, srcIdx) => {
+      const targets = active.filter(s => s.team === team).sort((a, b) => a.idx - b.idx);
+      // Önce gerçek oyuncular, sonra botlar, en son boş yerler; mümkünse herkes kendi yerinde kalır
+      const order = (i) => (data[i].id ? (data[i].isBot ? 1 : 0) : 2);
+      const srcs = [...srcIdx].sort((a, b) => order(a) - order(b) || a - b);
+      const stay = srcs.filter(i => targets.some(t => t.idx === i));
+      const move = srcs.filter(i => !stay.includes(i));
+      const freeT = targets.filter(t => !stay.includes(t.idx));
+      const plan = new Map(stay.map(i => [i, i]));
+      move.forEach((i, k) => plan.set(freeT[k].idx, i));
+      for (const t of targets) Object.assign(this.slots[t.idx], { ...data[plan.get(t.idx)] });
+    };
+    place('A', res.A);
+    place('B', res.B);
+    for (const s of active) {
+      s.items = Array.isArray(s.items) ? [...s.items] : [];
+      s.skills = Array.isArray(s.skills) ? [...s.skills] : [];
+    }
+    this.teamPick = { seq: (this.teamPick?.seq || 0) + 1, kind: kind === 'shuffle' ? 'shuffle' : 'balance', pctA: res.pctA, pctB: res.pctB };
+    this._syncLobbyPlayers();
+    for (const p of this.players) this._addPulse(p.x, p.y, 74, 'splash', p.team);
+    return { ok: true, ...res };
   }
 
   pickCharacter(playerId, charId) {
@@ -5818,6 +5856,7 @@ export class GameSim {
     return {
       version: GAME_VERSION,
       night: this.night.matches ? this.night : null, // 📊 Gece Özeti (misafirler de görür)
+      teamPick: this.teamPick, // ⚖️ son takım dağıtımı
       phase: this.phase,
       totalRounds: this.totalRounds,
       settings: { ...this.settings },

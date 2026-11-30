@@ -52,6 +52,7 @@ import {
   msUntilWeekReset
 } from '../js/progress.js';
 import { GameSim, LAG_COMP, RAID, hasLineOfSight } from '../js/sim.js';
+import { playerPower, teamOdds, pickSplit, winChance, BALANCE } from '../js/balance.js';
 import { encodeRules, decodeRules, extractRuleCode, formatRuleCode, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FIELDS, RULE_DEFAULTS, RULE_FAVS_MAX } from '../js/rulecode.js';
 import {
   TutorialRunner,
@@ -116,7 +117,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js', 'js/rulecode.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js', 'js/rulecode.js', 'js/balance.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -3221,6 +3222,145 @@ try {
   check(mainJs.includes('escapeHtmlLite(f.name)'), '[KOD] Favori adı HTML olarak kaçışlanmalı');
 } catch (err) {
   failures.push(`[KOD] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 24: DENGELİ TAKIM
+// ============================================================
+console.log('=== 24: Dengeli Takım ===');
+try {
+  const mkNight = (rows) => {
+    const n = { v: 1, matches: 4, players: {}, vs: {}, moments: [] };
+    for (const [name, m, w, sk, d, dmg] of rows) n.players[`h:${name}`] = { name, bot: false, matches: m, wins: w, sinks: sk, deaths: d, damage: dmg, rescues: 0, roundsWon: 0, bestStreak: 0 };
+    return n;
+  };
+  // Güç
+  const lvl1 = playerPower({ id: 'x', name: 'Yeni', lvl: 1 }, null);
+  const lvl50 = playerPower({ id: 'x', name: 'Usta', lvl: 50 }, null);
+  check(lvl50 > lvl1 && lvl1 > 900 && lvl50 < 1200, `[DENGE] Seviye gücü (${lvl1} / ${lvl50})`);
+  check(playerPower(null, null, 'hard') > playerPower(null, null, 'normal') && playerPower(null, null, 'normal') > playerPower(null, null, 'easy'), '[DENGE] Bot zorluğu gücü');
+  check(playerPower({ id: 'b', isBot: true, name: 'Yunus Bot' }, null, 'easy') === BALANCE.bot.easy, '[DENGE] Bot slotu bot gücü almalı');
+  const night = mkNight([['Ali', 4, 4, 18, 2, 4200], ['Bora', 4, 0, 2, 14, 900], ['Can', 1, 1, 3, 1, 700]]);
+  const ali = playerPower({ id: 'a', name: 'Ali', lvl: 5 }, night);
+  const bora = playerPower({ id: 'b', name: 'Bora', lvl: 5 }, night);
+  const fresh = playerPower({ id: 'c', name: 'Deniz', lvl: 5 }, night);
+  check(ali > fresh && fresh > bora, `[DENGE] Gece performansı güce yansımalı (${ali} > ${fresh} > ${bora})`);
+  const can1 = playerPower({ id: 'c', name: 'Can', lvl: 5 }, night);
+  check(Math.abs(can1 - fresh) < Math.abs(ali - fresh), '[DENGE] Tek maçlık veri az etkilemeli (güven katsayısı)');
+  check(Number.isFinite(playerPower({ id: 'z', name: 'Sıfır', lvl: 5 }, mkNight([['Sıfır', 2, 0, 0, 0, 0]]))), '[DENGE] Sıfır batırma/batma çökmez');
+  check(Math.abs(winChance(2000, 2000, 2) - 0.5) < 1e-9 && winChance(2200, 2000, 2) > 0.5, '[DENGE] Kazanma şansı');
+
+  // Dağıtım: güçlü + zayıf aynı takıma, insanlar iki tarafa bölünür
+  const slots4 = [
+    { idx: 0, team: 'A', id: 'a', name: 'Ali', lvl: 5 },
+    { idx: 1, team: 'A', id: 'c', name: 'Deniz', lvl: 5 },
+    { idx: 2, team: 'B', id: 'b', name: 'Bora', lvl: 5 },
+    { idx: 3, team: 'B', id: 'e', name: 'Ece', lvl: 5 }
+  ];
+  const r1 = pickSplit(slots4, night, { rng: () => 0 });
+  const aliTeam = r1.A.includes(0) ? r1.A : r1.B;
+  check(aliTeam.includes(2), `[DENGE] En güçlü ile en zayıf aynı takımda olmalı (${JSON.stringify(r1)})`);
+  check(Math.abs(r1.pctA - 50) <= 10, `[DENGE] Dengeli dağılım %50 civarı (${r1.pctA})`);
+  const before = teamOdds(slots4, night);
+  check(Math.abs(before.pctA - 50) > Math.abs(r1.pctA - 50), `[DENGE] Dengeleme mevcut dağılımdan iyi olmalı (${before.pctA} → ${r1.pctA})`);
+  // İnsanlar eşit bölünür (2 insan + 2 bot → birer insan)
+  const slotsHB = [
+    { idx: 0, team: 'A', id: 'a', name: 'Ali', lvl: 5 },
+    { idx: 1, team: 'A', id: 'b', name: 'Bora', lvl: 5 },
+    { idx: 2, team: 'B', id: null },
+    { idx: 3, team: 'B', id: 'bot1', isBot: true, name: 'Yunus Bot' }
+  ];
+  for (let k = 0; k < 10; k++) {
+    const r = pickSplit(slotsHB, night, { rng: Math.random, kind: k % 2 ? 'shuffle' : 'balance' });
+    const hA = r.A.filter(i => i <= 1).length;
+    check(hA === 1, `[DENGE] 2 gerçek oyuncu iki takıma bölünmeli (${JSON.stringify(r)})`);
+  }
+  // Tekrar basınca mümkünse farklı dağılım (eşit güçlerde)
+  const eq = [0, 1, 2, 3].map(i => ({ idx: i, team: i < 2 ? 'A' : 'B', id: 'p' + i, name: 'P' + i, lvl: 10 }));
+  const r2 = pickSplit(eq, null, { rng: () => 0.99 });
+  check(r2.changed === true, '[DENGE] Eşit güçte tekrar basınca başka dağılım gelmeli');
+  // 3v3 (6 slot) ve boş yerler
+  const s6 = [0, 1, 4].map(i => ({ idx: i, team: 'A' })).concat([2, 3, 5].map(i => ({ idx: i, team: 'B' })));
+  s6[0] = { ...s6[0], id: 'a', name: 'Ali', lvl: 5 };
+  s6[1] = { ...s6[1], id: 'b', name: 'Bora', lvl: 5 };
+  s6[2] = { ...s6[2], id: 'c', name: 'Can', lvl: 5 };
+  s6[3] = { ...s6[3], id: 'd', name: 'Deniz', lvl: 5 };
+  const r6 = pickSplit(s6, night, { rng: () => 0.3 });
+  check(r6.A.length === 3 && r6.B.length === 3 && new Set([...r6.A, ...r6.B]).size === 6, '[DENGE] 3v3 dağılımı 3+3 slot');
+  check(pickSplit([{ idx: 0, team: 'A' }], null) === null, '[DENGE] Eksik slot listesi null');
+
+  // Sim entegrasyonu
+  const g = new GameSim();
+  g.addHuman('a', 'Ali');
+  g.addHuman('b', 'Bora');
+  g.addHuman('c', 'Can');
+  g.setLevel('a', 12);
+  g.pickCharacter('b', 'ahtapot');
+  g.pickSkin('a', Object.keys(Object.fromEntries((g.slots[0].skinId ? [['auto', 1]] : [])))[0] || 'auto');
+  g.night = mkNight([['Ali', 4, 4, 18, 2, 4200], ['Bora', 4, 0, 2, 14, 900]]);
+  g.fillEmptyWithBots();
+  const botId = g.slots.find(s => s.isBot && g.getActiveSlots().includes(s)).id;
+  const res = g.balanceTeams('balance', () => 0);
+  check(res.ok, `[DENGE] Sim dengeleme çalışmalı (${res.reason})`);
+  const act = g.getActiveSlots();
+  const byId = (id) => act.find(s => s.id === id);
+  check(['a', 'b', 'c', botId].every(id => byId(id)), '[DENGE] Kimse kaybolmamalı (3 insan + 1 bot)');
+  check(byId('a').team === byId('b').team, '[DENGE] Ali (güçlü) ile Bora (zayıf) aynı takıma');
+  check(byId('a').lvl === 12 && byId('b').charId === 'ahtapot' && byId(botId).isBot === true, '[DENGE] Slot verisi (seviye, karakter, bot) taşınmalı');
+  check(new Set(act.map(s => s.id)).size === 4, '[DENGE] Aynı oyuncu iki slotta olmamalı');
+  check(g.players.every(p => act.find(s => s.id === p.id)?.team === p.team), '[DENGE] Lobi tekneleri yeni takım rengini almalı');
+  const snap = g.getLobbySnapshot();
+  check(snap.teamPick && snap.teamPick.seq === 1 && snap.teamPick.kind === 'balance' && snap.teamPick.pctA + snap.teamPick.pctB === 100, '[DENGE] Lobi paketinde teamPick');
+  g.balanceTeams('shuffle');
+  check(g.getLobbySnapshot().teamPick.seq === 2 && g.getLobbySnapshot().teamPick.kind === 'shuffle', '[DENGE] Karıştır seq artırmalı');
+  // Dengelenmiş lobiden maç sorunsuz başlar
+  g.startMatch();
+  check(g.phase !== 'lobby' && g.getActiveSlots(true).filter(s => s.id).length === 4, '[DENGE] Dengelemeden sonra maç başlamalı');
+  check(g.balanceTeams().ok === false && g.balanceTeams().reason === 'phase', '[DENGE] Maç sırasında dengeleme yok');
+  // Reddedilen durumlar
+  const solo = new GameSim();
+  solo.addHuman('a', 'Ali');
+  solo.fillEmptyWithBots();
+  check(solo.balanceTeams().reason === 'humans', '[DENGE] Tek gerçek oyuncuyla dengeleme yok');
+  const ffa = new GameSim();
+  ffa.updateSettings({ mode: 'ffa' });
+  ffa.addHuman('a', 'A'); ffa.addHuman('b', 'B');
+  check(ffa.balanceTeams().reason === 'mode', '[DENGE] FFA\'da dengeleme yok');
+  // 3v3 lobisi (5 insan)
+  const big = new GameSim();
+  for (let i = 0; i < 5; i++) big.addHuman('h' + i, 'Oyuncu' + i);
+  check(big.settings.teamSize === 3, '[DENGE] 5 kişide 3v3');
+  const rb = big.balanceTeams('balance');
+  const bAct = big.getActiveSlots();
+  const hA = bAct.filter(s => s.team === 'A' && s.id && !s.isBot).length;
+  const hB = bAct.filter(s => s.team === 'B' && s.id && !s.isBot).length;
+  check(rb.ok && Math.abs(hA - hB) === 1 && hA + hB === 5, `[DENGE] 3v3'te 5 insan 3–2 bölünmeli (${hA}-${hB})`);
+  // Baskın modu
+  const raid = new GameSim();
+  raid.updateSettings({ mode: 'raid' });
+  raid.addHuman('a', 'A'); raid.addHuman('b', 'B');
+  check(raid.balanceTeams().ok, '[DENGE] Sandık Baskını takım modunda çalışmalı');
+  // Rastgele çok sayıda dağıtım: slot bütünlüğü
+  let broken = 0;
+  for (let k = 0; k < 200; k++) {
+    const t = new GameSim();
+    const n = 2 + (k % 4);
+    for (let i = 0; i < n; i++) t.addHuman('u' + i, 'U' + i);
+    if (k % 3 === 0) t.fillEmptyWithBots();
+    const ids = t.getActiveSlots().filter(s => s.id).map(s => s.id).sort().join();
+    t.balanceTeams(k % 2 ? 'shuffle' : 'balance');
+    const ids2 = t.getActiveSlots().filter(s => s.id).map(s => s.id).sort().join();
+    if (ids !== ids2 || t.slots.some(s => !t.getActiveSlots().includes(s) && s.id)) broken++;
+  }
+  check(broken === 0, `[DENGE] 200 rastgele dağıtımda slot bütünlüğü (${broken} bozuk)`);
+  // Arayüz
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+  for (const id of ['btn-balance-teams', 'btn-shuffle-teams', 'btn-roam-balance', 'team-odds', 'odds-fill']) {
+    check(html.includes(`id="${id}"`) && mainJs.includes(`'${id}'`), `[DENGE] Arayüz öğesi eksik: ${id}`);
+  }
+} catch (err) {
+  failures.push(`[DENGE] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

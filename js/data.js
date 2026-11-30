@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.9';
+export const GAME_VERSION = 'v14.0';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v14.0',
+    notes: [
+      '⚖️ DENGELİ TAKIM KUR:',
+      '👥 Takım lobisinde (2v2 / 3v3 / Sandık Baskını) "⚖️ Dengeli Takım": kurucu tek tuşla takımları güce göre dağıtır. Tekrar basınca başka bir adil dağılım gelir.',
+      '📊 Güç = bu gecenin maçları (galibiyet, batırma/batma, hasar) + kaptan seviyesi. Gece ilerledikçe gece performansı belirleyici olur; botlar zorluklarına göre sayılır.',
+      '🤝 Gerçek oyuncular iki tarafa eşit bölünür — arkadaşlar hep birbirine karşı.',
+      '🎲 "Karıştır": rastgele dağılım. Serbest yüzmede üst çubukta "⚖️ Dengele".',
+      '📈 Herkes lobide tahmini güç çubuğunu görür (ALTIN %53 — %47 TURKUAZ); dağıtım yapılınca misafirlere de bildirim düşer.'
+    ]
+  },
   {
     ver: 'v13.9',
     notes: [
