@@ -4449,3 +4449,8 @@ body.spectating .death-recap-card { bottom: 132px; transform: translateX(-50%) s
   body.spectating .death-recap-card { bottom: 118px; }
 }
 body.killcam-on .spec-card, body.potg-on .spec-card { visibility: hidden; }
+
+/* 🎬 KLİP KAYDI */
+.clip-rec-btn.recording { color: #f87171; border-color: rgba(248, 113, 113, 0.6); animation: kcBlink 1s steps(2) infinite; }
+.match-potg .mp-actions { display: flex; gap: 6px; flex-shrink: 0; }
+body.clip-recording .killcam .kc-actions .btn-mini.primary { opacity: 0.6; }

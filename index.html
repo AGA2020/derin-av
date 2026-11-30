@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=13.6" />
+  <link rel="stylesheet" href="./styles.css?v=13.7" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -272,6 +272,7 @@
       <div class="kc-foot">
         <div class="kc-progress"><i id="potg-fill"></i></div>
         <div class="kc-actions">
+          <button id="btn-potg-rec" class="btn-mini clip-rec-btn" title="Tekrarı baştan oynatıp video olarak kaydet (Discord'a sürükle-bırak)">📥 Video</button>
           <button id="btn-potg-skip" class="btn-mini primary">Sonuçlar <small>SPACE</small></button>
         </div>
       </div>
@@ -288,6 +289,7 @@
         <div class="kc-progress"><i id="kc-fill"></i></div>
         <div class="kc-actions">
           <button id="btn-kc-skip" class="btn-mini primary">Geç <small>SPACE</small></button>
+          <button id="btn-kc-rec" class="btn-mini clip-rec-btn" title="Tekrarı baştan oynatıp video olarak kaydet">📥 Video</button>
           <button id="btn-kc-off" class="btn-mini" title="Killcam'i kapat (K ile tekrar açılır)">🚫 Kapat</button>
         </div>
       </div>
@@ -408,7 +410,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.6</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v13.7</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -757,7 +759,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=13.6"></script>
+  <script type="module" src="./js/main.js?v=13.7"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

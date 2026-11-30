@@ -3,7 +3,7 @@
 // Batınca tampon kesilir ve ölüm anı yavaş çekimle, ara değerlenerek yeniden oynatılır.
 // Saf mantık: DOM / renderer yok → Node testlerinde de çalışır.
 
-import { makeEntry, blendEntries } from './interp.js?v=13.6';
+import { makeEntry, blendEntries } from './interp.js?v=13.7';
 
 export const KILLCAM = {
   keepMs: 6500, // tamponda tutulan süre
@@ -86,6 +86,14 @@ export class KillcamPlayer {
     // Kamera katili izler; katil yoksa (fırtına, Kraken, tsunami...) ya da tekrarda yoksa kendi tekneni
     const killerId = viewerId || rec?.killerId || null;
     this.viewerId = killerId && clip.some(e => e.players.has(killerId)) ? killerId : myId;
+  }
+
+  // Baştan oynat (🎬 klip kaydı için)
+  restart() {
+    this.t = this.startTs;
+    this.i = 0;
+    this.done = this.clip.length < 2;
+    this.deathPassed = false;
   }
 
   rateAt(ts) {

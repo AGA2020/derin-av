@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v13.6';
+export const GAME_VERSION = 'v13.7';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,16 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v13.7',
+    notes: [
+      '🎬 KLİBİ VİDEO OLARAK KAYDET:',
+      '  • Maçın Anı ve Killcam tekrarlarında yeni 📥 Video düğmesi: tekrar baştan oynar ve başlık bandıyla birlikte (oyun sesleri dahil) videoya kaydedilir.',
+      '  • Kayıt bitince dosya iner. Discord kanalına sürükle bırak, oynatılabilir video olarak düşer. Mobilde paylaşım menüsü açılır (Discord uygulamasına direkt gönderebilirsin).',
+      '  • Maç sonu ekranındaki 🏆 Maçın Anı kartından da kaydedebilirsin.',
+      '  • Klipler ~5–10 sn ve birkaç MB (Discord’un dosya sınırının altında). Video kaydını desteklemeyen tarayıcılarda düğme görünmez.'
+    ]
+  },
   {
     ver: 'v13.6',
     notes: [

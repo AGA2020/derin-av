@@ -71,6 +71,7 @@ import {
 import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from '../js/killcam.js';
 import { MomentCollector, POTG, tsAtMatchTime } from '../js/potg.js';
 import { shouldSpectate, spectateCandidates, pickSpectateTarget, cycleSpectate } from '../js/spectate.js';
+import { pickClipMime, fitClipSize, clipFileName, clipSlug, clipExt, clipSupported, fixWebmDuration } from '../js/cliprec.js';
 import { SeaRenderer } from '../js/render.js';
 import { Predictor, estimateMaxSpeed } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
@@ -113,7 +114,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);
@@ -2891,6 +2892,72 @@ try {
   check(sc.phase === 'playing' && !meC.alive && !shouldSpectate(sc.getStateSnapshot(), 'me'), '[SEYİRCİ] Altın Taç’ta (yeniden doğma) seyirci yok');
 } catch (err) {
   failures.push(`[SEYİRCİ] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 21. 🎬 KLİP KAYDI
+// ============================================================
+console.log('=== 21: Klip Kaydı ===');
+try {
+  const chrome = (t) => /^video\/webm(;codecs=(vp8|vp9)(,opus)?)?$/.test(t);
+  const safari = (t) => /^video\/mp4/.test(t);
+  check(pickClipMime(chrome, true) === 'video/webm;codecs=vp9,opus' && pickClipMime(chrome, false) === 'video/webm;codecs=vp9', '[KLİP] Chrome: WebM VP9 seçilmeli');
+  check(pickClipMime(safari, true) === 'video/mp4;codecs=avc1,mp4a.40.2' && clipExt(pickClipMime(safari, true)) === 'mp4', '[KLİP] Safari: MP4 seçilmeli');
+  check(pickClipMime(() => false) === null && pickClipMime(null) === null && pickClipMime(() => { throw new Error('x'); }) === null, '[KLİP] Destek yoksa null');
+  check(clipExt('video/webm;codecs=vp8') === 'webm', '[KLİP] WebM uzantısı');
+  const f1 = fitClipSize(2732, 1536);
+  check(f1.w === 1280 && f1.h % 2 === 0 && Math.abs(f1.w / f1.h - 2732 / 1536) < 0.01, `[KLİP] Büyük ekran 1280'e küçülmeli, oran korunmalı (${f1.w}x${f1.h})`);
+  const f2 = fitClipSize(781, 1689);
+  check(f2.w === 782 && f2.h === 1690, `[KLİP] Küçük ekran büyütülmez, kenarlar çift (${f2.w}x${f2.h})`);
+  check(fitClipSize(0, 0).w >= 2, '[KLİP] Sıfır boyut güvenli');
+  check(clipSlug('🔥 ÇİFTE BATIRMA · TURU BİTİRDİ') === 'cifte-batirma-turu-bitirdi', `[KLİP] Türkçe karakterler sadeleşmeli (${clipSlug('🔥 ÇİFTE BATIRMA · TURU BİTİRDİ')})`);
+  check(clipSlug('🐙🐙') === 'klip' && clipSlug('a'.repeat(80)).length <= 32, '[KLİP] Boş / uzun başlık');
+  const fn = clipFileName('potg', '🔥 ÇİFTE BATIRMA', new Date(2026, 10, 30, 21, 5, 9), 'video/webm;codecs=vp9,opus');
+  check(fn === 'derinav-macin-ani-cifte-batirma-20261130-210509.webm', `[KLİP] Dosya adı (${fn})`);
+  check(clipFileName('kc', 'Yunus Bot → Ben', new Date(2026, 0, 2, 3, 4, 5), 'video/mp4').startsWith('derinav-killcam-yunus-bot-ben-20260102-030405') && clipFileName('kc', 'x', new Date(), 'video/mp4').endsWith('.mp4'), '[KLİP] Killcam dosya adı');
+  check(clipSupported() === false, '[KLİP] Node’da (tarayıcı yok) desteklenmiyor demeli');
+  // WebM süre düzeltmesi: EBML başlık + Segment(bilinmeyen boyut) + Info(TimecodeScale) + Cluster
+  const el = (idBytes, data) => {
+    const n = data.length;
+    return [...idBytes, 0x80 | n, ...data]; // test verisi < 127 bayt
+  };
+  const ebmlHead = el([0x1a, 0x45, 0xdf, 0xa3], [0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d]); // DocType "webm"
+  const info = el([0x15, 0x49, 0xa9, 0x66], [0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40]); // TimecodeScale 1000000
+  const cluster = [0x1f, 0x43, 0xb6, 0x75, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xe7, 0x81, 0x00];
+  const segUnknown = [0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, ...info, ...cluster];
+  const webm = new Uint8Array([...ebmlHead, ...segUnknown]);
+  const readDur = (b) => {
+    for (let i = 0; i + 11 <= b.length; i++) if (b[i] === 0x44 && b[i + 1] === 0x89 && b[i + 2] === 0x88) return new DataView(b.buffer, b.byteOffset + i + 3, 8).getFloat64(0, false);
+    return null;
+  };
+  const fixed = fixWebmDuration(webm, 6543);
+  check(fixed.length === webm.length + 11 && readDur(fixed) === 6543, `[KLİP] WebM'e süre eklenmeli (${readDur(fixed)})`);
+  const infoAt = ebmlHead.length + 12;
+  check(fixed[infoAt + 4] === (0x80 | (info.length - 5 + 11)), '[KLİP] Info boyutu güncellenmeli');
+  check(fixed.slice(fixed.length - cluster.length).every((v, i) => v === cluster[i]), '[KLİP] Küme verisi bozulmamalı');
+  check(fixWebmDuration(fixed, 100) === fixed, '[KLİP] Süre zaten varsa dokunulmamalı');
+  // Bilinen Segment boyutu da güncellenir; TimecodeScale 1000 ise süre ölçeklenir
+  const info2 = el([0x15, 0x49, 0xa9, 0x66], [0x2a, 0xd7, 0xb1, 0x82, 0x03, 0xe8]);
+  const segBody = [...info2, 0xe7, 0x81, 0x00];
+  const known = new Uint8Array([...ebmlHead, 0x18, 0x53, 0x80, 0x67, 0x80 | segBody.length, ...segBody]);
+  const fk = fixWebmDuration(known, 2000);
+  check(readDur(fk) === 2000 * 1000 && fk[ebmlHead.length + 4] === (0x80 | (segBody.length + 11)), `[KLİP] Bilinen segment boyutu ve ölçek (${readDur(fk)})`);
+  check(fixWebmDuration(new Uint8Array([1, 2, 3]), 100).length === 3 && fixWebmDuration(webm, 0) === webm && fixWebmDuration(webm.slice(0, 20), 100).length === 20, '[KLİP] Bozuk / kısa veri güvenli');
+
+  // Tekrar baştan oynatılabilir
+  const mk = (ts, alive) => ({ ts, state: { phase: 'playing', players: [] }, players: new Map([['me', { id: 'me', x: ts / 10, y: 0, alive }]]) });
+  const clip = [mk(0, true), mk(100, true), mk(200, false), mk(300, false)];
+  const kp = new KillcamPlayer(clip, { myId: 'me', deathTs: 200 });
+  let n = 0;
+  while (!kp.done && n < 500) { kp.step(16); n++; }
+  kp.restart();
+  check(!kp.done && kp.t === 0 && kp.i === 0 && kp.progress() === 0, '[KLİP] restart tekrarı başa almalı');
+  let crossed = 0;
+  let m2 = 0;
+  while (!kp.done && m2 < 500) { if (kp.step(16)) crossed++; m2++; }
+  check(kp.done && crossed === 1 && m2 === n, `[KLİP] Baştan oynatma aynı sürede bitmeli ve ölüm anı yeniden geçilmeli (${m2}/${n})`);
+} catch (err) {
+  failures.push(`[KLİP] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

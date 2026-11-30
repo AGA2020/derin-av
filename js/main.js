@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=13.6';
-import { sfx } from './audio.js?v=13.6';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.6';
-import { GameSim } from './sim.js?v=13.6';
-import { SeaRenderer } from './render.js?v=13.6';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=13.6';
-import { SnapshotInterpolator } from './interp.js?v=13.6';
+} from './data.js?v=13.7';
+import { sfx } from './audio.js?v=13.7';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=13.7';
+import { GameSim } from './sim.js?v=13.7';
+import { SeaRenderer } from './render.js?v=13.7';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=13.7';
+import { SnapshotInterpolator } from './interp.js?v=13.7';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=13.6';
+} from './progress.js?v=13.7';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=13.6';
+} from './netstats.js?v=13.7';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,10 +74,11 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=13.6';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.6';
-import { MomentCollector } from './potg.js?v=13.6';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=13.6';
+} from './tutorial.js?v=13.7';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=13.7';
+import { MomentCollector } from './potg.js?v=13.7';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=13.7';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=13.7';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -194,6 +195,7 @@ const app = {
   potg: null, // aktif Maçın Anı tekrarı { player, totalMs, elapsed, pick }
   potgAutoKey: '', // bu maç sonu için otomatik tekrar gösterildi mi
   spec: null, // 👁️ seyirci modu { id } — izlenen oyuncu
+  clipRec: null, // 🎬 aktif klip kaydı (ClipRecorder)
   specDeadAt: 0, // batış anı (seyirciye geçiş gecikmesi için)
   kcPendingAt: 0,
   kcPrevAlive: null,
@@ -1444,6 +1446,7 @@ function startKillcam(me) {
 function stopKillcam() {
   if (!app.kc) return;
   app.kc = null;
+  if (app.clipRec?.kind === 'kc') finishClipRecord();
   $('killcam')?.classList.remove('show');
   document.body.classList.remove('killcam-on');
   const ph = app.liveState?.phase;
@@ -3439,6 +3442,105 @@ function updateSpectate(now) {
   if (shouldSpectate(st, app.myId)) startSpectate(st);
 }
 
+// ============================================================
+// 🎬 KLİP KAYDI — tekrarı baştan oynat, başlık bandıyla videoya kaydet, indir / paylaş
+// ============================================================
+
+function syncClipButtons() {
+  const ok = clipSupported();
+  const busy = Boolean(app.clipRec);
+  document.querySelectorAll('.clip-rec-btn').forEach(b => {
+    b.style.display = ok ? '' : 'none';
+    b.disabled = busy;
+    b.classList.toggle('recording', busy);
+    b.innerHTML = busy ? '⏺ Kaydediliyor…' : (b.dataset.label || '📥 Video');
+  });
+  document.body.classList.toggle('clip-recording', busy);
+}
+
+function startClipRecord(kind) {
+  if (app.clipRec) return;
+  if (!clipSupported()) {
+    showToast('🎬 Bu tarayıcı video kaydını desteklemiyor (Chrome / Edge / Firefox dene)');
+    return;
+  }
+  let opts;
+  if (kind === 'potg') {
+    if (!app.potg && !startPotg(app.liveState)) return;
+    const pg = app.potg;
+    pg.player.restart();
+    pg.elapsed = 0;
+    pg.hold = 0;
+    const m = pg.pick.m;
+    opts = { kind, badge: '🏆 MAÇIN ANI', title: m.title || 'MAÇIN ANI', sub: `${m.sub || m.name || ''}${m.round ? ` · Tur ${m.round}` : ''}`, color: '#ffd166' };
+  } else {
+    if (!app.kc) return;
+    app.kc.player.restart();
+    app.kc.elapsed = 0;
+    const recap = app.kc.player.recap || {};
+    opts = { kind, badge: '🎥 KILLCAM', title: `${recap.killer || 'Deniz'} → ${app.myName || 'Ben'}`, sub: recap.src && recap.src !== recap.killer ? recap.src : '', color: '#f87171' };
+  }
+  sfx.unlock();
+  app.clipRec = new ClipRecorder({ ...opts, audioStream: sfx.captureStream() });
+  syncClipButtons();
+  sfx.play('ui');
+}
+
+// Render döngüsünde, tekrar karesi çizildikten hemen sonra
+function captureClipFrame() {
+  const rec = app.clipRec;
+  if (!rec) return;
+  const is3d = app.viewMode === '3d' && app.renderer3d;
+  const sources = is3d ? [$('game-canvas-3d'), $('game-overlay-2d')] : [$('game-canvas')];
+  const pl = rec.kind === 'potg' ? app.potg?.player : app.kc?.player;
+  rec.frame(sources, { slow: Boolean(pl && !pl.done && pl.rateAt(pl.t) < 1) });
+}
+
+async function finishClipRecord() {
+  const rec = app.clipRec;
+  if (!rec) return;
+  app.clipRec = null;
+  let blob = null;
+  try {
+    blob = await rec.stop();
+  } catch (_) {}
+  sfx.releaseCaptureStream();
+  syncClipButtons();
+  if (!blob || blob.size < 2000 || rec.failed) {
+    showToast('🎬 Klip kaydedilemedi — tekrar dene');
+    return;
+  }
+  const name = clipFileName(rec.kind, rec.opts.title, new Date(), rec.mime || blob.type);
+  deliverClip(blob, name);
+}
+
+async function deliverClip(blob, name) {
+  const mb = (blob.size / 1048576).toFixed(1);
+  // Mobilde paylaşım menüsü (Discord uygulamasına direkt), masaüstünde indirme
+  const touch = window.matchMedia?.('(pointer: coarse)').matches;
+  if (touch && typeof File === 'function' && navigator.canShare) {
+    try {
+      const file = new File([blob], name, { type: blob.type });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Derin Av klibi' });
+        showToast(`🎬 Klip paylaşıldı (${mb} MB)`);
+        return;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  showToast(`🎬 Klip indirildi (${mb} MB) — Discord'a sürükle bırak!`);
+}
+
 function matchEndKey(st) {
   return `${st.mode}_${st.round}_${st.scores?.A}_${st.scores?.B}_${st.matchWinnerTeam}_${st.matchWinnerName}`;
 }
@@ -3481,6 +3583,7 @@ function startPotg(st) {
 function stopPotg(resync = true) {
   if (!app.potg) return;
   app.potg = null;
+  if (app.clipRec?.kind === 'potg') finishClipRecord();
   $('potg')?.classList.remove('show');
   document.body.classList.remove('potg-on');
   if (resync && app.liveState?.phase === 'match_end' && $('screen-game').classList.contains('active')) syncPhaseScreens('match_end');
@@ -3535,7 +3638,10 @@ function renderMatchPotgCard(st) {
       <b>${escapeHtmlLite(m.title || '')}</b>
       <small>${escapeHtmlLite(m.sub || '')}${m.round ? ` · Tur ${m.round}` : ''}</small>
     </div>
-    <button class="btn-mini primary" data-potg-replay>▶ İzle</button>
+    <div class="mp-actions">
+      <button class="btn-mini primary" data-potg-replay>▶ İzle</button>
+      <button class="btn-mini clip-rec-btn" data-potg-rec title="Tekrarı video olarak kaydet (Discord'a sürükle-bırak)">📥 Video</button>
+    </div>
   `;
   el.style.display = '';
   el.querySelector('[data-potg-replay]').onclick = () => {
@@ -3543,6 +3649,11 @@ function renderMatchPotgCard(st) {
     if (app.stageOnly) { app.stageOnly = false; applyStageLayout(); }
     startPotg(app.liveState);
   };
+  el.querySelector('[data-potg-rec]').onclick = () => {
+    if (app.stageOnly) { app.stageOnly = false; applyStageLayout(); }
+    startClipRecord('potg');
+  };
+  syncClipButtons();
 }
 
 function renderMatchEnd(st) {
@@ -3947,7 +4058,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=13.6');
+        const mod = await import('./render3d.js?v=13.7');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4450,6 +4561,7 @@ function renderLoop(now) {
     if (potgView) {
       // 🏆 Maçın Anı: kamera anın kahramanını izler (kayıttan)
       activeR.render(potgView, app.potg.player.viewerId, dt, NaN, null, null, null);
+      captureClipFrame();
     } else if ((gamePhase === 'draft' || gamePhase === 'intro') && app.viewMode === '3d' && app.renderer3d) {
       const flyMapIdx = gamePhase === 'draft'
         ? (app.lobbyState?.mapIndex ?? app.liveState?.mapIndex ?? 0)
@@ -4465,6 +4577,7 @@ function renderLoop(now) {
       if (kcView) {
         // 🎥 Tekrar: kamera katili izler, nişan/tahmin/TPS yok (katilin baktığı yön kayıttan)
         activeR.render(kcView, app.kc.player.viewerId, dt, NaN, null, null, null);
+        captureClipFrame();
       } else if (app.spec) {
         // 👁️ Seyirci: kamera ve görüş izlenen oyuncunun (nişan/tahmin/TPS yok)
         activeR.render(viewState, app.spec.id, dt, NaN, null, null, null);
@@ -4707,6 +4820,9 @@ function init() {
   app.kcEnabled = readLs('derinav_killcam_v1') !== '0';
   app.potgEnabled = readLs('derinav_potg_v1') !== '0';
   $('btn-potg-skip').onclick = () => { sfx.play('ui'); stopPotg(); };
+  $('btn-potg-rec').onclick = () => startClipRecord('potg');
+  $('btn-kc-rec').onclick = () => startClipRecord('kc');
+  syncClipButtons();
   $('btn-spec-prev').onclick = () => cycleSpecTarget(-1);
   $('btn-spec-next').onclick = () => cycleSpecTarget(1);
   $('btn-kc-skip').onclick = () => { sfx.play('ui'); stopKillcam(); };
