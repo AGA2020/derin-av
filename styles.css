@@ -2381,11 +2381,56 @@ kbd {
   border: 1px solid rgba(125, 211, 252, 0.28);
   backdrop-filter: blur(8px);
 }
+/* Başlık okunurluğu: 3D sahnenin üstüne koyu bir perde + koyu kontur gölgeleri */
+#screen-home::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 420px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 60% 75% at 50% 26%, rgba(2, 10, 22, 0.62), rgba(2, 10, 22, 0.3) 55%, transparent 80%),
+    linear-gradient(180deg, rgba(2, 10, 22, 0.28) 0%, rgba(2, 10, 22, 0.1) 60%, transparent 100%);
+}
 #screen-home .brand-title {
-  text-shadow: 0 0 34px rgba(56, 189, 248, 0.28), 0 12px 32px rgba(0, 0, 0, 0.55);
+  color: #f8fafc;
+  text-shadow:
+    0 2px 0 rgba(3, 12, 24, 0.95),
+    0 -1px 0 rgba(3, 12, 24, 0.8),
+    2px 0 0 rgba(3, 12, 24, 0.8),
+    -2px 0 0 rgba(3, 12, 24, 0.8),
+    0 5px 0 rgba(3, 12, 24, 0.55),
+    0 10px 26px rgba(0, 0, 0, 0.6);
 }
 #screen-home .brand-title span {
-  text-shadow: 0 0 28px rgba(255, 183, 3, 0.45), 0 10px 28px rgba(0, 0, 0, 0.5);
+  color: var(--hunter);
+  text-shadow:
+    0 2px 0 rgba(60, 28, 0, 0.95),
+    0 -1px 0 rgba(60, 28, 0, 0.8),
+    2px 0 0 rgba(60, 28, 0, 0.8),
+    -2px 0 0 rgba(60, 28, 0, 0.8),
+    0 5px 0 rgba(3, 12, 24, 0.55),
+    0 10px 26px rgba(0, 0, 0, 0.6);
+}
+#screen-home .brand-sub {
+  display: inline-block;
+  color: #f1f5f9;
+  font-weight: 700;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(3, 12, 24, 0.55);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+#screen-home .brand-badge {
+  color: #e0f2fe;
+  background: rgba(3, 12, 24, 0.6);
+  border-color: rgba(125, 211, 252, 0.55);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 #screen-home .home-card {
   background: rgba(7, 22, 39, 0.76);
@@ -3227,6 +3272,7 @@ kbd {
     font-size: 13.5px;
     margin-bottom: 14px;
   }
+  #screen-home .brand-sub { border-radius: 14px; padding: 6px 12px; }
   .home-card {
     padding: 16px 14px;
     border-radius: 16px;

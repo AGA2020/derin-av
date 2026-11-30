@@ -27,13 +27,13 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=14.2';
-import { sfx } from './audio.js?v=14.2';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.2';
-import { GameSim } from './sim.js?v=14.2';
-import { SeaRenderer } from './render.js?v=14.2';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=14.2';
-import { SnapshotInterpolator } from './interp.js?v=14.2';
+} from './data.js?v=14.3';
+import { sfx } from './audio.js?v=14.3';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.3';
+import { GameSim } from './sim.js?v=14.3';
+import { SeaRenderer } from './render.js?v=14.3';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.3';
+import { SnapshotInterpolator } from './interp.js?v=14.3';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +51,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=14.2';
+} from './progress.js?v=14.3';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +62,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=14.2';
+} from './netstats.js?v=14.3';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,15 +74,15 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=14.2';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.2';
-import { MomentCollector } from './potg.js?v=14.2';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.2';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.2';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.2';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.2';
-import { teamOdds } from './balance.js?v=14.2';
-import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.2';
+} from './tutorial.js?v=14.3';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.3';
+import { MomentCollector } from './potg.js?v=14.3';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.3';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.3';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.3';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.3';
+import { teamOdds } from './balance.js?v=14.3';
+import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.3';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -4295,7 +4295,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=14.2');
+        const mod = await import('./render3d.js?v=14.3');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
