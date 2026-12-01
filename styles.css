@@ -2790,9 +2790,57 @@ kbd {
   z-index: 10;
   background: transparent;
 }
-#screen-home.has-3d-diorama .ocean-bg,
 #screen-home.has-3d-diorama #home-canvas {
   display: none;
+}
+/* 🌊 Açılış perdesi: 3D sahne (modeller + ilk kareler) hazır olana kadar sade deniz geçişi önde kalır,
+   hazır olunca perde yavaşça çekilir — 2.5D ara görüntü ve sonradan beliren ağaçlar görünmez */
+#screen-home.has-3d-diorama .ocean-bg {
+  opacity: 0;
+  transition: opacity 0.9s ease;
+}
+body.bg3d-warming #screen-home .ocean-bg {
+  opacity: 1;
+  transition: none;
+}
+.boot-loader {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(5, 19, 36, 0.72);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  color: #bae6fd;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+.boot-loader i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(125, 211, 252, 0.3);
+  border-top-color: #7dd3fc;
+  animation: boot-spin 0.9s linear infinite;
+}
+/* Hızlı açılışta hiç görünmesin: ancak 0.6 sn sürerse belirir */
+body.bg3d-warming .boot-loader {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  transition-delay: 0.6s;
+}
+@keyframes boot-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .boot-loader i { animation: none; }
+  #screen-home.has-3d-diorama .ocean-bg { transition: none; }
 }
 #screen-home.has-3d-diorama .home-card {
   background: rgba(5, 19, 36, 0.72);

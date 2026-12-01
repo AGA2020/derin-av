@@ -27,14 +27,14 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=14.8';
-import { sfx } from './audio.js?v=14.8';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.8';
-import { GameSim } from './sim.js?v=14.8';
-import { SeaRenderer } from './render.js?v=14.8';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=14.8';
-import { SnapshotInterpolator } from './interp.js?v=14.8';
-import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles, krokiSvg } from './worldmap.js?v=14.8';
+} from './data.js?v=14.9';
+import { sfx } from './audio.js?v=14.9';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.9';
+import { GameSim } from './sim.js?v=14.9';
+import { SeaRenderer } from './render.js?v=14.9';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.9';
+import { SnapshotInterpolator } from './interp.js?v=14.9';
+import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles, krokiSvg } from './worldmap.js?v=14.9';
 import {
   loadProgress,
   saveProgress,
@@ -52,7 +52,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=14.8';
+} from './progress.js?v=14.9';
 import {
   FrameStats,
   PingStats,
@@ -63,7 +63,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=14.8';
+} from './netstats.js?v=14.9';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -75,16 +75,16 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=14.8';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.8';
-import { MomentCollector } from './potg.js?v=14.8';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.8';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.8';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.8';
-import { PRESENCE, REJOIN, PeerPresence, saveRejoin, loadRejoin, isIdBusyElsewhere } from './rejoin.js?v=14.8';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.8';
-import { teamOdds } from './balance.js?v=14.8';
-import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.8';
+} from './tutorial.js?v=14.9';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.9';
+import { MomentCollector } from './potg.js?v=14.9';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.9';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.9';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.9';
+import { PRESENCE, REJOIN, PeerPresence, saveRejoin, loadRejoin, isIdBusyElsewhere } from './rejoin.js?v=14.9';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.9';
+import { teamOdds } from './balance.js?v=14.9';
+import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.9';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -180,6 +180,8 @@ const app = {
   verClickTimer: null,
   joinTimeout: null,
   lastHostPacketAt: 0,
+  bootCurtain: true, // 🌊 açılış perdesi: 3D sahne hazır olana kadar menü arkası sade deniz
+  bootWarmFrames: 0,
   presence: new PeerPresence(), // 🔌 host: misafirlerin son duyulma zamanı
   presenceCheckAt: 0,
   autoRejoinTries: 0, // misafir: kurucu sessizleşince kendiliğinden geri bağlanma denemesi
@@ -993,6 +995,7 @@ function setScreen(name) {
     $(id).classList.toggle('active', id === `screen-${name}`);
   });
   if (name === 'home') renderHomeProgress();
+  else finishBootCurtain(); // menüden çıkıldı: lobi / oyun kendi sahnesini çizer
   const gameEl = $('screen-game');
   const lobbyEl = $('screen-lobby');
   const homeEl = $('screen-home');
@@ -4442,7 +4445,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=14.8');
+        const mod = await import('./render3d.js?v=14.9');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4452,6 +4455,7 @@ async function setViewMode(mode, silent = false) {
         }
       } catch (err) {
         console.warn('3D WebGL init error:', err);
+        finishBootCurtain(); // 2D yedeğe geç: perdeyi beklemeden çek
         app.viewMode = '2d';
         try { localStorage.setItem('derinav_view_mode', '2d'); } catch (_) {}
         updateViewToggleButtons();
@@ -4467,6 +4471,7 @@ async function setViewMode(mode, silent = false) {
     app.renderer3d?.resize();
     if (!silent) showToast('🧊 3D Görünüm aktif! (İstediğin an 2D’ye dönebilirsin)');
   } else {
+    finishBootCurtain();
     app.viewMode = '2d';
     try { localStorage.setItem('derinav_view_mode', '2d'); } catch (_) {}
     $('screen-game')?.classList.remove('home-bg-active');
@@ -4835,6 +4840,26 @@ function maybeAutoLowerQuality(now, frameGapMs) {
   showToast(`⚡ FPS düşük: grafik kalitesi ${label} düşürüldü (grafik düğmesinden değiştirebilirsin)`);
 }
 
+// ============================================================
+// 🌊 AÇILIŞ PERDESİ — ana menü arka planı, 3D sahne tam hazır olunca tek seferde belirir
+// ============================================================
+const BOOT_CURTAIN = {
+  warmFrames: 3, // modeller indikten sonra perde arkasında çizilen kare (harita GLB'lerle kurulur, gölgelendiriciler derlenir)
+  maxMs: 7000 // yavaş bağlantıda en geç bu sürede perde çekilir; eksik modeller sonradan gelir
+};
+
+function stepBootCurtain(modelsReady) {
+  if (modelsReady) app.bootWarmFrames = (app.bootWarmFrames || 0) + 1;
+  if (app.bootWarmFrames >= BOOT_CURTAIN.warmFrames || performance.now() > BOOT_CURTAIN.maxMs) finishBootCurtain();
+}
+
+function finishBootCurtain() {
+  if (!app.bootCurtain) return;
+  app.bootCurtain = false;
+  document.body.classList.remove('bg3d-warming');
+  try { performance.mark('derinav-bg-ready', { detail: { models: Boolean(app.renderer3d?.modelsReady) } }); } catch (_) {}
+}
+
 function renderLoop(now) {
   const frameGapMs = now - lastFrameTime;
   perf.frames.add(now, frameGapMs);
@@ -4929,8 +4954,12 @@ function renderLoop(now) {
       $('screen-game').classList.add('home-bg-active');
       $('screen-home').classList.add('has-3d-diorama');
       app.renderer3d.renderHomeDiorama(dt);
-    } else if (app.renderer) {
+      if (app.bootCurtain) stepBootCurtain(app.renderer3d.modelsReady);
+    } else if (app.renderer && !app.bootCurtain) {
+      // 2D yalnızca 3D açılamazsa çizilir (açılışta 2.5D ara görüntü yok)
       app.renderer.renderHomeBg($('home-canvas'), dt);
+    } else if (app.bootCurtain) {
+      stepBootCurtain(false);
     }
   } else if ($('screen-lobby').classList.contains('active')) {
     if (activeR && app.liveState && app.liveState.phase === 'lobby') {

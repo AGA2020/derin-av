@@ -4,14 +4,42 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=14.8" />
-  <script src="./vendor/mqtt.min.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=14.9" />
+  <!-- 🌊 Açılış: 3D motoru ve modeller main.js ile aynı anda inmeye başlar (eskiden sırayla: main → 3D → modeller) -->
+  <link rel="modulepreload" href="./js/render3d.js?v=14.9" />
+  <link rel="modulepreload" href="./vendor/three.module.min.js" />
+  <link rel="modulepreload" href="./vendor/GLTFLoader.js" />
+  <link rel="modulepreload" href="./vendor/BufferGeometryUtils.js" />
+  <link rel="modulepreload" href="./vendor/RoomEnvironment.js" />
+  <link rel="preload" href="./vendor/models/pirate/ship-pirate.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/ship-ghost.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/ship-wreck.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/watercraft/boat-speed.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/watercraft/boat-tug.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/rocks-a.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/rocks-b.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/rocks-sand.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/palm.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/grass-patch.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/chest.glb?v=14.9" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/barrel.glb?v=14.9" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/crate.glb?v=14.9" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/pirate/dock.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/watercraft/buoy.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/characters/character-male-g.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/characters/character-male-f.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/characters/character-male-d.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/characters/character-worker.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/characters/character-female-b.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <link rel="preload" href="./vendor/models/characters/character-female-c.glb" as="fetch" crossorigin="anonymous" fetchpriority="low" />
+  <script defer src="./vendor/mqtt.min.js"></script>
 </head>
-<body>
+<body class="bg3d-warming">
   <!-- ANA MENÜ -->
   <section id="screen-home" class="screen active">
     <div class="ocean-bg"></div>
     <canvas id="home-canvas" class="home-canvas"></canvas>
+    <div id="boot-loader" class="boot-loader" aria-live="polite"><i></i>Deniz hazırlanıyor…</div>
     <div class="home-top-controls">
       <button id="btn-view-home" class="btn-view-toggle is-3d" title="📐 2.5D / 🎥 Gerçek 3D (TPS) Değiştir (V)">🎥 Gerçek 3D</button>
       <button id="btn-gfx-home" class="btn-gfx-pill q-ultra" title="Grafik Kalitesi (Düşük / Orta / Ultra)">✨ Ultra</button>
@@ -436,7 +464,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.8</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.9</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -858,7 +886,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=14.8"></script>
+  <script type="module" src="./js/main.js?v=14.9"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v14.8';
+export const GAME_VERSION = 'v14.9';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v14.9',
+    notes: [
+      '🌊 PÜRÜZSÜZ AÇILIŞ:',
+      '🎬 Ana menü artık önce 2.5D sonra 3D diye iki kez değişmiyor. Arka planda sade bir deniz geçişi durur, 3D sahne tam hazır olunca yavaşça belirir.',
+      '🌴 Palmiyeler, kayalar, gemiler ve karakterler sahne görünmeden önce yüklenir; ağaçlar artık sonradan "pat" diye çıkmaz.',
+      '⚡ 3D motoru ve modeller oyun koduyla aynı anda inmeye başlar (eskiden sırayla iniyordu), sunucu kütüphanesi de ilk görüntüyü bekletmez.',
+      '⏱️ Menü baştan tıklanabilir. Yavaş bağlantıda en geç 7 saniyede sahne açılır, eksik modeller sonradan tamamlanır. Açılış uzarsa altta küçük bir "Deniz hazırlanıyor…" göstergesi çıkar.',
+      '🧩 3D açılamayan cihazlarda klasik 2D arka plan beklemeden gelir.'
+    ]
+  },
   {
     ver: 'v14.8',
     notes: [

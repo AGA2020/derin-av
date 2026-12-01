@@ -3685,6 +3685,41 @@ try {
   failures.push(`[DÖN] Test çöktü: ${err.stack || err.message}`);
 }
 
+// ============================================================
+// 29. 🌊 AÇILIŞ PERDESİ & ERKEN YÜKLEME (v14.9)
+// ============================================================
+console.log('=== 29: Açılış Perdesi ===');
+try {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const r3 = fs.readFileSync(path.join(ROOT, 'js/render3d.js'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+  // render3d'nin yüklediği her model index.html'de önden indirilmeli (yoksa ağaçlar yine sonradan belirir)
+  const manifest = [...r3.matchAll(/'\.\/vendor\/models\/([^']+\.glb[^']*)'/g)].map(m => m[1]);
+  const chars = [...r3.matchAll(/model: '([a-z-]+)'/g)].map(m => `characters/${m[1]}.glb`);
+  const want = [...manifest, ...chars];
+  const preloaded = new Set([...html.matchAll(/<link rel="preload" href="\.\/vendor\/models\/([^"]+)" as="fetch" crossorigin="anonymous"/g)].map(m => m[1]));
+  check(want.length >= 20, `[PERDE] Model listesi okunamadı (${want.length})`);
+  for (const m of want) check(preloaded.has(m), `[PERDE] index.html bu modeli önden indirmiyor: ${m}`);
+  for (const m of preloaded) check(want.includes(m), `[PERDE] index.html artık kullanılmayan modeli indiriyor: ${m}`);
+  for (const m of want) {
+    const file = path.join(ROOT, 'vendor/models', m.split('?')[0]);
+    check(fs.existsSync(file), `[PERDE] Model dosyası yok: ${m}`);
+  }
+  // 3D motoru ve bağımlılıkları main.js ile aynı anda iner; adresler import edilenle bire bir aynı olmalı
+  const mods = [`./js/render3d.js?v=${GAME_VERSION.slice(1)}`, './vendor/three.module.min.js', './vendor/GLTFLoader.js', './vendor/BufferGeometryUtils.js', './vendor/RoomEnvironment.js'];
+  for (const m of mods) check(html.includes(`<link rel="modulepreload" href="${m}" />`), `[PERDE] modulepreload eksik: ${m}`);
+  check(mainJs.includes(`import('./render3d.js?v=${GAME_VERSION.slice(1)}')`), '[PERDE] main.js 3D motorunu önden indirilen adresle yüklemeli');
+  check(/<script defer src="\.\/vendor\/mqtt\.min\.js"><\/script>/.test(html), '[PERDE] mqtt.min.js ilk görüntüyü bekletmemeli (defer)');
+  // Perde: başta açık, 2D ara görüntü çizilmez, 3D hazır olunca / 3D açılamazsa / menüden çıkınca kapanır
+  check(html.includes('<body class="bg3d-warming">') && html.includes('id="boot-loader"'), '[PERDE] Sayfa perde açık başlamalı');
+  check(mainJs.includes('} else if (app.renderer && !app.bootCurtain) {'), '[PERDE] Perde açıkken 2D arka plan çizilmemeli');
+  check((mainJs.match(/finishBootCurtain\(\)/g) || []).length >= 4, '[PERDE] Perde 3D hatasında, 2D seçiminde ve menüden çıkınca kapanmalı');
+  check(css.includes('body.bg3d-warming #screen-home .ocean-bg'), '[PERDE] Perde stili eksik');
+} catch (err) {
+  failures.push(`[PERDE] Test çöktü: ${err.stack || err.message}`);
+}
+
 console.log('\n========================================');
 console.log(`Toplam Kontrol: ${checksPassed} geçti | ${failures.length} hata`);
 console.log(`Kaos İstatistiği: ${totalMatchesDone}/80 maç, ${totalTicks} simülasyon karesi`);
