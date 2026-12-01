@@ -3530,6 +3530,28 @@ try {
   failures.push(`[OY] Test çöktü: ${err.stack || err.message}`);
 }
 
+// ============================================================
+// 27. 🗺️ DÜNYA HARİTASI KROKİLERİ (v14.7)
+// ============================================================
+console.log('=== 27: Dünya Haritası ===');
+try {
+  const wm = await import('../js/worldmap.js');
+  const seen = new Set();
+  for (const map of SEA_MAPS) {
+    const pos = wm.chartPos(map.id);
+    const key = `${pos.x},${pos.y}`;
+    check(pos !== wm.chartPos('port'), `[DÜNYA] ${map.id} dünya haritasında yer almıyor (PLACES'e ekle)`);
+    check(!seen.has(key), `[DÜNYA] ${map.id} başka bir haritayla aynı noktada`);
+    seen.add(key);
+    check(pos.x >= 75 && pos.x <= 925 && pos.y >= 47 && pos.y <= 513, `[DÜNYA] ${map.id} karosu haritanın dışına taşıyor`);
+    const svg = wm.krokiSvg(map);
+    check(svg.startsWith('<svg') && svg.includes('</svg>') && !svg.includes('NaN') && !svg.includes('undefined'), `[DÜNYA] ${map.id} krokisi bozuk`);
+    check(wm.mapFeatures(map).length >= 3, `[DÜNYA] ${map.id} için özellik listesi boş`);
+  }
+} catch (err) {
+  failures.push(`[DÜNYA] Test çöktü: ${err.stack || err.message}`);
+}
+
 console.log('\n========================================');
 console.log(`Toplam Kontrol: ${checksPassed} geçti | ${failures.length} hata`);
 console.log(`Kaos İstatistiği: ${totalMatchesDone}/80 maç, ${totalTicks} simülasyon karesi`);

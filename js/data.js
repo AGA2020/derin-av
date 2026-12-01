@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v14.6';
+export const GAME_VERSION = 'v14.7';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,17 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v14.7',
+    notes: [
+      '🧭 DETAYLI DÜNYA HARİTASI:',
+      '🏝️ Haritadaki adalar artık her haritanın gerçek krokisi: kayalar, batık gövdeler, akıntılar (yön oklarıyla), sis cepleri, iskeleler, kumsal, buz, fıçılar ve deniz feneri oyundaki yerlerinde.',
+      '🔍 Bir haritanın üstüne gelince kroki büyür; dokunmatik ekranda yakınlaşma yapışmaz.',
+      '📋 Bilgi sütununda seçili ya da üstüne gelinen haritanın büyük krokisi ve özellik listesi (ör. 🗼 Dönen deniz feneri · 🌊 2 akıntı · 🧨 6 fıçı).',
+      '🗺️ Bölge adları ve süsler: Kuzey Buz Denizi, Sis Kuşağı, Fırtına Açıkları, Açık Deniz, Sıcak Sular, Korsan Suları; balina, batık direk, deniz canavarı ve girdap.',
+      '🧩 Tur öncesi karttaki mini kroki de aynı çizimi kullanır (akıntı okları ve fener eklendi).'
+    ]
+  },
   {
     ver: 'v14.6',
     notes: [

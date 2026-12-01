@@ -1,9 +1,10 @@
 // 🗺️ DÜNYA HARİTASI (v14.4): 8 harita tek bir deniz haritasında gerçek yerlerine oturur.
+// v14.7: Her harita kendi gerçek krokisiyle (kayalar, akıntılar, sis, iskeleler…) çizilir; üstüne gelince yakınlaşır.
 // Sadece sunum katmanı — harita yükleme, ağ ve simülasyon hiç değişmez.
 //  · mountWorldChart / updateWorldChart: Maç Ayarları'ndaki harita seçimi (seg-btn düğmeleri aynen çalışır)
 //  · buildVoyageSvg / playVoyage: tur öncesi ekranda "nereden → nereye" yolculuk animasyonu
 
-import { SEA_MAPS } from './data.js?v=14.6';
+import { SEA_MAPS, WORLD_W, WORLD_H } from './data.js?v=14.7';
 
 export const CHART_W = 1000;
 export const CHART_H = 560;
@@ -14,7 +15,7 @@ export const PORT = { id: 'port', name: 'Isınma Koyu', icon: '⚓' };
 // Coğrafya: soğuk sular kuzeyde, sıcak sular güneyde, Korsan Limanı ortada
 const PLACES = {
   port: { x: 525, y: 492, biome: 'port' },
-  buzul_bogazi: { x: 500, y: 82, biome: 'ice' },
+  buzul_bogazi: { x: 500, y: 100, biome: 'ice' },
   hayalet_sis: { x: 200, y: 168, biome: 'fog' },
   firtina_bogazi: { x: 805, y: 168, biome: 'storm' },
   korsan_enkazi: { x: 250, y: 318, biome: 'wreck' },
@@ -54,92 +55,95 @@ export function routePath(fromId, toId) {
   return `M${a.x.toFixed(1)},${a.y.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
 }
 
-// Tohumlu, yumuşak ada kıyısı
-function blob(cx, cy, r, seed, n = 9) {
-  let s = seed * 9301 + 49297;
-  const rnd = () => {
-    s = (s * 9301 + 49297) % 233280;
-    return s / 233280;
-  };
-  const pts = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const rr = r * (0.72 + rnd() * 0.42);
-    pts.push([cx + Math.cos(a) * rr * 1.25, cy + Math.sin(a) * rr * 0.85]);
+// 🧭 Haritanın gerçek krokisi (oyun verisinden: kayalar, akıntılar, sis, iskeleler, kumsal, buz)
+// 160×100 görünüm kutusu = 1600×1000 oyun alanı; hem dünya haritası karolarında hem tur öncesi kartta kullanılır.
+export function krokiSvg(map, cls = 'mp-mini-svg') {
+  if (!map) return '';
+  const sx = 160 / WORLD_W;
+  const sy = 100 / WORLD_H;
+  const f = (v) => v.toFixed(1);
+  const parts = [];
+  parts.push(`<rect width="160" height="100" fill="${map.theme?.deep || '#07223a'}"/>`);
+  parts.push(`<rect x="8" y="8" width="144" height="84" rx="6" fill="${map.theme?.mid || '#0d3b5c'}" opacity="0.55"/>`);
+  if (map.beach) {
+    if (map.beach.shallowY) parts.push(`<rect x="0" y="0" width="160" height="${f(map.beach.shallowY * sy)}" fill="#5eead4" opacity="0.22"/>`);
+    parts.push(`<rect x="0" y="0" width="160" height="${f(map.beach.sandY * sy)}" fill="#e9cc8a"/>`);
+    for (const pm of map.beach.palms || []) parts.push(`<circle cx="${f(pm.x * sx)}" cy="${f(pm.y * sy)}" r="2.4" fill="#34d399"/>`);
   }
-  const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-  let d = '';
-  for (let i = 0; i < n; i++) {
-    const p = pts[i];
-    const q = pts[(i + 1) % n];
-    const m = mid(p, q);
-    if (i === 0) {
-      const m0 = mid(pts[n - 1], p);
-      d += `M${m0[0].toFixed(1)},${m0[1].toFixed(1)}`;
+  for (const ln of map.lands || []) {
+    const col = ln.kind === 'pier' ? '#a16228' : '#a8a29e';
+    if (ln.type === 'circle') {
+      parts.push(`<circle cx="${f(ln.x * sx)}" cy="${f(ln.y * sy)}" r="${f(Math.max(3, ln.r * sx))}" fill="${col}"/>`);
+    } else {
+      parts.push(`<rect x="${f(ln.x * sx)}" y="${f(ln.y * sy)}" width="${f(ln.w * sx)}" height="${f(ln.h * sy)}" rx="2" fill="${col}"/>`);
     }
-    d += ` Q${p[0].toFixed(1)},${p[1].toFixed(1)} ${m[0].toFixed(1)},${m[1].toFixed(1)}`;
   }
-  return d + 'Z';
+  for (const sh of map.iceSheets || []) {
+    parts.push(`<circle cx="${f(sh.x * sx)}" cy="${f(sh.y * sy)}" r="${f(sh.r * sx)}" fill="#bae6fd" opacity="0.55" stroke="#ffffff" stroke-width="1"/>`);
+  }
+  for (const c of map.currents || []) {
+    parts.push(`<rect x="${f(c.x * sx)}" y="${f(c.y * sy)}" width="${f(c.w * sx)}" height="${f(c.h * sy)}" rx="3" fill="#38bdf8" opacity="0.45"/>`);
+    // Akıntı yönü oku
+    const cx = (c.x + c.w / 2) * sx;
+    const cy = (c.y + c.h / 2) * sy;
+    const ang = Math.atan2(c.dirY || 0, c.dirX || 0) * 180 / Math.PI;
+    parts.push(`<path d="M-4,-2.5 L3,0 L-4,2.5" transform="translate(${f(cx)} ${f(cy)}) rotate(${ang.toFixed(0)})" stroke="#e0f2fe" stroke-width="1.2" fill="none" opacity="0.9"/>`);
+  }
+  for (const fg of map.fogs || []) {
+    parts.push(`<circle cx="${f(fg.x * sx)}" cy="${f(fg.y * sy)}" r="${f(fg.r * sx)}" fill="#94a3b8" opacity="0.28"/>`);
+  }
+  for (const r of map.rocks || []) {
+    if (r.type === 'rock') {
+      const col = r.lava ? '#f97316' : r.ice ? '#e0f2fe' : '#475569';
+      parts.push(`<circle cx="${f(r.x * sx)}" cy="${f(r.y * sy)}" r="${f(Math.max(2.5, r.r * sx))}" fill="${col}"/>`);
+    } else {
+      const col = r.kind === 'harbor_house' ? '#b45309' : '#78350f';
+      parts.push(`<rect x="${f(r.x * sx)}" y="${f(r.y * sy)}" width="${f(r.w * sx)}" height="${f(r.h * sy)}" rx="1.5" fill="${col}"/>`);
+    }
+  }
+  for (const br of map.breakables || []) {
+    parts.push(`<circle cx="${f(br.x * sx)}" cy="${f(br.y * sy)}" r="2.8" fill="${br.ice ? '#22d3ee' : '#fbbf24'}"/>`);
+  }
+  for (const b of map.barrelSpots || []) {
+    parts.push(`<circle cx="${f(b.x * sx)}" cy="${f(b.y * sy)}" r="1.3" fill="#ef4444" opacity="0.85"/>`);
+  }
+  if (map.lighthouse) {
+    const lh = map.lighthouse;
+    parts.push(`<path d="M${f(lh.x * sx)},${f(lh.y * sy)} l26,-9 v18z" fill="#fde68a" opacity="0.28"/>`);
+    parts.push(`<circle cx="${f(lh.x * sx)}" cy="${f(lh.y * sy)}" r="2.6" fill="#fde68a" stroke="#78350f" stroke-width="0.8"/>`);
+  }
+  return `<svg class="${cls}" viewBox="0 0 160 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${parts.join('')}</svg>`;
 }
 
-function islandArt(id, biome, x, y, accent) {
-  const seed = [...id].reduce((a, c) => a + c.charCodeAt(0), 0);
-  const p = [];
-  p.push(`<circle class="wc-halo" cx="${x}" cy="${y}" r="58" fill="${accent}"/>`);
-  switch (biome) {
-    case 'ice':
-      p.push(`<path d="${blob(x, y, 34, seed)}" fill="#dbeafe" stroke="#ffffff" stroke-width="3"/>`);
-      p.push(`<path d="${blob(x - 44, y + 18, 13, seed + 3, 7)}" fill="#bae6fd" stroke="#fff" stroke-width="2"/>`);
-      p.push(`<path d="${blob(x + 46, y + 14, 11, seed + 5, 7)}" fill="#bae6fd" stroke="#fff" stroke-width="2"/>`);
-      p.push(`<path d="M${x - 10},${y - 2} l10,-16 l10,16 z" fill="#7dd3fc"/>`);
-      break;
-    case 'fog':
-      p.push(`<path d="${blob(x, y, 28, seed)}" fill="#475569" stroke="#64748b" stroke-width="2"/>`);
-      p.push(`<circle cx="${x - 30}" cy="${y - 6}" r="30" fill="#c4b5fd" opacity="0.18"/>`);
-      p.push(`<circle cx="${x + 26}" cy="${y + 8}" r="34" fill="#c4b5fd" opacity="0.16"/>`);
-      p.push(`<circle cx="${x}" cy="${y - 20}" r="26" fill="#e2e8f0" opacity="0.12"/>`);
-      break;
-    case 'storm':
-      p.push(`<path d="${blob(x - 34, y + 10, 20, seed, 8)}" fill="#475569" stroke="#334155" stroke-width="2"/>`);
-      p.push(`<path d="${blob(x + 34, y - 6, 20, seed + 7, 8)}" fill="#475569" stroke="#334155" stroke-width="2"/>`);
-      p.push(`<path d="M${x - 30},${y - 34} q12,-16 28,-6 q14,-14 30,2 q14,2 8,14 h-62 q-12,-4 -4,-10z" fill="#1e293b" opacity="0.85"/>`);
-      p.push(`<path d="M${x + 6},${y - 22} l-8,14 h8 l-6,14" stroke="#fde047" stroke-width="3" fill="none"/>`);
-      break;
-    case 'wreck':
-      p.push(`<path d="${blob(x, y, 24, seed)}" fill="#78716c" stroke="#57534e" stroke-width="2"/>`);
-      p.push(`<path d="M${x - 46},${y + 26} l24,-6 l6,10 l-26,6z" fill="#78350f"/>`);
-      p.push(`<rect x="${x - 4}" y="${y - 34}" width="8" height="26" fill="#f5f5f4"/>`);
-      p.push(`<circle cx="${x}" cy="${y - 36}" r="6" fill="#fbbf24"/>`);
-      break;
-    case 'harbor':
-      p.push(`<path d="${blob(x, y, 36, seed)}" fill="#d6b77a" stroke="#a16207" stroke-width="2.5"/>`);
-      p.push(`<rect x="${x - 22}" y="${y - 14}" width="14" height="12" fill="#b45309"/>`);
-      p.push(`<rect x="${x - 4}" y="${y - 20}" width="14" height="16" fill="#92400e"/>`);
-      p.push(`<rect x="${x + 14}" y="${y - 12}" width="12" height="10" fill="#b45309"/>`);
-      p.push(`<rect x="${x - 30}" y="${y + 18}" width="34" height="5" fill="#a16228"/>`);
-      p.push(`<rect x="${x + 12}" y="${y + 20}" width="5" height="22" fill="#a16228"/>`);
-      break;
-    case 'open':
-      p.push(`<path d="M${x - 48},${y + 4} q24,-26 48,0 t48,0" stroke="#67e8f9" stroke-width="4" fill="none" opacity="0.7"/>`);
-      p.push(`<path d="M${x - 40},${y + 22} q20,-18 40,0 t40,0" stroke="#22d3ee" stroke-width="3" fill="none" opacity="0.5"/>`);
-      p.push(`<path d="M${x + 44},${y - 4} l10,8 l-14,4" stroke="#67e8f9" stroke-width="4" fill="none" opacity="0.7"/>`);
-      break;
-    case 'tropic':
-      p.push(`<path d="${blob(x, y, 36, seed)}" fill="#e9cc8a" stroke="#fde68a" stroke-width="3"/>`);
-      p.push(`<path d="${blob(x + 4, y - 4, 20, seed + 2, 7)}" fill="#34d399"/>`);
-      p.push(`<circle cx="${x + 44}" cy="${y + 18}" r="6" fill="#fb7185" opacity="0.8"/>`);
-      p.push(`<circle cx="${x + 54}" cy="${y + 10}" r="4" fill="#fb7185" opacity="0.7"/>`);
-      break;
-    case 'lava':
-      p.push(`<path d="${blob(x, y, 30, seed)}" fill="#292524" stroke="#44403c" stroke-width="2.5"/>`);
-      p.push(`<path d="M${x - 16},${y + 6} l16,-30 l16,30z" fill="#44403c"/>`);
-      p.push(`<circle cx="${x}" cy="${y - 22}" r="7" fill="#f97316"/>`);
-      p.push(`<circle class="wc-ember" cx="${x}" cy="${y - 24}" r="14" fill="#fb7185" opacity="0.35"/>`);
-      break;
-    default:
-      break;
-  }
-  return p.join('');
+// Haritanın öne çıkan özellikleri (bilgi sütunu için)
+export function mapFeatures(map) {
+  if (!map) return [];
+  const rocks = (map.rocks || []).filter(r => r.type === 'rock');
+  const lava = rocks.filter(r => r.lava).length;
+  const ice = rocks.filter(r => r.ice).length;
+  const ships = (map.rocks || []).filter(r => r.type !== 'rock' && r.kind !== 'harbor_house').length;
+  const houses = (map.rocks || []).filter(r => r.kind === 'harbor_house').length;
+  const piers = (map.lands || []).filter(l => l.kind === 'pier').length;
+  const stone = (map.lands || []).filter(l => l.kind === 'stone').length;
+  const plain = rocks.length - lava - ice;
+  const out = [];
+  if (map.beach) out.push('🏖️ Kumsal & sığ su');
+  if (map.arctic) out.push('🥶 Dondurucu su');
+  if (map.iceSheets?.length) out.push(`❄️ ${map.iceSheets.length} drift buz`);
+  if (map.lighthouse) out.push('🗼 Dönen deniz feneri');
+  if (map.geysers) out.push('♨️ Lav gayzerleri');
+  if (stone) out.push('🧱 Taş rıhtımlar');
+  if (piers) out.push(`🪵 ${piers} iskele`);
+  if (houses) out.push(`🏘️ ${houses} liman evi`);
+  if (ships) out.push(`🚢 ${ships} batık gövde`);
+  if (lava) out.push(`🌋 ${lava} lav kayası`);
+  if (ice) out.push(`🧊 ${ice} buz kayası`);
+  if (plain) out.push(`🪨 ${plain} kaya`);
+  if (map.currents?.length) out.push(`🌊 ${map.currents.length} akıntı`);
+  if (map.fogs?.length) out.push(`🌫️ ${map.fogs.length} sis cebi`);
+  if (map.breakables?.length) out.push(`💥 ${map.breakables.length} kırılır kaya`);
+  if (map.barrelSpots?.length) out.push(`🧨 ${map.barrelSpots.length} fıçı`);
+  return out;
 }
 
 function seaBackdrop(prefix, detailed) {
@@ -173,6 +177,27 @@ function seaBackdrop(prefix, detailed) {
       <text y="-38" text-anchor="middle">K</text>
     </g>`);
     p.push(`<text x="${CHART_W - 24}" y="84" text-anchor="end" class="wc-title">DERİN AV DENİZİ</text>`);
+    // Bölge adları
+    const regions = [
+      [250, 84, 'middle', 'KUZEY BUZ DENİZİ'],
+      [24, 252, 'start', 'SİS KUŞAĞI'],
+      [976, 262, 'end', 'FIRTINA AÇIKLARI'],
+      [976, 418, 'end', 'AÇIK DENİZ'],
+      [24, 404, 'start', 'SICAK SULAR'],
+      [660, 398, 'middle', 'KORSAN SULARI']
+    ];
+    for (const [rx, ry, anchor, txt] of regions) {
+      p.push(`<text x="${rx}" y="${ry}" text-anchor="${anchor}" class="wc-region">${txt}</text>`);
+    }
+    // Süsler: balina sırtı, batık direk, deniz canavarı kıvrımları, girdap
+    p.push(`<g class="wc-deco">
+      <path d="M392,404 q10,-14 20,0 q10,-14 20,0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+      <path d="M380,404 h66" stroke="currentColor" stroke-width="2" opacity="0.5"/>
+      <path d="M640,140 l0,-26 m-10,6 h20 M628,140 h24" stroke="currentColor" stroke-width="3" fill="none"/>
+      <path d="M934,520 c6,-12 14,-12 18,0 c4,-10 12,-10 16,0 c4,-8 10,-8 14,0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="968" cy="512" r="2.5" fill="currentColor"/>
+      <path d="M118,316 a14,14 0 1,1 -6,-11 a8,8 0 1,0 3,7" fill="none" stroke="currentColor" stroke-width="3"/>
+    </g>`);
   }
   return p.join('');
 }
@@ -181,6 +206,8 @@ function seaBackdrop(prefix, detailed) {
 // ⚙️ MAÇ AYARLARI: Dünya haritası seçici
 // ============================================================
 let mountSeq = 0;
+const TILE_W = 150; // dünya haritası biriminde karo genişliği (16:10 oran → 94 yükseklik)
+const TILE_H = 94;
 
 export function mountWorldChart(group) {
   if (!group || group.dataset.chart === '1') return;
@@ -194,19 +221,19 @@ export function mountWorldChart(group) {
   }
   svg.push('<path class="wc-loop" d=""/>');
   svg.push('</g>');
-  for (const m of SEA_MAPS) {
-    const pl = chartPos(m.id);
-    svg.push(`<g class="wc-island" data-id="${m.id}">${islandArt(m.id, pl.biome, pl.x, pl.y, m.accent)}</g>`);
-  }
   const port = chartPos('port');
   svg.push(`<g class="wc-port"><circle cx="${port.x}" cy="${port.y}" r="16" fill="#e9cc8a" stroke="#fde68a" stroke-width="3"/><text x="${port.x}" y="${port.y + 7}" text-anchor="middle">⚓</text><text x="${port.x}" y="${port.y + 40}" text-anchor="middle" class="wc-port-label">${PORT.name}</text></g>`);
 
+  // Her harita gerçek krokisiyle bir karo: konumu dünyadaki yeri, boyutu TILE_W × TILE_H
   const nodes = SEA_MAPS.map((m, i) => {
     const pl = chartPos(m.id);
-    const left = ((pl.x / CHART_W) * 100).toFixed(2);
-    const top = ((pl.y / CHART_H) * 100).toFixed(2);
-    return `<button class="seg-btn wc-node" data-val="${i}" data-id="${m.id}" style="left:${left}%;top:${top}%;--acc:${m.accent}" aria-label="${m.name}">
-      <span class="wc-pin">${m.icon}<span class="wc-badge" aria-hidden="true"></span><span class="wc-votes"></span></span><span class="wc-name">${m.name}</span>
+    const left = (((pl.x - TILE_W / 2) / CHART_W) * 100).toFixed(2);
+    const top = (((pl.y - TILE_H / 2) / CHART_H) * 100).toFixed(2);
+    const width = ((TILE_W / CHART_W) * 100).toFixed(2);
+    return `<button class="seg-btn wc-node" data-val="${i}" data-id="${m.id}" style="left:${left}%;top:${top}%;width:${width}%;--acc:${m.accent}" aria-label="${m.name}">
+      <span class="wc-tile">${krokiSvg(m, 'wc-kroki')}</span>
+      <span class="wc-pin">${m.icon}<span class="wc-badge" aria-hidden="true"></span><span class="wc-votes"></span></span>
+      <span class="wc-name">${m.name}</span>
     </button>`;
   }).join('');
 
@@ -277,11 +304,6 @@ export function updateWorldChart(group, opts) {
     const isSel = m.id === selId;
     const inLoop = rotate && !locked;
     const wk = opts.weeklyMapId === m.id;
-    const isl = group.querySelector(`.wc-island[data-id="${m.id}"]`);
-    if (isl) {
-      isl.classList.toggle('locked', locked);
-      isl.classList.toggle('sel', isSel || inLoop);
-    }
     const node = group.querySelector(`.wc-node[data-id="${m.id}"]`);
     if (node) {
       node.classList.toggle('active', isSel);
@@ -323,7 +345,10 @@ function renderInfo(group, hoverId, hovering) {
   const locked = !st.allowed.has(idx);
   const wk = st.weeklyMapId === m.id ? ' <span class="wc-wk">🗓️ Bu haftanın etkinlik haritası</span>' : '';
   const lock = locked ? ` <span class="wc-lock">🔒 Bu modda kapalı — ${m.lockNote || 'denge için'}</span>` : '';
-  info.innerHTML = `<b style="color:${m.accent}">${m.icon} ${m.name}</b> <span class="wc-muted">· Koydan ${seaMiles('port', m.id)} deniz mili</span>${wk}<br>${m.subtitle || ''}${lock}${tail}`;
+  const feats = mapFeatures(m).map(t => `<span>${t}</span>`).join('');
+  info.innerHTML = `<div class="wc-detail" style="--acc:${m.accent}">${krokiSvg(m, 'wc-detail-kroki')}</div>`
+    + `<b style="color:${m.accent}">${m.icon} ${m.name}</b> <span class="wc-muted">· Koydan ${seaMiles('port', m.id)} deniz mili</span>${wk}<div class="wc-sub">${m.subtitle || ''}</div>${lock}`
+    + `<div class="wc-feats">${feats}</div>${tail}`;
 }
 
 // 🗳️ "Oylar: 3 · Önde: Korsan Limanı (2) · Senin oyun: Buzul Boğazı"

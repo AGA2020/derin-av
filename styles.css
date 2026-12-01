@@ -5145,3 +5145,129 @@ button.rule-chip.rule-map-chip:hover { background: rgba(253, 230, 138, 0.16); }
 /* Lobi çubuğu dar ekranda düğmeleri ezmesin, alt satıra geçirsin */
 .roam-left, .roam-right { flex-wrap: wrap; }
 .roam-right .btn-mini { white-space: nowrap; }
+
+/* === v14.7: GERÇEK KROKİ KAROLARI, YAKINLAŞMA & BÖLGE ADLARI === */
+.seg-btn.wc-node {
+  display: block;
+  transform: none;
+  gap: 0;
+}
+.wc-tile {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #07223a;
+  border: 2px solid var(--acc, #7dd3fc);
+  box-shadow: 0 0 0 5px rgba(94, 234, 212, 0.07), 0 4px 14px rgba(0, 0, 0, 0.55);
+  transform-origin: center;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.wc-kroki { display: block; width: 100%; height: 100%; }
+.seg-btn.wc-node .wc-pin {
+  position: absolute;
+  left: -11px;
+  top: -13px;
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+  transition: left 0.18s ease, top 0.18s ease, transform 0.15s;
+}
+.seg-btn.wc-node .wc-name {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 4px);
+  transform: translateX(-50%);
+  transition: top 0.18s ease;
+  pointer-events: none;
+}
+/* Yakınlaşma: üstüne gelince karo büyür, rozet ve isim kenarlarla birlikte açılır */
+.seg-btn.wc-node:focus-visible { z-index: 6; }
+.seg-btn.wc-node:focus-visible .wc-tile {
+  transform: scale(1.6);
+  box-shadow: 0 0 0 3px var(--acc, #7dd3fc), 0 14px 34px rgba(0, 0, 0, 0.65);
+}
+.seg-btn.wc-node:focus-visible .wc-pin { left: calc(-30% - 11px); top: calc(-30% - 13px); }
+.seg-btn.wc-node:focus-visible .wc-name { top: calc(130% + 4px); }
+/* Dokunmatikte "üstüne gelme" yapışmasın diye fareyle yakınlaşma sadece hover destekli cihazlarda */
+@media (hover: hover) {
+  .seg-btn.wc-node:hover { z-index: 6; }
+  .seg-btn.wc-node:hover .wc-tile {
+    transform: scale(1.6);
+    box-shadow: 0 0 0 3px var(--acc, #7dd3fc), 0 14px 34px rgba(0, 0, 0, 0.65);
+  }
+  .seg-btn.wc-node:hover .wc-pin { left: calc(-30% - 11px); top: calc(-30% - 13px); }
+  .seg-btn.wc-node:hover .wc-name { top: calc(130% + 4px); }
+}
+.seg-btn.wc-node.active .wc-tile {
+  box-shadow: 0 0 0 3px var(--acc, #38bdf8), 0 0 24px var(--acc, #38bdf8);
+}
+.seg-btn.wc-node.in-loop .wc-tile { box-shadow: 0 0 0 2px rgba(103, 232, 249, 0.75), 0 4px 14px rgba(0, 0, 0, 0.55); }
+.seg-btn.wc-node.map-locked .wc-tile {
+  filter: grayscale(1) brightness(0.55);
+  border-style: dashed;
+  border-color: #94a3b8;
+  position: relative;
+}
+.seg-btn.wc-node.map-locked .wc-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(135deg, rgba(226, 232, 240, 0.18) 0 6px, transparent 6px 14px);
+}
+.wc-region {
+  fill: rgba(186, 230, 253, 0.34);
+  font: italic 800 17px Georgia, 'Times New Roman', serif;
+  letter-spacing: 4px;
+}
+.wc-deco { color: rgba(186, 230, 253, 0.26); }
+
+/* Bilgi: seçili / üstüne gelinen haritanın büyük krokisi + özellikleri */
+.wc-info::after { content: ''; display: block; clear: both; }
+.wc-detail {
+  float: right;
+  width: 42%;
+  max-width: 240px;
+  margin: 0 0 6px 10px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 2px solid var(--acc, #7dd3fc);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.wc-detail-kroki { display: block; width: 100%; aspect-ratio: 16 / 10; }
+.wc-sub { margin-top: 2px; }
+.wc-feats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+.wc-feats span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(125, 211, 252, 0.1);
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  font-size: 11px;
+  font-weight: 700;
+  color: #dbeafe;
+  white-space: nowrap;
+}
+@media (min-width: 980px) {
+  #map-vote-chart .wc-detail { float: none; width: 100%; max-width: none; margin: 0 0 10px; }
+  #map-vote-chart .seg-btn.wc-node .wc-pin { width: 40px; height: 40px; font-size: 21px; left: -14px; top: -16px; }
+  #map-vote-chart .seg-btn.wc-node:focus-visible .wc-pin { left: calc(-30% - 14px); top: calc(-30% - 16px); }
+  #map-vote-chart .wc-region { font-size: 15px; }
+}
+@media (min-width: 980px) and (hover: hover) {
+  #map-vote-chart .seg-btn.wc-node:hover .wc-pin { left: calc(-30% - 14px); top: calc(-30% - 16px); }
+}
+@media (max-width: 560px) {
+  .seg-btn.wc-node .wc-pin { width: 22px; height: 22px; font-size: 12px; left: -8px; top: -9px; }
+  .wc-tile { border-width: 1.5px; border-radius: 5px; }
+  .wc-detail { width: 38%; }
+  .wc-region, .wc-deco { display: none; } /* telefonda kalabalık yapmasın */
+}
+@media (prefers-reduced-motion: reduce) {
+  .wc-tile, .seg-btn.wc-node .wc-pin, .seg-btn.wc-node .wc-name { transition: none; }
+}
