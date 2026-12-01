@@ -27,14 +27,14 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=14.4';
-import { sfx } from './audio.js?v=14.4';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.4';
-import { GameSim } from './sim.js?v=14.4';
-import { SeaRenderer } from './render.js?v=14.4';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=14.4';
-import { SnapshotInterpolator } from './interp.js?v=14.4';
-import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles } from './worldmap.js?v=14.4';
+} from './data.js?v=14.5';
+import { sfx } from './audio.js?v=14.5';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.5';
+import { GameSim } from './sim.js?v=14.5';
+import { SeaRenderer } from './render.js?v=14.5';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.5';
+import { SnapshotInterpolator } from './interp.js?v=14.5';
+import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles } from './worldmap.js?v=14.5';
 import {
   loadProgress,
   saveProgress,
@@ -52,7 +52,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=14.4';
+} from './progress.js?v=14.5';
 import {
   FrameStats,
   PingStats,
@@ -63,7 +63,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=14.4';
+} from './netstats.js?v=14.5';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -75,15 +75,15 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=14.4';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.4';
-import { MomentCollector } from './potg.js?v=14.4';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.4';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.4';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.4';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.4';
-import { teamOdds } from './balance.js?v=14.4';
-import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.4';
+} from './tutorial.js?v=14.5';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.5';
+import { MomentCollector } from './potg.js?v=14.5';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.5';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.5';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.5';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.5';
+import { teamOdds } from './balance.js?v=14.5';
+import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.5';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -1673,6 +1673,14 @@ function handleHostReceive(msg) {
       app.sim.switchTeam(sender);
       broadcastLobby();
       renderLobby();
+      break;
+    }
+    case 'mapVote': {
+      if (app.sim.castMapVote(sender, msg.val)) {
+        broadcastLobby();
+        renderLobby();
+        renderSettingsModal();
+      }
       break;
     }
     case 'pickItems': {
@@ -4316,7 +4324,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=14.4');
+        const mod = await import('./render3d.js?v=14.5');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4915,6 +4923,97 @@ function renderLobbyRulesSummary(st) {
     ? `<button class="rule-chip rule-code-chip" data-copy-rule title="Kural kodunu kopyala — Discord'a at, arkadaşın kendi odasında aynı kuralları kursun">🔗 ${encodeRules(st.settings)}</button>`
     : '';
   $('lobby-rules-summary').innerHTML = evChip + pills.map(p => `<span class="rule-chip">${p}</span>`).join('') + codeChip;
+  renderMapPicker(st);
+}
+
+// ============================================================
+// 🗳️ HARİTA OYLAMASI (v14.5): lobideki 🗺️ Harita penceresi — herkes oy verir, en çok oy alan oynanır
+// ============================================================
+function worldChartOpts(st, hint = '') {
+  const s = st?.settings || {};
+  const names = new Map((st?.slots || []).filter(sl => sl.id && !sl.isBot).map(sl => [sl.id, sl.name || 'Oyuncu']));
+  const votes = Object.entries(st?.mapVotes || {})
+    .filter(([id]) => names.has(id))
+    .map(([id, val]) => ({ val: String(val), name: names.get(id), me: id === app.myId }));
+  return {
+    mapMode: String(s.mapMode ?? 'rotate'),
+    allowed: allowedMapIndices(s.mode || '2v2', s.teamSize),
+    weeklyMapId: currentWeekly().ev?.map,
+    votes,
+    hint
+  };
+}
+
+function castMyMapVote(val) {
+  const raw = String(val);
+  const st = app.lobbyState;
+  if (raw !== 'rotate' && st) {
+    const map = SEA_MAPS[Number(raw)];
+    if (!isMapAllowed(map, st.settings?.mode || '2v2', st.settings?.teamSize)) {
+      showToast(`🔒 ${map?.name || 'Harita'} bu modda kapalı — ${map?.lockNote || 'denge için'}.`);
+      sfx.play('empty');
+      return;
+    }
+  }
+  sfx.play('ui');
+  if (app.sim) {
+    app.sim.castMapVote(app.myId, raw);
+    broadcastLobby();
+    renderLobby();
+    renderSettingsModal();
+  } else {
+    app.net?.send({ type: 'mapVote', val: raw });
+  }
+}
+
+function mapPickLabel(st) {
+  const mm = String(st?.settings?.mapMode ?? 'rotate');
+  if (mm === 'rotate') return 'Dönüşümlü';
+  return SEA_MAPS[Number(mm)]?.name || 'Harita';
+}
+
+function renderMapPicker(st) {
+  const n = Object.keys(st?.mapVotes || {}).length;
+  const label = `🗺️ ${mapPickLabel(st)}${n ? ` · 🗳️${n}` : ''}`;
+  for (const id of ['btn-roam-map', 'btn-open-map']) {
+    const b = $(id);
+    if (b && b.textContent !== label) b.textContent = label;
+  }
+  const ov = $('overlay-map');
+  if (!ov?.classList.contains('active')) return;
+  if (st?.phase && st.phase !== 'lobby') {
+    ov.classList.remove('active');
+    return;
+  }
+  const isHostLike = app.mode === 'host' || app.mode === 'offline';
+  updateWorldChart($('map-vote-chart'), worldChartOpts(st, isHostLike
+    ? 'Bir haritaya tıkla, oyunu ver. Tekrar tıklarsan oyun geri alınır. Eşitlikte mevcut harita kalır.'
+    : 'Bir haritaya tıkla, oyunu ver. En çok oy alan harita oynanır; tekrar tıklarsan oyun geri alınır.'));
+}
+
+function openMapPicker() {
+  const ov = $('overlay-map');
+  if (!ov) return;
+  mountWorldChart($('map-vote-chart'));
+  ov.classList.add('active');
+  sfx.play('ui');
+  renderMapPicker(app.lobbyState);
+}
+
+function initMapPicker() {
+  const grp = $('map-vote-chart');
+  if (!grp) return;
+  mountWorldChart(grp);
+  grp.querySelectorAll('.seg-btn').forEach(btn => {
+    btn.onclick = () => castMyMapVote(btn.dataset.val);
+  });
+  for (const id of ['btn-roam-map', 'btn-open-map']) {
+    if ($(id)) $(id).onclick = openMapPicker;
+  }
+  $('btn-close-map').onclick = () => $('overlay-map').classList.remove('active');
+  $('overlay-map').onclick = (e) => {
+    if (e.target === $('overlay-map')) $('overlay-map').classList.remove('active');
+  };
 }
 
 function renderSettingsModal() {
@@ -4931,15 +5030,8 @@ function renderSettingsModal() {
     });
     // 🔒 Harita–Mod Kilidi: bu mod/takım boyutunda kilitli haritaları işaretle
     if (key === 'mapMode') {
-      const n = allowedMapIndices(s.mode, s.teamSize).length;
-      const rot = grp.querySelector('.seg-btn[data-val="rotate"]');
-      if (rot) rot.textContent = `🔄 Dönüşümlü (${n === SEA_MAPS.length ? 'Tüm ' : ''}${n} Harita)`;
-      // 🗺️ Dünya Haritası: kilitli haritalar sisli, etkinlik haritası işaretli, seçilen rota parlak
-      updateWorldChart(grp, {
-        mapMode: String(s.mapMode),
-        allowed: allowedMapIndices(s.mode, s.teamSize),
-        weeklyMapId: currentWeekly().ev?.map
-      });
+      // 🗺️ Dünya Haritası: kilitli haritalar sisli, etkinlik haritası işaretli, seçilen rota parlak, 🗳️ oylar
+      updateWorldChart(grp, worldChartOpts(app.sim.getLobbySnapshot()));
     }
   });
   document.querySelectorAll('.toggle-chip').forEach(btn => {
@@ -5622,7 +5714,8 @@ function init() {
   };
 
   // 🗺️ Dünya Haritası: düğmeler tıklama bağlanmadan önce kurulmalı
-  mountWorldChart(document.querySelector('.seg-group.world-chart'));
+  mountWorldChart(document.querySelector('#overlay-settings .seg-group.world-chart'));
+  initMapPicker();
 
   document.querySelectorAll('.seg-group').forEach(grp => {
     const key = grp.dataset.setting;
@@ -5640,7 +5733,11 @@ function init() {
             return;
           }
         }
-        const val = (key === 'mapMode' || key === 'firearmMode' || key === 'mode' || key === 'eventMode' || key === 'botLevel') ? raw : Number(raw);
+        if (key === 'mapMode') {
+          castMyMapVote(raw); // 🗳️ Host'un haritaya tıklaması da bir oy
+          return;
+        }
+        const val = (key === 'firearmMode' || key === 'mode' || key === 'eventMode' || key === 'botLevel') ? raw : Number(raw);
         if (!app.sim.updateSettings({ [key]: val })) warnModeFull(val);
         broadcastLobby();
         renderLobby();
@@ -5901,7 +5998,7 @@ function init() {
   if ($('btn-roam-space')) $('btn-roam-space').onclick = () => useSpace();
   if ($('btn-roam-dive')) $('btn-roam-dive').onclick = () => useDive();
 
-  const INFO_MODALS = ['overlay-guide', 'overlay-settings', 'overlay-career', 'overlay-admin', 'overlay-changelog', 'overlay-daily', 'overlay-night', 'overlay-cup'];
+  const INFO_MODALS = ['overlay-guide', 'overlay-settings', 'overlay-career', 'overlay-admin', 'overlay-changelog', 'overlay-daily', 'overlay-night', 'overlay-map', 'overlay-cup'];
   const isInfoModalOpen = () => INFO_MODALS.some(id => $(id)?.classList.contains('active'));
 
   window.addEventListener('keydown', (e) => {

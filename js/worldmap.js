@@ -3,7 +3,7 @@
 //  · mountWorldChart / updateWorldChart: Maç Ayarları'ndaki harita seçimi (seg-btn düğmeleri aynen çalışır)
 //  · buildVoyageSvg / playVoyage: tur öncesi ekranda "nereden → nereye" yolculuk animasyonu
 
-import { SEA_MAPS } from './data.js?v=14.4';
+import { SEA_MAPS } from './data.js?v=14.5';
 
 export const CHART_W = 1000;
 export const CHART_H = 560;
@@ -172,7 +172,7 @@ function seaBackdrop(prefix, detailed) {
       <path d="M-28,0 L0,-6 L28,0 L0,6Z" fill="rgba(253,230,138,0.55)"/>
       <text y="-38" text-anchor="middle">K</text>
     </g>`);
-    p.push(`<text x="${CHART_W - 24}" y="${CHART_H - 22}" text-anchor="end" class="wc-title">DERİN AV DENİZİ</text>`);
+    p.push(`<text x="${CHART_W - 24}" y="84" text-anchor="end" class="wc-title">DERİN AV DENİZİ</text>`);
   }
   return p.join('');
 }
@@ -180,11 +180,14 @@ function seaBackdrop(prefix, detailed) {
 // ============================================================
 // ⚙️ MAÇ AYARLARI: Dünya haritası seçici
 // ============================================================
+let mountSeq = 0;
+
 export function mountWorldChart(group) {
   if (!group || group.dataset.chart === '1') return;
   group.dataset.chart = '1';
   const svg = [];
-  svg.push(seaBackdrop('wc', true));
+  // Her harita kendi gradyan kimliğini alır (gizli pencerelerdeki aynı id'ler birbirini bozmasın)
+  svg.push(seaBackdrop(`wc${++mountSeq}`, true));
   svg.push('<g class="wc-routes">');
   for (const m of SEA_MAPS) {
     svg.push(`<path class="wc-route" data-id="${m.id}" d="${routePath('port', m.id)}" style="--acc:${m.accent}"/>`);
@@ -203,7 +206,7 @@ export function mountWorldChart(group) {
     const left = ((pl.x / CHART_W) * 100).toFixed(2);
     const top = ((pl.y / CHART_H) * 100).toFixed(2);
     return `<button class="seg-btn wc-node" data-val="${i}" data-id="${m.id}" style="left:${left}%;top:${top}%;--acc:${m.accent}" aria-label="${m.name}">
-      <span class="wc-pin">${m.icon}<span class="wc-badge" aria-hidden="true"></span></span><span class="wc-name">${m.name}</span>
+      <span class="wc-pin">${m.icon}<span class="wc-badge" aria-hidden="true"></span><span class="wc-votes"></span></span><span class="wc-name">${m.name}</span>
     </button>`;
   }).join('');
 
@@ -239,13 +242,35 @@ function loopPath(ids) {
 
 const chartState = new WeakMap();
 
-// opts: { mapMode: 'rotate' | '0'..'7', allowed: number[] (açık harita indeksleri), weeklyMapId?: string }
+const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function voteChips(list) {
+  if (!list.length) return '';
+  const shown = list.slice(0, 3).map(v => `<i class="${v.me ? 'me' : ''}" title="${esc(v.name)}">${esc((v.name || '?').trim().charAt(0).toLocaleUpperCase('tr') || '?')}</i>`);
+  if (list.length > 3) shown.push(`<i class="more">+${list.length - 3}</i>`);
+  return shown.join('');
+}
+
+// opts: { mapMode: 'rotate' | '0'..'7', allowed: number[] (açık harita indeksleri), weeklyMapId?: string,
+//         votes?: [{ val, name, me }] (🗳️ oylar), hint?: string (bilgi satırının altında) }
 export function updateWorldChart(group, opts) {
   if (!group || group.dataset.chart !== '1') return;
   const allowed = new Set(opts.allowed || []);
   const rotate = opts.mapMode === 'rotate';
   const selId = rotate ? null : SEA_MAPS[Number(opts.mapMode)]?.id || null;
-  chartState.set(group, { ...opts, allowed, selId, rotate });
+  // Sadece bu modda geçerli oylar sayılır
+  const votes = (opts.votes || []).filter(v => v.val === 'rotate' || allowed.has(Number(v.val)));
+  const byVal = {};
+  for (const v of votes) (byVal[v.val] || (byVal[v.val] = [])).push(v);
+  chartState.set(group, { ...opts, allowed, selId, rotate, votes, byVal });
+
+  const rot = group.querySelector('.map-all-btn');
+  if (rot) {
+    rot.classList.toggle('active', rotate);
+    const n = allowed.size;
+    const rv = byVal.rotate || [];
+    rot.innerHTML = `🔄 Dönüşümlü (${n === SEA_MAPS.length ? 'Tüm ' : ''}${n} Harita)${rv.length ? ` <span class="wc-votes inline">${voteChips(rv)}</span>` : ''}`;
+  }
 
   SEA_MAPS.forEach((m, i) => {
     const locked = !allowed.has(i);
@@ -259,11 +284,15 @@ export function updateWorldChart(group, opts) {
     }
     const node = group.querySelector(`.wc-node[data-id="${m.id}"]`);
     if (node) {
+      node.classList.toggle('active', isSel);
       node.classList.toggle('map-locked', locked);
       node.classList.toggle('in-loop', inLoop);
       node.classList.toggle('wk-event', wk);
       node.querySelector('.wc-badge').textContent = locked ? '🔒' : wk ? '🗓️' : '';
       node.title = locked ? `Bu modda kapalı: ${m.lockNote || 'denge'}` : m.subtitle || '';
+      const nv = byVal[String(i)] || [];
+      node.querySelector('.wc-votes').innerHTML = voteChips(nv);
+      node.classList.toggle('voted-me', nv.some(v => v.me));
     }
     const route = group.querySelector(`.wc-route[data-id="${m.id}"]`);
     if (route) route.classList.toggle('on', isSel);
@@ -282,9 +311,10 @@ function renderInfo(group, hoverId, hovering) {
   const st = chartState.get(group);
   if (!info || !st) return;
   const id = hovering ? hoverId : st.selId;
+  const tail = voteLine(st) + (st.hint ? `<div class="wc-hint">${st.hint}</div>` : '');
   if (!id) {
     const n = st.allowed.size;
-    info.innerHTML = `<b>🔄 Dönüşümlü sefer</b> · ${n} durak — her tur rota sıradaki haritaya döner.${n < SEA_MAPS.length ? ' <span class="wc-muted">Sisli haritalar bu modda kapalı.</span>' : ''}`;
+    info.innerHTML = `<b>🔄 Dönüşümlü sefer</b> · ${n} durak — her tur rota sıradaki haritaya döner.${n < SEA_MAPS.length ? ' <span class="wc-muted">Sisli haritalar bu modda kapalı.</span>' : ''}${tail}`;
     return;
   }
   const idx = SEA_MAPS.findIndex(m => m.id === id);
@@ -293,7 +323,18 @@ function renderInfo(group, hoverId, hovering) {
   const locked = !st.allowed.has(idx);
   const wk = st.weeklyMapId === m.id ? ' <span class="wc-wk">🗓️ Bu haftanın etkinlik haritası</span>' : '';
   const lock = locked ? ` <span class="wc-lock">🔒 Bu modda kapalı — ${m.lockNote || 'denge için'}</span>` : '';
-  info.innerHTML = `<b style="color:${m.accent}">${m.icon} ${m.name}</b> <span class="wc-muted">· Koydan ${seaMiles('port', m.id)} deniz mili</span>${wk}<br>${m.subtitle || ''}${lock}`;
+  info.innerHTML = `<b style="color:${m.accent}">${m.icon} ${m.name}</b> <span class="wc-muted">· Koydan ${seaMiles('port', m.id)} deniz mili</span>${wk}<br>${m.subtitle || ''}${lock}${tail}`;
+}
+
+// 🗳️ "Oylar: 3 · Önde: Korsan Limanı (2) · Senin oyun: Buzul Boğazı"
+function voteLine(st) {
+  if (!st.votes.length) return '';
+  const label = (val) => (val === 'rotate' ? '🔄 Dönüşümlü' : `${SEA_MAPS[Number(val)]?.icon || ''} ${SEA_MAPS[Number(val)]?.name || ''}`);
+  const cur = st.rotate ? 'rotate' : String(st.mapMode);
+  const lead = st.byVal[cur] ? `Önde: <b>${label(cur)}</b> (${st.byVal[cur].length})` : '';
+  const mine = st.votes.find(v => v.me);
+  const me = mine ? `Senin oyun: ${label(mine.val)}` : 'Henüz oy vermedin';
+  return `<div class="wc-vote-line">🗳️ ${st.votes.length} oy${lead ? ` · ${lead}` : ''} · ${me}</div>`;
 }
 
 // ============================================================

@@ -5005,3 +5005,57 @@ body.clip-recording .killcam .kc-actions .btn-mini.primary { opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) {
   .wc-route.on, .wc-loop, .wc-ember, .wv-target, .seg-btn.wc-node.wk-event .wc-pin { animation: none !important; }
 }
+
+/* === v14.5: HARİTA OYLAMASI === */
+.map-vote-modal {
+  width: min(760px, 95vw);
+}
+.map-vote-modal .draft-header { align-items: flex-start; }
+.wc-votes {
+  position: absolute;
+  left: calc(100% + 3px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  pointer-events: none;
+}
+.wc-votes:empty { display: none; }
+.wc-votes.inline {
+  position: static;
+  transform: none;
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+.wc-votes i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: #fde68a;
+  color: #3b2300;
+  border: 2px solid #04101d;
+  font: normal 900 10px/1 system-ui, sans-serif;
+}
+.wc-votes i:first-child { margin-left: 0; }
+.wc-votes i.me { background: #06d6a0; color: #03231a; }
+.wc-votes i.more { background: #334155; color: #e2e8f0; }
+.seg-btn.wc-node.voted-me .wc-pin { outline: 2px dashed #06d6a0; outline-offset: 3px; }
+.wc-vote-line {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(125, 211, 252, 0.2);
+  color: #e2e8f0;
+  font-weight: 700;
+}
+.wc-hint {
+  margin-top: 3px;
+  color: #8fb4cc;
+  font-size: 11px;
+  font-weight: 700;
+}
+@media (max-width: 560px) {
+  .wc-votes i { width: 15px; height: 15px; font-size: 9px; }
+}

@@ -25,10 +25,10 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=14.4';
-import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.4';
-import { pickSplit } from './balance.js?v=14.4';
-import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=14.4';
+} from './data.js?v=14.5';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.5';
+import { pickSplit } from './balance.js?v=14.5';
+import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=14.5';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -173,6 +173,9 @@ export class GameSim {
     this.lastCupGains = null; // son kupa maçında kim kaç puan aldı
     this._cupPending = false;
     this.teamPick = null; // ⚖️ Son takım dağıtımı { seq, kind, pctA, pctB } (misafirlere bildirim)
+    this.mapVotes = {}; // 🗳️ Harita oylaması: playerId -> { val: 'rotate' | '0'..'7', seq }
+    this._voteSeq = 0;
+    this._applyingVotes = false;
     this.night = emptyNight(); // 📊 Gece Özeti (isimle eşlenir, maçlar boyunca birikir)
     this._nightMatch = null; // bu maçın rakiplik / seri verisi (maç bitince geceye işlenir)
     this.crown = null; // 👑 Altın Taç modu objesi { x, y, holderId, dropGrace }
@@ -331,6 +334,47 @@ export class GameSim {
     return isMapAllowed(SEA_MAPS[Number(idx)], mode, teamSize);
   }
 
+  // 🗳️ HARİTA OYLAMASI (v14.5): her insan oyuncu bir oy verir, en çok oy alan seçenek mapMode olur.
+  // Aynı seçeneğe tekrar basmak oyu geri alır. Eşitlikte mevcut harita kalır, o da eşitlerden değilse ilk oy alan kazanır.
+  castMapVote(id, val) {
+    if (this.phase !== 'lobby' || !id) return false;
+    const v = String(val);
+    if (!['rotate', '0', '1', '2', '3', '4', '5', '6', '7'].includes(v)) return false;
+    if (!this.slots.some(s => s.id === id && !s.isBot)) return false;
+    if (v !== 'rotate' && !this.isMapAllowedNow(v)) return false;
+    if (this.mapVotes[id]?.val === v) delete this.mapVotes[id];
+    else this.mapVotes[id] = { val: v, seq: ++this._voteSeq };
+    this._applyMapVotes();
+    return true;
+  }
+
+  // Geçerli oylar (odada olan insanlar, bu modda açık seçenekler) → { val: { count, first } }
+  mapVoteTally() {
+    const out = {};
+    for (const [id, vote] of Object.entries(this.mapVotes)) {
+      if (!this.slots.some(s => s.id === id && !s.isBot)) continue;
+      if (vote.val !== 'rotate' && !this.isMapAllowedNow(vote.val)) continue;
+      const t = out[vote.val] || (out[vote.val] = { count: 0, first: Infinity });
+      t.count++;
+      t.first = Math.min(t.first, vote.seq);
+    }
+    return out;
+  }
+
+  _applyMapVotes() {
+    const tally = Object.entries(this.mapVoteTally());
+    if (!tally.length) return;
+    const max = Math.max(...tally.map(([, t]) => t.count));
+    const tied = tally.filter(([, t]) => t.count === max);
+    const winner = tied.some(([v]) => v === this.settings.mapMode)
+      ? this.settings.mapMode
+      : tied.sort((a, b) => a[1].first - b[1].first)[0][0];
+    if (winner === this.settings.mapMode) return;
+    this._applyingVotes = true;
+    this.updateSettings({ mapMode: winner });
+    this._applyingVotes = false;
+  }
+
   // Seçili sabit harita bu modda kilitliyse Dönüşümlü'ye dön
   _enforceMapLock() {
     const mm = this.settings.mapMode;
@@ -429,6 +473,10 @@ export class GameSim {
   removeHuman(id) {
     const slot = this.slots.find(s => s.id === id && !s.isBot);
     if (!slot) return;
+    if (this.mapVotes[id]) {
+      delete this.mapVotes[id];
+      if (this.phase === 'lobby') this._applyMapVotes(); // çıkanın oyu sonuçtan düşer
+    }
     if (this.phase === 'lobby') {
       slot.id = null;
       slot.name = '';
@@ -603,7 +651,11 @@ export class GameSim {
     if (['rotate', '0', '1', '2', '3', '4', '5', '6', '7'].includes(String(patch.mapMode))) {
       // 🔒 Bu modda kilitli harita seçilemez
       const mm = String(patch.mapMode);
-      if (mm === 'rotate' || this.isMapAllowedNow(mm)) this.settings.mapMode = mm;
+      if (mm === 'rotate' || this.isMapAllowedNow(mm)) {
+        this.settings.mapMode = mm;
+        // 🗳️ Hazır ayar / etkinlik / kural kodu haritayı doğrudan koyarsa eski oylar silinir
+        if (!this._applyingVotes) this.mapVotes = {};
+      }
     }
     if (['single', 'long_cd'].includes(String(patch.firearmMode))) {
       this.settings.firearmMode = String(patch.firearmMode);
@@ -628,6 +680,8 @@ export class GameSim {
     }
     // 🔒 Mod/takım boyutu değiştiyse ve seçili harita artık kilitliyse Dönüşümlü'ye dön
     this._enforceMapLock();
+    // 🗳️ Mod değişince bazı oylar geçersiz kalabilir → sonucu yeniden hesapla
+    if (!this._applyingVotes && Object.keys(this.mapVotes).length) this._applyMapVotes();
     // 🗓️ Etkinlik etiketi: yamayla birlikte verilirse konur; etkinliği belirleyen bir ayar değişirse düşer
     if (patch.eventTag !== undefined) {
       this.settings.eventTag = typeof patch.eventTag === 'string' && patch.eventTag.length <= 64 ? patch.eventTag : null;
@@ -648,6 +702,8 @@ export class GameSim {
     this.totalRounds = this.settings.totalRounds;
     this.round = 1;
     this.overtimeHunterTeam = null;
+    // 🗳️ Oylama bu maçın haritasını belirledi; sonraki lobide yeni oylama başlar (seçilen harita kalır)
+    this.mapVotes = {};
     // 🗺️ Harita sırasını her maçta karıştır: 4 turluk maçta da 6 haritanın hepsi eşit sıklıkta gelir
     // 🔒 Sadece bu modda/takım boyutunda açık haritalar dönüşüme girer
     this.mapOrder = [...this.allowedMaps()];
@@ -5919,6 +5975,7 @@ export class GameSim {
       version: GAME_VERSION,
       night: this.night.matches ? this.night : null, // 📊 Gece Özeti (misafirler de görür)
       teamPick: this.teamPick, // ⚖️ son takım dağıtımı
+      mapVotes: Object.fromEntries(Object.entries(this.mapVotes).map(([id, v]) => [id, v.val])), // 🗳️ harita oyları
       cup: this.cup, // 🏆 Kupa Gecesi
       phase: this.phase,
       totalRounds: this.totalRounds,

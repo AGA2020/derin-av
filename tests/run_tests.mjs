@@ -3486,6 +3486,50 @@ try {
   failures.push(`[KUPA] Test çöktü: ${err.stack || err.message}`);
 }
 
+// ============================================================
+// 26. 🗳️ HARİTA OYLAMASI (v14.5)
+// ============================================================
+console.log('=== 26: Harita Oylaması ===');
+try {
+  const v = new GameSim();
+  v.addHuman('a', 'Ali'); v.addHuman('b', 'Banu'); v.addHuman('c', 'Cem');
+  v.updateSettings({ mode: 'ffa', mapMode: 'rotate' });
+  check(v.castMapVote('a', '6') && v.settings.mapMode === '6', '[OY] Tek oy haritayı belirler');
+  v.castMapVote('b', '3');
+  check(v.settings.mapMode === '6', '[OY] Eşitlikte mevcut harita kalır');
+  v.castMapVote('c', '3');
+  check(v.settings.mapMode === '3', '[OY] Çoğunluk kazanır');
+  v.castMapVote('c', '3');
+  check(!v.mapVotes.c && v.settings.mapMode === '3', '[OY] Aynı haritaya tekrar basmak oyu geri alır (eşitlikte harita değişmez)');
+  check(!v.castMapVote('zzz', '1'), '[OY] Odada olmayan oy veremez');
+  check(!v.castMapVote('a', '9'), '[OY] Geçersiz seçenek reddedilir');
+  v.castMapVote('a', 'rotate'); v.castMapVote('c', 'rotate');
+  check(v.settings.mapMode === 'rotate', '[OY] Dönüşümlü de oylanabilir');
+  check(JSON.stringify(v.getLobbySnapshot().mapVotes) === JSON.stringify({ a: 'rotate', b: '3', c: 'rotate' }), '[OY] Lobi anlık görüntüsü oyları taşır');
+  v.removeHuman('a'); v.removeHuman('c');
+  check(v.settings.mapMode === '3' && !v.mapVotes.a, '[OY] Çıkanın oyu düşer, sonuç yeniden hesaplanır');
+  v.updateSettings({ mapMode: '1' });
+  check(Object.keys(v.mapVotes).length === 0 && v.settings.mapMode === '1', '[OY] Hazır ayar / etkinlik haritası oyları sıfırlar');
+  // 🔒 Kilitli harita: Baskında Volkanik Resif (4) oylanamaz; mod değişince geçersiz oy sayılmaz
+  const k = new GameSim();
+  k.addHuman('a', 'Ali'); k.addHuman('b', 'Banu');
+  k.updateSettings({ mode: '2v2', mapMode: 'rotate' });
+  k.castMapVote('a', '4'); k.castMapVote('b', '2');
+  k.updateSettings({ mode: 'raid' });
+  check(k.settings.mapMode === '2', '[OY] Mod değişince kilitli haritanın oyu sayılmaz');
+  check(!k.castMapVote('a', '4'), '[OY] Bu modda kilitli harita oylanamaz');
+  k.startMatch();
+  check(Object.keys(k.mapVotes).length === 0, '[OY] Maç başlayınca oylar temizlenir');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+  for (const id of ['overlay-map', 'map-vote-chart', 'btn-roam-map', 'btn-open-map', 'btn-close-map']) {
+    check(html.includes(`id="${id}"`) && mainJs.includes(`'${id}'`), `[OY] Arayüz öğesi eksik: ${id}`);
+  }
+  check(mainJs.includes("case 'mapVote'"), '[OY] Host mapVote mesajını işlemeli');
+} catch (err) {
+  failures.push(`[OY] Test çöktü: ${err.stack || err.message}`);
+}
+
 console.log('\n========================================');
 console.log(`Toplam Kontrol: ${checksPassed} geçti | ${failures.length} hata`);
 console.log(`Kaos İstatistiği: ${totalMatchesDone}/80 maç, ${totalTicks} simülasyon karesi`);
