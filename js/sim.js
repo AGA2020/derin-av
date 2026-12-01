@@ -25,10 +25,10 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=14.7';
-import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.7';
-import { pickSplit } from './balance.js?v=14.7';
-import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=14.7';
+} from './data.js?v=14.8';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.8';
+import { pickSplit } from './balance.js?v=14.8';
+import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=14.8';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -310,6 +310,7 @@ export class GameSim {
       ex.id = null;
       ex.name = '';
       ex.isBot = false;
+      this._clearAway(ex);
     }
   }
 
@@ -445,12 +446,21 @@ export class GameSim {
     const active = this.getActiveSlots();
     const existing = this.slots.find(s => s.id === id);
     if (existing) {
-      existing.name = name || existing.name;
+      // 🔌 Kopan oyuncu aynı kimlikle döndü → yeri, takımı, çarı, itemleri ve skoru aynen geri verilir
+      if (existing.away) this.reclaimHuman(id, name);
+      else existing.name = name || existing.name;
       return existing.idx;
     }
-    // Prefer empty active slot; if full, replace a bot in active slots
+    // Prefer empty active slot; if full, replace a bot in active slots.
+    // Kopan oyuncunun yerine geçici oynayan bot ("away") en son seçilir — sahibi dönebilir.
+    // Maç sürerken yeni gelen, insanı az olan takımın botunun yerine geçer.
     let slot = active.find(s => !s.id);
-    if (!slot) slot = active.find(s => s.isBot);
+    if (!slot) {
+      const bots = active.filter(s => s.isBot);
+      const humansIn = (team) => active.filter(s => s.team === team && s.id && !s.isBot).length;
+      const rank = (s) => (s.away ? 100 : 0) + (this.phase !== 'lobby' && this.isTeamMode() ? humansIn(s.team) : 0);
+      slot = bots.sort((a, b) => rank(a) - rank(b) || a.idx - b.idx)[0];
+    }
     // 👥 Takım modunda 5. kişi gelirse lobi kendiliğinden 3v3'e açılır (eksik tarafa maç başında bot)
     if (!slot && this.phase === 'lobby' && this.isTeamMode() && this.settings.teamSize !== 3) {
       this.settings.teamSize = 3;
@@ -463,6 +473,7 @@ export class GameSim {
     slot.id = id;
     slot.name = (name || 'Denizci').slice(0, 14);
     slot.isBot = false;
+    this._clearAway(slot);
     slot.lvl = 0;
     slot.charId = this._pickUnusedChar(slot.idx);
     slot.items = [];
@@ -481,11 +492,53 @@ export class GameSim {
       slot.id = null;
       slot.name = '';
       slot.isBot = false;
+      this._clearAway(slot);
     } else {
-      // Mid-match disconnect -> convert to Bot so match continues smoothly!
+      // 🔌 Maç ortası kopma → yerine bot oynar; kimlik aynı kalır ki sahibi dönünce yerini geri alsın
+      slot.away = true;
+      slot.awayName = slot.name;
       slot.isBot = true;
-      slot.name = slot.name + ' (Bot)';
+      slot.name = `${slot.name.slice(0, 8)} (Bot)`;
+      // Canlı tekne de hemen bota geçer (eskiden tur bitene kadar sahipsiz duruyordu)
+      const p = this.players.find(pl => pl.id === id);
+      if (p) {
+        p.isBot = true;
+        p.name = slot.name;
+      }
+      delete this.inputs[id];
+      // Draft'ta koptuysa itemlerini bot seçer → diğerleri onu beklemez
+      if (this.phase === 'draft' && !(slot.readyItems && slot.items.length === 2)) {
+        slot.items = this.settings.randomItems && slot.items.length === 2 ? slot.items : this._botPickItems(this.getTeamRole(slot.team));
+        slot.readyItems = true;
+        if (this.getActiveSlots(true).every(s => s.readyItems && s.items.length === 2)) this.startRound();
+      }
     }
+  }
+
+  // 🔌 Kopan oyuncu geri döndü: bot dümeni bırakır, her şey kaldığı yerden sürer. Döner: slot idx | -1
+  reclaimHuman(id, name) {
+    const slot = this.slots.find(s => s.id === id && s.away);
+    if (!slot) return -1;
+    slot.isBot = false;
+    slot.name = (slot.awayName || name || 'Denizci').slice(0, 14);
+    this._clearAway(slot);
+    const p = this.players.find(pl => pl.id === id);
+    if (p) {
+      p.isBot = false;
+      p.name = slot.name;
+    }
+    delete this.inputs[id]; // botun son dümeni kalmasın; oyuncunun ilk input'una kadar tekne durur
+    return slot.idx;
+  }
+
+  // Geri dönüş için bekletilen (yerine bot oynayan) insan sayısı
+  awayCount() {
+    return this.slots.filter(s => s.id && s.away).length;
+  }
+
+  _clearAway(slot) {
+    slot.away = false;
+    slot.awayName = '';
   }
 
   addBot(slotIdx) {
@@ -505,6 +558,7 @@ export class GameSim {
     slot.id = null;
     slot.name = '';
     slot.isBot = false;
+    this._clearAway(slot);
     return true;
   }
 
@@ -544,7 +598,7 @@ export class GameSim {
     if (active.filter(s => s.id && !s.isBot).length < 2) return { ok: false, reason: 'humans' };
     const res = pickSplit(active, this.night, { kind: kind === 'shuffle' ? 'shuffle' : 'balance', botLevel: this.settings.botLevel, rng });
     if (!res) return { ok: false, reason: 'slots' };
-    const FIELDS = ['id', 'name', 'isBot', 'lvl', 'charId', 'skinId', 'items', 'readyItems', 'skills', 'skillPoints'];
+    const FIELDS = ['id', 'name', 'isBot', 'away', 'awayName', 'lvl', 'charId', 'skinId', 'items', 'readyItems', 'skills', 'skillPoints'];
     const data = {};
     for (const s of active) data[s.idx] = Object.fromEntries(FIELDS.map(f => [f, s[f]]));
     const place = (team, srcIdx) => {
@@ -5993,9 +6047,10 @@ export class GameSim {
         id: s.id,
         name: s.name,
         isBot: s.isBot,
+        away: Boolean(s.away), // 🔌 bağlantısı koptu, dönene kadar bot oynuyor
         charId: s.charId,
         skinId: s.skinId || 'auto',
-        lvl: s.isBot ? 0 : (s.lvl || 0),
+        lvl: s.isBot && !s.away ? 0 : (s.lvl || 0),
         items: [...s.items],
         readyItems: s.readyItems,
         skills: [...(s.skills || [])],

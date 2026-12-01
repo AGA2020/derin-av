@@ -1,7 +1,7 @@
 // Online 2v2 Multiplayer Transport over WSS MQTT (NAT/CGNAT sorunsuz, tarayıcıda direkt çalışır)
 // + 🔗 WebRTC doğrudan kanal (rtc.js): açılabildiğinde her mesaj İKİ yoldan gider, alıcı ilk geleni alır.
 
-import { PeerLink, DupFilter } from './rtc.js?v=14.7';
+import { PeerLink, DupFilter } from './rtc.js?v=14.8';
 
 const BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
@@ -83,7 +83,7 @@ export function generateClientId() {
 }
 
 export class NetClient {
-  constructor({ onStatus, onMessage, rtc } = {}) {
+  constructor({ onStatus, onMessage, rtc, clientId } = {}) {
     this.onStatus = onStatus || (() => {});
     this.onMessage = onMessage || (() => {});
     // 🔗 WebRTC (testlerde sahtesi verilir; tarayıcı desteklemiyorsa null → yalnız MQTT)
@@ -99,7 +99,8 @@ export class NetClient {
     this.client = null;
     this.roomCode = null;
     this.isHost = false;
-    this.clientId = generateClientId();
+    // 🔌 Geri dönüş: misafir aynı odaya kopmadan önceki kimliğiyle dönebilir (kurucu onu eski yerine oturtur)
+    this.clientId = typeof clientId === 'string' && /^p_[a-z0-9]{1,12}$/.test(clientId) ? clientId : generateClientId();
     this.connected = false;
     this.brokerIndex = 0;
     this._closing = false;
@@ -129,6 +130,9 @@ export class NetClient {
     this._dups.reset();
     this._lastState = { from: null, ts: -Infinity };
     this._rtcAttempts = 0;
+    // Mesaj numarası misafirde saatten başlar: aynı kimlikle geri dönen misafirin yeni paketleri,
+    // kurucunun kopya filtresinde eski oturumun numaralarının gerisinde kalıp atılmaz.
+    if (!isHost) this._txN = Math.max(this._txN, Date.now());
     this.roomCode = roomCode.toUpperCase().trim();
     this.isHost = isHost;
     this.brokerIndex = 0;

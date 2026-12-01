@@ -3552,6 +3552,139 @@ try {
   failures.push(`[DÜNYA] Test çöktü: ${err.stack || err.message}`);
 }
 
+// ============================================================
+// 28. 🔌 KALDIĞIN YERDEN DÖN (v14.8)
+// ============================================================
+console.log('=== 28: Kaldığın Yerden Dön ===');
+try {
+  const rj = await import('../js/rejoin.js');
+  const toPlaying = (sim) => {
+    for (const sl of sim.getActiveSlots(true)) if (sl.id && !sl.isBot) sim.setPlayerItems(sl.id, sim._botPickItems(sim.getTeamRole(sl.team)), true);
+    for (let i = 0; i < 400 && sim.phase !== 'playing'; i++) sim.step(0.05);
+  };
+
+  // Maç ortası kopma → yerine bot, aynı kimlikle dönünce her şey aynen geri
+  const a = new GameSim();
+  ['h1', 'h2', 'h3', 'h4'].forEach((id, i) => a.addHuman(id, ['Kaptan', 'Ayşe Deniz', 'Can', 'Ece'][i]));
+  a.setLevel('h2', 17);
+  a.startMatch();
+  toPlaying(a);
+  check(a.phase === 'playing', `[DÖN] Tur başlamalı (${a.phase})`);
+  const s2 = a.slots.find(sl => sl.id === 'h2');
+  const before = { idx: s2.idx, team: s2.team, charId: s2.charId, items: s2.items.join(',') };
+  a.removeHuman('h2');
+  const p2 = a.players.find(p => p.id === 'h2');
+  check(s2.isBot && s2.away && s2.name.endsWith('(Bot)'), '[DÖN] Kopan oyuncunun yeri bot + "koptu" olmalı');
+  check(p2 && p2.isBot, '[DÖN] Canlı tekne hemen bota geçmeli (tur sonunu beklememeli)');
+  for (let i = 0; i < 40; i++) a.step(0.05);
+  check(Boolean(a.inputs.h2), '[DÖN] Bot kopan oyuncunun teknesini sürmeli');
+  const snap = a.getLobbySnapshot().slots.find(sl => sl.id === 'h2');
+  check(snap.away === true && snap.lvl === 17, '[DÖN] Lobi görüntüsü "koptu" bayrağını ve seviyeyi taşımalı');
+  check(a.awayCount() === 1, '[DÖN] Bekleyen dönüş sayısı 1 olmalı');
+  const idx = a.addHuman('h2', 'Başka Ad');
+  check(idx === before.idx && s2.team === before.team && s2.charId === before.charId && s2.items.join(',') === before.items, '[DÖN] Dönen oyuncu aynı yer/takım/çar/itemlerle dönmeli');
+  check(!s2.isBot && !s2.away && s2.name === 'Ayşe Deniz' && !p2.isBot && p2.name === 'Ayşe Deniz', `[DÖN] Bot dümeni bırakmalı, ad geri gelmeli (${s2.name})`);
+  check(!a.inputs.h2, '[DÖN] Botun son dümeni dönen oyuncuya kalmamalı');
+  check(a.reclaimHuman('h2') === -1, '[DÖN] Zaten dönmüş oyuncu ikinci kez geri alınamaz');
+
+  // Yeni gelen, kopanın yerini değil gerçek botun yerini alır; insanı az takıma geçer
+  const b = new GameSim();
+  b.addHuman('a', 'A1'); b.addHuman('b', 'A2'); b.addHuman('c', 'B1');
+  b.startMatch(); // 4. yer bot (B takımı)
+  toPlaying(b);
+  b.removeHuman('b');
+  const ni = b.addHuman('n', 'Yeni');
+  check(ni === 3 && b.slots[1].away && b.slots[1].id === 'b', `[DÖN] Yeni gelen kopanın yerine oturmamalı (yer ${ni})`);
+  check(b.addHuman('b', 'A2') === 1 && !b.slots[1].isBot, '[DÖN] Kopan oyuncu yine kendi yerine dönebilmeli');
+  const t = new GameSim();
+  t.addHuman('a', 'Tek');
+  t.startMatch();
+  toPlaying(t);
+  const ti = t.addHuman('n', 'Yeni');
+  check(t.slots[ti].team !== t.slots.find(sl => sl.id === 'a').team, '[DÖN] Maç ortası gelen, insanı az olan takıma geçmeli');
+  check(!t.players.some(p => p.id === 'n'), '[DÖN] Maç ortası gelen bu turda tekne almaz (sonraki turda doğar)');
+
+  // Draft'ta kopan: itemlerini bot seçer, kimse beklemez
+  const d = new GameSim();
+  d.addHuman('a', 'A'); d.addHuman('b', 'B');
+  d.startMatch();
+  check(d.phase === 'draft', `[DÖN] Draft bekleniyor (${d.phase})`);
+  d.setPlayerItems('a', d._botPickItems(d.getTeamRole(d.slots.find(sl => sl.id === 'a').team)), true);
+  d.removeHuman('b');
+  const db = d.slots.find(sl => sl.id === 'b');
+  check(db.items.length === 2 && db.readyItems && d.phase === 'intro', `[DÖN] Draft'ta kopanın itemleri seçilip tur başlamalı (${d.phase})`);
+
+  // Maç bitip lobiye dönülse de yer bekler; lobide kopan ise yerini boşaltır
+  d.backToLobby();
+  check(d.addHuman('b', 'B') === db.idx && !db.isBot && !db.away, '[DÖN] Lobiye dönülünce de kendi yerine dönebilmeli');
+  d.removeHuman('b');
+  check(!db.id && !db.away, '[DÖN] Lobide ayrılan yerini boşaltmalı');
+  const lb = new GameSim();
+  lb.addHuman('a', 'A'); lb.addHuman('b', 'B');
+  lb.startMatch(); toPlaying(lb);
+  lb.removeHuman('b');
+  lb.removeBot(lb.slots.find(sl => sl.id === 'b').idx);
+  check(lb.awayCount() === 0, '[DÖN] Kurucu botu çıkarınca bekleyen yer silinmeli');
+
+  // Kurucu: sessizlik takibi
+  const pr = new rj.PeerPresence({ dropMs: 8000, stallMs: 3000 });
+  check(pr.silent(['x'], 1000).length === 0, '[DÖN] İlk kez görülen sessiz sayılmaz');
+  pr.seen('y', 1000);
+  let tm = 2000;
+  let got = [];
+  for (; tm <= 12000; tm += 1000) { got = pr.silent(['x', 'y'], tm); if (got.length) break; }
+  check(got.join() === 'x,y' && tm === 10000, `[DÖN] 8 sn sessizlik sonra düşürülmeli (${got} @${tm})`);
+  pr.seen('x', 10000);
+  check(pr.silent(['x'], 11000).length === 0, '[DÖN] Ses gelince sayaç sıfırlanmalı');
+  check(pr.silent(['x', 'y'], 30000).length === 0, '[DÖN] Kurucunun kendi denetimi aksadıysa (sekme dondu) kimse düşmemeli');
+  check(pr.silent(['x', 'y'], 31000).length === 0, '[DÖN] Aksamadan sonra herkes tazelenmiş olmalı');
+
+  // Misafir: sekmeye özel geri dönüş kaydı
+  const mem = new Map();
+  const store = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: k => mem.delete(k) };
+  rj.saveRejoin(store, 'ab12', 'p_k3j9x', 1000);
+  check(rj.loadRejoin(store, 'AB12', 2000)?.id === 'p_k3j9x', '[DÖN] Aynı odada eski kimlik bulunmalı');
+  check(rj.loadRejoin(store, 'ZZ99', 2000) === null, '[DÖN] Başka odada eski kimlik kullanılmamalı');
+  check(rj.loadRejoin(store, 'AB12', 1000 + rj.REJOIN.ttlMs + 1) === null, '[DÖN] Süresi geçmiş kayıt kullanılmamalı');
+  mem.set(rj.REJOIN.key, JSON.stringify({ room: 'AB12', id: 'bot_1"<x>', at: 1000 }));
+  check(rj.loadRejoin(store, 'AB12', 2000) === null, '[DÖN] Bozuk kimlik kabul edilmemeli');
+  mem.set(rj.REJOIN.key, '{bozuk');
+  check(rj.loadRejoin(store, 'AB12', 2000) === null, '[DÖN] Bozuk kayıt çökertmemeli');
+  rj.clearRejoin(store);
+  check(rj.loadRejoin(null, 'AB12') === null, '[DÖN] Depo yoksa kayıt yok');
+
+  // Kopyalanmış sekme: kimlik başka sekmede kullanılıyorsa alınmaz
+  const mkChan = (reply) => {
+    const ls = new Set();
+    return {
+      addEventListener: (_e, f) => ls.add(f),
+      removeEventListener: (_e, f) => ls.delete(f),
+      postMessage: (m) => { if (reply && m.q) setTimeout(() => ls.forEach(f => f({ data: { busy: m.q } })), 5); }
+    };
+  };
+  check(await rj.isIdBusyElsewhere(mkChan(true), 'p_a', 60) === true, '[DÖN] Başka sekme kimliği kullanıyorsa meşgul');
+  check(await rj.isIdBusyElsewhere(mkChan(false), 'p_a', 30) === false, '[DÖN] Cevap yoksa kimlik serbest');
+  check(await rj.isIdBusyElsewhere(null, 'p_a') === false, '[DÖN] Kanal desteklenmiyorsa serbest say');
+
+  // Ağ: eski kimlikle yeni bağlantı; yeni paketler kopya filtresine takılmaz
+  const reuse = new NetClient({ clientId: 'p_k3j9x' });
+  check(reuse.clientId === 'p_k3j9x', '[DÖN] NetClient verilen kimliği kullanmalı');
+  check(new NetClient({ clientId: 'x"; drop' }).clientId.startsWith('p_'), '[DÖN] Geçersiz kimlik yerine yenisi üretilmeli');
+  const df = new DupFilter();
+  for (let n = 1; n <= 900; n++) df.accept('p_k3j9x', n);
+  const netSrc = fs.readFileSync(path.join(ROOT, 'js/net.js'), 'utf8');
+  check(/if \(!isHost\) this\._txN = Math\.max\(this\._txN, Date\.now\(\)\)/.test(netSrc), '[DÖN] Misafir mesaj numarası saatten başlamalı');
+  check(df.accept('p_k3j9x', Date.now()), '[DÖN] Geri dönen misafirin ilk paketi kopya sanılmamalı');
+
+  // Arayüz bağlantıları
+  const mainJs = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
+  for (const needle of ["case 'presence'", "type: 'hb'", 'checkGuestPresence(now)', 'startAutoRejoin()', "'🔌 Maça Geri Dön'", 'tag-away']) {
+    check(mainJs.includes(needle), `[DÖN] main.js içinde eksik: ${needle}`);
+  }
+} catch (err) {
+  failures.push(`[DÖN] Test çöktü: ${err.stack || err.message}`);
+}
+
 console.log('\n========================================');
 console.log(`Toplam Kontrol: ${checksPassed} geçti | ${failures.length} hata`);
 console.log(`Kaos İstatistiği: ${totalMatchesDone}/80 maç, ${totalTicks} simülasyon karesi`);

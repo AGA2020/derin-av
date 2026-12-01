@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v14.7';
+export const GAME_VERSION = 'v14.8';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,19 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v14.8',
+    notes: [
+      '🔌 KALDIĞIN YERDEN DÖN:',
+      '🔁 Bağlantın koparsa oyun seni menüye atmaz; kendiliğinden aynı odaya geri bağlanır (3 deneme).',
+      '⚓ Döndüğünde aynı yerdesin: takımın, çarın, itemlerin, skorun ve seviyen değişmez. Sayfayı yenilersen davet penceresinde "Maça Geri Dön" düğmesi çıkar.',
+      '🤖 Kopan oyuncunun teknesine bot o anda geçer (eskiden tur bitene kadar sahipsiz dururdu). Dönünce dümeni hemen sana bırakır.',
+      '🧠 Draft sırasında kopan oyuncunun itemlerini bot seçer; kimse onu beklemez.',
+      '📢 Herkes bildirim görür: "Ali koptu, yerine bot oynuyor" / "Ali geri döndü". Lobide kopan oyuncunun yanında 🔌 KOPTU etiketi çıkar.',
+      '⏳ Maç ortasında yeni katılan oyuncu, insanı az olan takıma geçer. Bir sonraki tura kadar takımını izler, sonra oyuna girer.',
+      '🧪 Aynı tarayıcıda iki ayrı sekme iki ayrı oyuncu sayılır; kopyalanmış sekme başkasının yerini almaz.'
+    ]
+  },
   {
     ver: 'v14.7',
     notes: [

@@ -27,14 +27,14 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=14.7';
-import { sfx } from './audio.js?v=14.7';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.7';
-import { GameSim } from './sim.js?v=14.7';
-import { SeaRenderer } from './render.js?v=14.7';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=14.7';
-import { SnapshotInterpolator } from './interp.js?v=14.7';
-import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles, krokiSvg } from './worldmap.js?v=14.7';
+} from './data.js?v=14.8';
+import { sfx } from './audio.js?v=14.8';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.8';
+import { GameSim } from './sim.js?v=14.8';
+import { SeaRenderer } from './render.js?v=14.8';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.8';
+import { SnapshotInterpolator } from './interp.js?v=14.8';
+import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles, krokiSvg } from './worldmap.js?v=14.8';
 import {
   loadProgress,
   saveProgress,
@@ -52,7 +52,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=14.7';
+} from './progress.js?v=14.8';
 import {
   FrameStats,
   PingStats,
@@ -63,7 +63,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=14.7';
+} from './netstats.js?v=14.8';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -75,15 +75,16 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=14.7';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.7';
-import { MomentCollector } from './potg.js?v=14.7';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.7';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.7';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.7';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.7';
-import { teamOdds } from './balance.js?v=14.7';
-import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.7';
+} from './tutorial.js?v=14.8';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.8';
+import { MomentCollector } from './potg.js?v=14.8';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.8';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.8';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.8';
+import { PRESENCE, REJOIN, PeerPresence, saveRejoin, loadRejoin, isIdBusyElsewhere } from './rejoin.js?v=14.8';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.8';
+import { teamOdds } from './balance.js?v=14.8';
+import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.8';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -179,6 +180,9 @@ const app = {
   verClickTimer: null,
   joinTimeout: null,
   lastHostPacketAt: 0,
+  presence: new PeerPresence(), // 🔌 host: misafirlerin son duyulma zamanı
+  presenceCheckAt: 0,
+  autoRejoinTries: 0, // misafir: kurucu sessizleşince kendiliğinden geri bağlanma denemesi
   pingMs: null,
   lastPingSent: 0,
   exitArmTimer: null,
@@ -1087,6 +1091,7 @@ function startHostTicker() {
     }
 
     app.sim.step(dt);
+    checkGuestPresence(now);
 
     if (app.sim.phase === 'playing' || app.sim.phase === 'intro' || app.sim.phase === 'round_end' || app.sim.phase === 'match_end') {
       // ~30Hz network broadcast -> düşük gecikme + akıcı hareket (kredi usulü ritim, bkz. paceSend)
@@ -1133,9 +1138,11 @@ function stopHostTicker() {
 // LOBBY & MULTIPLAYER ROOM LIFECYCLE
 // ============================================================
 
-function initNet(isHost, roomCode) {
+function initNet(isHost, roomCode, reuseId = null) {
   if (app.net) app.net.disconnect();
+  app.presence.reset();
   app.net = new NetClient({
+    clientId: isHost ? null : reuseId,
     onStatus: (status, text) => {
       $('net-status').textContent = text;
       $('net-status').dataset.state = status;
@@ -1155,7 +1162,13 @@ function initNet(isHost, roomCode) {
               app.joinTimeout = setTimeout(checkJoin, 500);
               return;
             }
-            if (app.mode === 'client' && !app.lobbyState && !app.liveState) {
+            if (app.mode === 'client' && !app.joinAnswered) {
+              // 🔌 Otomatik geri bağlanmada bir kez daha dene (ağ henüz toparlanmamış olabilir)
+              if (app.autoRejoinTries > 0 && app.autoRejoinTries < REJOIN.maxAutoTries) {
+                app.joinTimeout = setTimeout(startAutoRejoin, REJOIN.retryMs);
+                return;
+              }
+              app.autoRejoinTries = 0;
               const deadCode = app.roomCode || '';
               leaveRoom();
               $('input-code').value = '';
@@ -1175,8 +1188,81 @@ function initNet(isHost, roomCode) {
   });
   app.myId = app.net.clientId;
   app.roomCode = roomCode;
+  if (!isHost) saveRejoin(sessionStore(), roomCode, app.myId);
   app.net.connect(roomCode, isHost);
 }
+
+// ============================================================
+// 🔌 KALDIĞIN YERDEN DÖN — kopan misafir aynı kimlikle eski yerine oturur
+// ============================================================
+
+function sessionStore() {
+  try { return window.sessionStorage; } catch (_) { return null; }
+}
+
+// Kopyalanmış sekme aynı kaydı taşır: kimliği başka sekme kullanıyorsa ona cevap ver
+const tabChannel = (() => {
+  try {
+    if (typeof BroadcastChannel === 'undefined') return null;
+    const ch = new BroadcastChannel('derinav_tabs');
+    ch.addEventListener('message', (e) => {
+      if (e?.data?.q && e.data.q === app.myId && app.mode === 'client') ch.postMessage({ busy: e.data.q });
+    });
+    return ch;
+  } catch (_) {
+    return null;
+  }
+})();
+
+// Kurucu: kopan / dönen oyuncuyu herkese duyur
+function announcePresence(kind, id, name) {
+  const label = String(name || 'Bir oyuncu').replace(/ \(Bot\)$/, '');
+  showToast(presenceText(kind, label));
+  app.net?.send({ type: 'presence', kind, id, name: label.slice(0, 20) });
+}
+
+function presenceText(kind, label) {
+  if (kind === 'back') return `🔌 ${label} geri döndü — kaldığı yerden devam!`;
+  if (kind === 'left') return `🚪 ${label} ayrıldı — yerine bot oynuyor`;
+  return `🔌 ${label} koptu — dönene kadar yerine bot oynuyor`;
+}
+
+// Kurucu: maç sürerken sessizleşen misafirin yerine bot geçer (sahibi dönünce geri alır)
+function checkGuestPresence(now) {
+  if (app.mode !== 'host' || !app.sim) return;
+  if (now - (app.presenceCheckAt || 0) < PRESENCE.checkMs) return;
+  app.presenceCheckAt = now;
+  const guests = app.sim.slots.filter(s => s.id && !s.isBot && s.id !== app.myId).map(s => s.id);
+  const silent = app.presence.silent(guests, now);
+  if (app.sim.phase === 'lobby' || !silent.length) return;
+  for (const id of silent) {
+    const name = app.sim.slots.find(s => s.id === id)?.name;
+    app.sim.removeHuman(id);
+    announcePresence('away', id, name);
+  }
+  broadcastLobby();
+  renderLobby();
+}
+
+// Misafir: kurucuyla bağlantı koptu → odadan atmak yerine aynı kimlikle geri bağlanmayı dene
+function startAutoRejoin() {
+  const code = app.roomCode;
+  if (!code || (app.autoRejoinTries || 0) >= REJOIN.maxAutoTries) {
+    app.autoRejoinTries = 0;
+    leaveRoom();
+    showToast('⚠️ Oda kurucusuyla bağlantı kesildi!');
+    return;
+  }
+  app.autoRejoinTries = (app.autoRejoinTries || 0) + 1;
+  showToast(app.autoRejoinTries === 1 ? '🔌 Bağlantı koptu — maça geri dönülüyor…' : `🔌 Yeniden deneniyor… (${app.autoRejoinTries}/${REJOIN.maxAutoTries})`);
+  joinOnlineRoom(code, { rejoin: true });
+}
+
+// Misafir: arka planda da çalışan kalp atışı (rAF sekme gizliyken durur, setInterval durmaz)
+setInterval(() => {
+  if (app.mode !== 'client' || !app.net?.connected || !(app.lobbyState || app.liveState)) return;
+  app.net.send({ type: 'hb' });
+}, PRESENCE.heartbeatMs);
 
 function createHostSim() {
   app.sim = new GameSim((ev) => {
@@ -1548,11 +1634,22 @@ function updateKillcam(now, dtMs) {
   }
 }
 
-function joinOnlineRoom(rawCode) {
+function joinOnlineRoom(rawCode, opts = {}) {
   const code = (rawCode || $('input-code').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if (code.length < 3) {
     showToast('Lütfen geçerli bir oda kodu girin!');
     return;
+  }
+  // 🔌 Bu sekme bu odadan daha önce koptuysa eski kimlikle dön (kopyalanmış sekme o kimliği kullanmıyorsa)
+  if (!('reuseId' in opts)) {
+    const rec = loadRejoin(sessionStore(), code);
+    if (rec) {
+      const already = app.mode === 'client' && app.myId === rec.id; // otomatik geri bağlanma: zaten bu sekmenin kimliği
+      (already ? Promise.resolve(false) : isIdBusyElsewhere(tabChannel, rec.id))
+        .then(busy => joinOnlineRoom(code, { ...opts, reuseId: busy ? null : rec.id }));
+      return;
+    }
+    opts = { ...opts, reuseId: null };
   }
   const name = ($('input-name').value || '').trim() || `Tayfa${Math.floor(10 + Math.random() * 89)}`;
   app.myName = name.slice(0, 14);
@@ -1560,6 +1657,12 @@ function joinOnlineRoom(rawCode) {
 
   stopHostTicker();
   clearTimeout(app.joinTimeout);
+  app.joinAnswered = false;
+  // 🔌 Otomatik geri bağlanma: ekran son haliyle donuk kalır (lobiye atlayıp geri gelmez)
+  if (opts.rejoin && app.mode === 'client' && (app.lobbyState || app.liveState)) {
+    initNet(false, code, opts.reuseId);
+    return;
+  }
   app.mode = 'client';
   app.sim = null;
   app.pred = null;
@@ -1570,7 +1673,9 @@ function joinOnlineRoom(rawCode) {
   app.lobbyState = null;
   app.lastTeamPickSeq = undefined;
   app.liveState = null;
-  initNet(false, code);
+  app.lateJoinToast = false;
+  if (!opts.rejoin) app.autoRejoinTries = 0;
+  initNet(false, code, opts.reuseId);
   updateUrlRoom(code);
   setScreen('lobby');
   renderLobby();
@@ -1580,6 +1685,7 @@ function joinOnlineRoom(rawCode) {
 function leaveRoom() {
   clearTimeout(app.joinTimeout);
   app.joinTimeout = null;
+  app.autoRejoinTries = 0;
   app.lastHostPacketAt = 0;
   app.pingMs = null;
   app.lastPingSent = 0;
@@ -1620,6 +1726,15 @@ function leaveRoom() {
 function handleHostReceive(msg) {
   if (!app.sim) return;
   const sender = msg.from;
+  const awaySlot = sender ? app.sim.slots.find(s => s.id === sender && s.away) : null;
+  if (sender && msg.type !== 'pingRoom') app.presence.seen(sender, Date.now());
+  // 🔌 Yerine bot oynayan misafirden yeniden ses geldi (sekmesine döndü / ağı düzeldi) → dümeni geri al
+  if (awaySlot && msg.type !== 'join' && msg.type !== 'leave' && msg.type !== 'pingRoom' && !isKicked(sender, app.peerUids?.get(sender))) {
+    app.sim.reclaimHuman(sender);
+    announcePresence('back', sender, awaySlot.name);
+    broadcastLobby();
+    renderLobby();
+  }
   switch (msg.type) {
     case 'pingRoom': {
       app.net?.send({ type: 'pongRoom', room: app.roomCode });
@@ -1636,6 +1751,7 @@ function handleHostReceive(msg) {
         app.net?.send({ type: 'roomFull', to: sender, cap });
         break;
       }
+      if (awaySlot) announcePresence('back', sender, awaySlot.name);
       if (uid) app.peerUids?.set(sender, uid);
       if (msg.skinId) app.sim.pickSkin(sender, msg.skinId);
       if (msg.lvl) app.sim.setLevel(sender, msg.lvl);
@@ -1658,7 +1774,10 @@ function handleHostReceive(msg) {
       break;
     }
     case 'leave': {
+      app.presence.forget(sender);
+      const leaving = app.sim.phase !== 'lobby' ? app.sim.slots.find(s => s.id === sender && !s.isBot) : null;
       app.sim.removeHuman(sender);
+      if (leaving) announcePresence('left', sender, leaving.name);
       app.net?.dropPeer?.(sender);
       broadcastLobby();
       renderLobby();
@@ -1742,7 +1861,22 @@ function handleHostReceive(msg) {
 
 function handleClientReceive(msg) {
   app.lastHostPacketAt = performance.now();
+  if (msg.type === 'lobby' || msg.type === 'state') app.joinAnswered = true;
+  if (app.autoRejoinTries > 0 && (msg.type === 'lobby' || msg.type === 'state')) {
+    app.autoRejoinTries = 0;
+    showToast('✅ Maça geri döndün — kaldığın yerden devam!');
+  }
   switch (msg.type) {
+    case 'presence': {
+      if (msg.id === app.myId) {
+        // Kendi bağlantın yarım koptu (kurucuya paket gitmedi ama ondan geliyor)
+        if (msg.kind === 'away') showToast('⚠️ Bağlantın zayıf — sesin kurucuya ulaşmıyor, şimdilik yerine bot oynuyor');
+        else if (msg.kind === 'back') showToast('✅ Bağlantın toparlandı — dümen yine sende!');
+      } else if (msg.id && typeof msg.name === 'string') {
+        showToast(presenceText(msg.kind, msg.name.slice(0, 20)));
+      }
+      break;
+    }
     case 'pongMs': {
       if (msg.to === app.myId && typeof msg.t === 'number') {
         app.pingMs = Math.max(1, Math.min(999, Date.now() - msg.t));
@@ -1796,6 +1930,10 @@ function handleClientReceive(msg) {
         syncPhaseScreens(app.liveState.phase);
         reconcileClientPrediction(app.liveState);
         updateHudFromState(app.liveState);
+        if (!app.lateJoinToast && app.liveState.phase === 'playing' && lateJoinSlot(app.liveState)) {
+          app.lateJoinToast = true;
+          showToast('⏳ Maç sürüyor — bir sonraki turda sen de oynayacaksın! Bu arada takımını izle.');
+        }
       }
       break;
     }
@@ -2113,7 +2251,7 @@ function renderLobby() {
       <div class="slot-card ${isMe ? 'me' : ''}">
         <div class="slot-avatar" style="background:${ch.color}22;border-color:${ch.color}">${getCharPortraitSvg(s.charId)}</div>
         <div class="slot-info">
-          <div class="slot-name">${!s.isBot && s.lvl ? lvlBadge(s.lvl, 'sm') : ''}${s.name} ${isMe ? '<span class="tag-me">SEN</span>' : ''} ${s.isBot ? '<span class="tag-bot">BOT</span>' : ''} ${(s.wins || 0) > 0 ? `<span class="tag-wins" title="Bu akşamki maç galibiyeti">🏆 ${s.wins}</span>` : ''}</div>
+          <div class="slot-name">${!s.isBot && s.lvl ? lvlBadge(s.lvl, 'sm') : ''}${s.name} ${isMe ? '<span class="tag-me">SEN</span>' : ''} ${s.away ? '<span class="tag-bot tag-away" title="Bağlantısı koptu — dönene kadar yerine bot oynuyor">🔌 KOPTU</span>' : (s.isBot ? '<span class="tag-bot">BOT</span>' : '')} ${(s.wins || 0) > 0 ? `<span class="tag-wins" title="Bu akşamki maç galibiyeti">🏆 ${s.wins}</span>` : ''}</div>
           <div class="slot-char">${ch.name} · ${ch.roleTag}</div>
         </div>
         ${isHostLike && s.isBot ? `<button class="btn-mini danger" data-del-bot="${s.idx}">Çıkar</button>` : ''}
@@ -2778,7 +2916,7 @@ function updateHudFromState(st) {
     });
   }
 
-  const teamKey = (st.players || []).map(p => `${p.id}:${p.alive}:${p.lives}:${p.hasCrown}:${p.bounty}:${st.ffaScores?.[p.id] || 0}:${st.crownScores?.[p.id] || 0}`).join('|') + `_${st.mode}`;
+  const teamKey = (st.players || []).map(p => `${p.id}:${p.name}:${p.alive}:${p.lives}:${p.hasCrown}:${p.bounty}:${st.ffaScores?.[p.id] || 0}:${st.crownScores?.[p.id] || 0}`).join('|') + `_${st.mode}`;
   setIfChanged('teams', teamKey, () => {
     const hIcons = (p) => (p.maxLives || 1) > 1 ? ` ${'❤️'.repeat(Math.max(0, p.lives || 0))}` : '';
     const isOut = (p) => !p.alive && (p.lives || 0) <= 0 && !isCrown;
@@ -3422,12 +3560,12 @@ function setSpecTarget(id, auto = false) {
   if (!app.spec || !id || id === app.spec.id) return;
   app.spec.id = id;
   if (!auto) sfx.play('ui');
-  renderSpecCard(app.liveState, true);
+  renderSpecCard(specState(app.liveState), true);
 }
 
 function cycleSpecTarget(dir) {
   if (!app.spec || !app.liveState || app.liveState.phase !== 'playing') return;
-  setSpecTarget(cycleSpectate(app.liveState, app.myId, app.spec.id, dir));
+  setSpecTarget(cycleSpectate(specState(app.liveState), app.myId, app.spec.id, dir));
 }
 
 function renderSpecCard(st, force = false) {
@@ -3465,14 +3603,30 @@ function renderSpecCard(st, force = false) {
   $('btn-spec-prev').style.visibility = multi ? '' : 'hidden';
   $('btn-spec-next').style.visibility = multi ? '' : 'hidden';
   const touch = window.matchMedia?.('(pointer: coarse)').matches;
-  $('spec-hint').innerHTML = buoy
+  $('spec-hint').innerHTML = me?.lateJoin
+    ? '⏳ Maç sürüyor — bir sonraki turda sen de oynayacaksın!'
+    : buoy
     ? `🛟 Şamandıran: <b>%${Math.round((buoy.pct || 0) * 100)}</b> · ${buoy.life} sn — arkadaşın seni kurtarabilir!`
     : (multi ? (touch ? '◀ ▶ ile oyuncu değiştir' : '← → ile oyuncu değiştir · T ile işaret at') : (touch ? '' : 'T ile takımına işaret at'));
 }
 
 // Her karede: elenince seyirciye geç, hedefi güncel tut, doğunca / tur değişince çık
+// ⏳ Maç ortası katılan: teknesi bir sonraki turda doğar; o zamana kadar "batmış" sayılıp takımını izler
+function lateJoinSlot(st) {
+  if (!st || (st.phase !== 'playing' && st.phase !== 'round_end')) return null;
+  if (st.players?.some(p => p.id === app.myId)) return null;
+  return app.lobbyState?.slots?.find(s => s.id === app.myId && !s.isBot) || null;
+}
+
+function specState(st) {
+  const slot = lateJoinSlot(st);
+  if (!slot) return st;
+  const team = st.mode === 'ffa' || st.mode === 'crown' ? `F${slot.idx}` : slot.team;
+  return { ...st, players: [...(st.players || []), { id: app.myId, name: slot.name, team, slotIdx: slot.idx, alive: false, respawnTimer: 0, lateJoin: true }] };
+}
+
 function updateSpectate(now) {
-  const st = app.liveState;
+  const st = specState(app.liveState);
   const inGame = $('screen-game').classList.contains('active');
   const phaseOk = st && (st.phase === 'playing' || st.phase === 'round_end');
   const me = phaseOk ? st.players?.find(p => p.id === app.myId) : null;
@@ -4288,7 +4442,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=14.7');
+        const mod = await import('./render3d.js?v=14.8');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4706,10 +4860,10 @@ function renderLoop(now) {
   updatePotg(now, frameGapMs);
   updateSpectate(now);
 
-  // 🔌 Host bağlantı kopması kontrolü (9.5 sn hiç paket gelmezse bekletmeden çık!)
+  // 🔌 Host bağlantı kopması kontrolü (9.5 sn hiç paket gelmezse aynı kimlikle geri bağlanmayı dene)
   if (app.mode === 'client' && (app.lobbyState || app.liveState) && app.lastHostPacketAt > 0 && now - app.lastHostPacketAt > 9500) {
-    leaveRoom();
-    showToast('⚠️ Oda kurucusuyla bağlantı kesildi!');
+    app.lastHostPacketAt = 0;
+    startAutoRejoin();
   }
 
   // 🟢 Client canlı ms ping ölçümü (3.5 sn'de bir; ölçüm ekranı açıksa 1 sn'de bir, lobide de)
@@ -5525,6 +5679,8 @@ function initInviteFlow() {
   const nameInput = $('invite-name');
   $('invite-code').textContent = code;
   nameInput.value = app.myName || '';
+  // 🔌 Bu sekme bu odadan koptuysa (sayfa yenilendi / ağ gitti) yer onu bekliyor
+  $('btn-invite-go').textContent = loadRejoin(sessionStore(), code) ? '🔌 Maça Geri Dön' : '🚀 Odaya Katıl';
   status.textContent = 'Oda kontrol ediliyor…';
   status.classList.remove('ok');
   overlay.classList.add('active');
