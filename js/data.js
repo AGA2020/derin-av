@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v14.3';
+export const GAME_VERSION = 'v14.4';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,16 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v14.4',
+    notes: [
+      '🗺️ DÜNYA HARİTASI:',
+      '🧭 Maç Ayarları\'nda harita seçimi artık tek bir deniz haritası: 8 harita gerçek yerlerinde — Buzul Boğazı kuzeyde, Mercan Plajı ve Volkanik Resif güneyde, Korsan Limanı ortada.',
+      '⚓ Rotalar Isınma Koyu\'ndan başlar; seçtiğin haritaya giden rota parlar, Dönüşümlü seçilince bütün duraklar bir sefer halkasıyla bağlanır.',
+      '🔒 Bu modda kapalı haritalar sisli ve kilitli görünür; haftanın etkinlik haritasında 🗓️ işareti yanıp söner.',
+      '⛵ Tur öncesi ekranda kısa bir yolculuk: gemin önceki duraktan (ilk turda Isınma Koyu\'ndan) bu turun haritasına yelken açar, mesafe deniz mili olarak yazılır.'
+    ]
+  },
   {
     ver: 'v14.3',
     notes: [

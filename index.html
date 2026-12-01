@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>İKİ İTEMLİ OYUN — Online Deniz Arenası</title>
-  <link rel="stylesheet" href="./styles.css?v=14.3" />
+  <link rel="stylesheet" href="./styles.css?v=14.4" />
   <script src="./vendor/mqtt.min.js"></script>
 </head>
 <body>
@@ -434,7 +434,7 @@
     <button id="btn-reload-ver" class="btn-mini primary">🔄 Sayfayı Yenile</button>
   </div>
 
-  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.3</button>
+  <button id="btn-version" class="version-pill" title="Yama Notlarını Gör">v14.4</button>
 
   <!-- MAÇ AYARLARI MODALI (HOST) -->
   <div id="overlay-settings" class="overlay">
@@ -519,16 +519,8 @@
 
         <div class="setting-row">
           <div class="setting-label">Harita Seçimi</div>
-          <div class="seg-group map-seg-grid" data-setting="mapMode">
-            <button class="seg-btn map-all-btn" data-val="rotate">🔄 Dönüşümlü (Tüm 8 Harita)</button>
-            <button class="seg-btn" data-val="0">⛈️ Fırtına Boğazı</button>
-            <button class="seg-btn" data-val="1">🗼 Korsan Enkazı</button>
-            <button class="seg-btn" data-val="2">🌊 Akıntı Koyu</button>
-            <button class="seg-btn" data-val="3">🏝️ Mercan Plajı</button>
-            <button class="seg-btn" data-val="4">🌋 Volkanik Resif</button>
-            <button class="seg-btn" data-val="5">🌫️ Hayalet Sis</button>
-            <button class="seg-btn" data-val="6">🧊 Buzul Boğazı</button>
-            <button class="seg-btn" data-val="7">🏘️ Korsan Limanı</button>
+          <div class="seg-group world-chart" data-setting="mapMode">
+            <!-- 🗺️ v14.4: Dünya Haritası — düğmeler js/worldmap.js tarafından kurulur -->
           </div>
         </div>
 
@@ -850,7 +842,7 @@
     <span>🎯 Nişangâh kırmızı çerçeveli = atış o rakibe gider</span>
     <span>⌨️ <kbd>C</kbd> kamera mesafesi · 🎯 butonu: fare hassasiyeti</span>
   </div>
-  <script type="module" src="./js/main.js?v=14.3"></script>
+  <script type="module" src="./js/main.js?v=14.4"></script>
   <script>
     setTimeout(function () {
       if (!window.__DERINAV_BOOTED) {

@@ -27,13 +27,14 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=14.3';
-import { sfx } from './audio.js?v=14.3';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.3';
-import { GameSim } from './sim.js?v=14.3';
-import { SeaRenderer } from './render.js?v=14.3';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=14.3';
-import { SnapshotInterpolator } from './interp.js?v=14.3';
+} from './data.js?v=14.4';
+import { sfx } from './audio.js?v=14.4';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.4';
+import { GameSim } from './sim.js?v=14.4';
+import { SeaRenderer } from './render.js?v=14.4';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.4';
+import { SnapshotInterpolator } from './interp.js?v=14.4';
+import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles } from './worldmap.js?v=14.4';
 import {
   loadProgress,
   saveProgress,
@@ -51,7 +52,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=14.3';
+} from './progress.js?v=14.4';
 import {
   FrameStats,
   PingStats,
@@ -62,7 +63,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=14.3';
+} from './netstats.js?v=14.4';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -74,15 +75,15 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=14.3';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.3';
-import { MomentCollector } from './potg.js?v=14.3';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.3';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.3';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.3';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.3';
-import { teamOdds } from './balance.js?v=14.3';
-import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.3';
+} from './tutorial.js?v=14.4';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.4';
+import { MomentCollector } from './potg.js?v=14.4';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.4';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.4';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.4';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.4';
+import { teamOdds } from './balance.js?v=14.4';
+import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.4';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -2229,7 +2230,7 @@ function renderLobby() {
   });
 }
 
-function buildMapPreviewHtml(map, round, totalRounds) {
+function buildMapPreviewHtml(map, round, totalRounds, voyageFrom = null) {
   if (!map) return '';
   const sx = 160 / WORLD_W;
   const sy = 100 / WORLD_H;
@@ -2269,14 +2270,33 @@ function buildMapPreviewHtml(map, round, totalRounds) {
     parts.push(`<circle cx="${(br.x * sx).toFixed(1)}" cy="${(br.y * sy).toFixed(1)}" r="2.8" fill="${br.ice ? '#22d3ee' : '#fbbf24'}"/>`);
   }
   const svg = `<svg class="mp-mini-svg" viewBox="0 0 160 100" xmlns="http://www.w3.org/2000/svg">${parts.join('')}</svg>`;
+  // ⛵ v14.4: Yolculuk — önceki duraktan (ilk turda Isınma Koyu) bu haritaya rota
+  const voyage = voyageFrom ? buildVoyageSvg(voyageFrom, map.id) : '';
+  const route = !voyageFrom
+    ? ''
+    : voyageFrom === map.id
+      ? `<div class="mp-route">⚓ Aynı sularda kalıyoruz</div>`
+      : `<div class="mp-route">⛵ ${placeName(voyageFrom)} ➜ ${map.icon} ${map.name} · ${seaMiles(voyageFrom, map.id)} deniz mili</div>`;
   return `
+    ${voyage}
     ${svg}
     <div class="mp-copy">
       <div class="mp-kicker">🗺️ BU TURUN HARİTASI · TUR ${round}/${totalRounds}</div>
       <div class="mp-title">${map.icon || '🗺️'} ${map.name}</div>
+      ${route}
       <div class="mp-sub">${map.subtitle || ''}</div>
     </div>
   `;
+}
+
+// ⛵ Bu turun yolculuğu nereden başlıyor? Önceki turun haritası, yoksa lobi limanı.
+// (Sadece istemcide hesaplanır — ağ mesajı yok; aynı tur tekrar çizilirse aynı rota döner.)
+function voyageFromFor(round, mapId) {
+  const prev = app.voyage;
+  if (prev && prev.round === round && prev.mapId === mapId) return prev.from;
+  const from = prev && round > 1 && prev.round === round - 1 ? prev.mapId : 'port';
+  app.voyage = { round, mapId, from };
+  return from;
 }
 
 // ============================================================
@@ -2308,7 +2328,8 @@ function renderDraftUI() {
     const mc = $('draft-map-card');
     if (!mc) return;
     mc.style.setProperty('--mp-acc', map.accent || '#38bdf8');
-    mc.innerHTML = buildMapPreviewHtml(map, st.round, st.totalRounds);
+    mc.innerHTML = buildMapPreviewHtml(map, st.round, st.totalRounds, voyageFromFor(st.round, map.id));
+    playVoyage(mc.querySelector('.wv-svg'));
   });
 
   const bannerKey = `${st.round}_${st.settings?.mode}_${myRole}_${st.roundEvent || ''}`;
@@ -4295,7 +4316,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=14.3');
+        const mod = await import('./render3d.js?v=14.4');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4911,17 +4932,13 @@ function renderSettingsModal() {
     // 🔒 Harita–Mod Kilidi: bu mod/takım boyutunda kilitli haritaları işaretle
     if (key === 'mapMode') {
       const n = allowedMapIndices(s.mode, s.teamSize).length;
-      grp.querySelectorAll('.seg-btn').forEach(btn => {
-        if (!btn.dataset.label) btn.dataset.label = btn.textContent;
-        if (btn.dataset.val === 'rotate') {
-          btn.textContent = `🔄 Dönüşümlü (${n === SEA_MAPS.length ? 'Tüm ' : ''}${n} Harita)`;
-          return;
-        }
-        const map = SEA_MAPS[Number(btn.dataset.val)];
-        const locked = !isMapAllowed(map, s.mode, s.teamSize);
-        btn.classList.toggle('map-locked', locked);
-        btn.textContent = locked ? `🔒 ${btn.dataset.label.replace(/^\S+\s/, '')}` : btn.dataset.label;
-        btn.title = locked ? `Bu modda kapalı: ${map?.lockNote || 'denge'}` : (map?.subtitle || '');
+      const rot = grp.querySelector('.seg-btn[data-val="rotate"]');
+      if (rot) rot.textContent = `🔄 Dönüşümlü (${n === SEA_MAPS.length ? 'Tüm ' : ''}${n} Harita)`;
+      // 🗺️ Dünya Haritası: kilitli haritalar sisli, etkinlik haritası işaretli, seçilen rota parlak
+      updateWorldChart(grp, {
+        mapMode: String(s.mapMode),
+        allowed: allowedMapIndices(s.mode, s.teamSize),
+        weeklyMapId: currentWeekly().ev?.map
       });
     }
   });
@@ -5603,6 +5620,9 @@ function init() {
     renderSettingsModal();
     sfx.play('ui');
   };
+
+  // 🗺️ Dünya Haritası: düğmeler tıklama bağlanmadan önce kurulmalı
+  mountWorldChart(document.querySelector('.seg-group.world-chart'));
 
   document.querySelectorAll('.seg-group').forEach(grp => {
     const key = grp.dataset.setting;

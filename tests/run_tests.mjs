@@ -118,7 +118,7 @@ function isNum(v) {
 console.log('=== 1/4: Sürüm, Veri ve Harita Geometri Denetimi ===');
 
 const verNum = GAME_VERSION.replace(/^v/, '');
-const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js', 'js/rulecode.js', 'js/balance.js', 'js/cup.js'];
+const versionFiles = ['index.html', 'js/main.js', 'js/sim.js', 'js/render.js', 'js/render3d.js', 'js/predict.js', 'js/interp.js', 'js/tutorial.js', 'js/killcam.js', 'js/potg.js', 'js/spectate.js', 'js/cliprec.js', 'js/night.js', 'js/rulecode.js', 'js/balance.js', 'js/cup.js', 'js/worldmap.js'];
 for (const rel of versionFiles) {
   const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const matches = [...txt.matchAll(/\?v=([0-9.a-z]+)/g)].map(m => m[1]);

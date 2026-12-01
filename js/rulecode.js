@@ -3,7 +3,7 @@
 // Karışık tabanlı (mixed radix) paket + 11 bit sağlama + karıştırma → Crockford base32, 8 karakter.
 // Saf mantık: DOM yok → Node testlerinde çalışır.
 
-import { SEA_MAPS, ROUND_EVENT_MAP } from './data.js?v=14.3';
+import { SEA_MAPS, ROUND_EVENT_MAP } from './data.js?v=14.4';
 
 const BOOL = [false, true];
 
