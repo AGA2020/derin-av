@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v14.5';
+export const GAME_VERSION = 'v14.6';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -232,6 +232,18 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v14.6',
+    notes: [
+      '🧭 HARİTA OYLAMASI ARTIK GÖZDE:',
+      '🗳️ Lobi düğmesi ne yaptığını söylüyor: "Harita Oyla · Mercan Plajı"; birkaç kişiyseniz kaç kişinin oy verdiği de yazar (2/4).',
+      '✨ Başkaları oy verdi ama sen vermediysen düğme parlar; ilk seferde YENİ etiketi taşır.',
+      '🔔 Biri oy verince kısa bildirim çıkar: kim, hangi haritaya.',
+      '🏷️ Lobideki 🗺️ harita etiketi de tıklanabilir, oylamayı açar.',
+      '🗺️ Oylama penceresi büyüdü: geniş ekranda harita neredeyse tüm pencereyi kaplar, bilgi ve Dönüşümlü sağ sütunda; adalar ve yazılar daha iri.',
+      '🧩 Dar ekranda lobi çubuğu düğmeleri ezilmek yerine alt satıra geçer.'
+    ]
+  },
   {
     ver: 'v14.5',
     notes: [

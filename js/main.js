@@ -27,14 +27,14 @@ import {
   WEEKLY_BONUS_XP,
   weeklyEventSettings,
   weeklySettingsMatch
-} from './data.js?v=14.5';
-import { sfx } from './audio.js?v=14.5';
-import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.5';
-import { GameSim } from './sim.js?v=14.5';
-import { SeaRenderer } from './render.js?v=14.5';
-import { Predictor, estimateMaxSpeed } from './predict.js?v=14.5';
-import { SnapshotInterpolator } from './interp.js?v=14.5';
-import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles } from './worldmap.js?v=14.5';
+} from './data.js?v=14.6';
+import { sfx } from './audio.js?v=14.6';
+import { NetClient, generateRoomCode, fetchCloudTelemetry, checkRoomAlive, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from './net.js?v=14.6';
+import { GameSim } from './sim.js?v=14.6';
+import { SeaRenderer } from './render.js?v=14.6';
+import { Predictor, estimateMaxSpeed } from './predict.js?v=14.6';
+import { SnapshotInterpolator } from './interp.js?v=14.6';
+import { mountWorldChart, updateWorldChart, buildVoyageSvg, playVoyage, placeName, seaMiles } from './worldmap.js?v=14.6';
 import {
   loadProgress,
   saveProgress,
@@ -52,7 +52,7 @@ import {
   weeklyEventFor,
   weeklyTag,
   msUntilWeekReset
-} from './progress.js?v=14.5';
+} from './progress.js?v=14.6';
 import {
   FrameStats,
   PingStats,
@@ -63,7 +63,7 @@ import {
   addHostSample,
   mergeNetAgg,
   AutoQuality
-} from './netstats.js?v=14.5';
+} from './netstats.js?v=14.6';
 import {
   TutorialRunner,
   TUTORIAL_STEPS,
@@ -75,15 +75,15 @@ import {
   loadSeenTips,
   saveSeenTips,
   claimTutorialReward
-} from './tutorial.js?v=14.5';
-import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.5';
-import { MomentCollector } from './potg.js?v=14.5';
-import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.5';
-import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.5';
-import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.5';
-import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.5';
-import { teamOdds } from './balance.js?v=14.5';
-import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.5';
+} from './tutorial.js?v=14.6';
+import { KillcamRecorder, KillcamPlayer, planKillcam, KILLCAM } from './killcam.js?v=14.6';
+import { MomentCollector } from './potg.js?v=14.6';
+import { ClipRecorder, clipSupported, clipFileName } from './cliprec.js?v=14.6';
+import { nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from './night.js?v=14.6';
+import { shouldSpectate, pickSpectateTarget, cycleSpectate, spectateCandidates, SPECTATE } from './spectate.js?v=14.6';
+import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, addFav, removeFav, RULE_FAVS_MAX } from './rulecode.js?v=14.6';
+import { teamOdds } from './balance.js?v=14.6';
+import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.6';
 
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
@@ -1602,6 +1602,7 @@ function leaveRoom() {
   app.roomCode = null;
   app.hudCache = {};
   app.lobbyRoam = false;
+  app.prevMapVotes = null;
   endTutorial();
   stopKillcam();
   app.kcRec.reset();
@@ -4324,7 +4325,7 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = true;
       if (!silent) showToast('🧊 3D motoru yükleniyor...');
       try {
-        const mod = await import('./render3d.js?v=14.5');
+        const mod = await import('./render3d.js?v=14.6');
         app.renderer3d = new mod.SeaRenderer3D($('game-canvas-3d'), $('game-overlay-2d'));
         app.renderer3d.setQuality(app.gfxQuality, true);
         if ($('screen-home')?.classList.contains('active')) {
@@ -4898,7 +4899,6 @@ function renderLobbyRulesSummary(st) {
     `⏱️ ${s.roundDuration}sn`,
     `${'❤️'.repeat(livesVal)} ${livesVal} Kalp`,
     ...(s.hpMult && s.hpMult !== 1 ? [`🛡️ ${hpLabel}`] : []),
-    `🗺️ ${mapLabel}`,
     eventLabel,
     gunLabel,
     ...(s.randomItems ? ['🎲 Sürpriz İtem'] : []),
@@ -4922,7 +4922,8 @@ function renderLobbyRulesSummary(st) {
   const codeChip = st.settings
     ? `<button class="rule-chip rule-code-chip" data-copy-rule title="Kural kodunu kopyala — Discord'a at, arkadaşın kendi odasında aynı kuralları kursun">🔗 ${encodeRules(st.settings)}</button>`
     : '';
-  $('lobby-rules-summary').innerHTML = evChip + pills.map(p => `<span class="rule-chip">${p}</span>`).join('') + codeChip;
+  const mapChip = `<button class="rule-chip rule-map-chip" data-open-map title="Haritaya oy ver: herkes oy verir, en çok oy alan oynanır">🗺️ ${mapLabel} · 🗳️ Oyla</button>`;
+  $('lobby-rules-summary').innerHTML = evChip + mapChip + pills.map(p => `<span class="rule-chip">${p}</span>`).join('') + codeChip;
   renderMapPicker(st);
 }
 
@@ -4972,13 +4973,30 @@ function mapPickLabel(st) {
   return SEA_MAPS[Number(mm)]?.name || 'Harita';
 }
 
+const MAP_VOTE_SEEN_KEY = 'derinav_mapvote_seen';
+
+// Düğme kendini anlatsın: "🗳️ Harita Oyla (2/4) · Mercan Plajı"
+// Başkaları oy verdi ama sen vermediysen ya da pencereyi hiç açmadıysan düğme parlar; ilk seferde YENİ etiketi.
 function renderMapPicker(st) {
-  const n = Object.keys(st?.mapVotes || {}).length;
-  const label = `🗺️ ${mapPickLabel(st)}${n ? ` · 🗳️${n}` : ''}`;
+  const humans = (st?.slots || []).filter(sl => sl.id && !sl.isBot);
+  const ids = new Set(humans.map(h => h.id));
+  const votes = st?.mapVotes || {};
+  const n = Object.keys(votes).filter(id => ids.has(id)).length;
+  const multi = humans.length > 1;
+  const fresh = !readLs(MAP_VOTE_SEEN_KEY);
+  const nudge = fresh || (multi && n > 0 && !votes[app.myId]);
+  const count = multi && n ? ` (${n}/${humans.length})` : '';
+  const html = `🗳️ Harita Oyla${count} · <b>${mapPickLabel(st)}</b>${fresh ? ' <span class="new-tag">YENİ</span>' : ''}`;
   for (const id of ['btn-roam-map', 'btn-open-map']) {
     const b = $(id);
-    if (b && b.textContent !== label) b.textContent = label;
+    if (!b) continue;
+    if (b.dataset.html !== html) {
+      b.dataset.html = html;
+      b.innerHTML = html;
+    }
+    b.classList.toggle('map-nudge', nudge);
   }
+  notifyMapVotes(st);
   const ov = $('overlay-map');
   if (!ov?.classList.contains('active')) return;
   if (st?.phase && st.phase !== 'lobby') {
@@ -4991,9 +5009,24 @@ function renderMapPicker(st) {
     : 'Bir haritaya tıkla, oyunu ver. En çok oy alan harita oynanır; tekrar tıklarsan oyun geri alınır.'));
 }
 
+// Başkası oy verince kısa bildirim (ilk lobi görüntüsünde değil, sadece değişince)
+function notifyMapVotes(st) {
+  const cur = st?.phase === 'lobby' ? { ...(st.mapVotes || {}) } : {};
+  const prev = app.prevMapVotes;
+  app.prevMapVotes = cur;
+  if (!prev) return;
+  const names = new Map((st?.slots || []).filter(sl => sl.id && !sl.isBot).map(sl => [sl.id, sl.name || 'Oyuncu']));
+  for (const [id, val] of Object.entries(cur)) {
+    if (id === app.myId || prev[id] === val || !names.has(id)) continue;
+    const m = val === 'rotate' ? null : SEA_MAPS[Number(val)];
+    showToast(`🗳️ ${names.get(id)} oy verdi: ${m ? `${m.icon} ${m.name}` : '🔄 Dönüşümlü'}`);
+  }
+}
+
 function openMapPicker() {
   const ov = $('overlay-map');
   if (!ov) return;
+  if (!readLs(MAP_VOTE_SEEN_KEY)) writeLs(MAP_VOTE_SEEN_KEY, '1');
   mountWorldChart($('map-vote-chart'));
   ov.classList.add('active');
   sfx.play('ui');
@@ -5444,6 +5477,10 @@ function initRuleCodeUI() {
   });
   // Lobi kural özetindeki 🔗 kod çipi (misafirler de kopyalayabilir)
   $('lobby-rules-summary').addEventListener('click', (e) => {
+    if (e.target.closest('[data-open-map]')) {
+      openMapPicker();
+      return;
+    }
     if (!e.target.closest('[data-copy-rule]')) return;
     const st = app.sim ? app.sim.getLobbySnapshot() : app.lobbyState;
     copyRuleCode(st?.settings);

@@ -5059,3 +5059,89 @@ body.clip-recording .killcam .kc-actions .btn-mini.primary { opacity: 0.6; }
 @media (max-width: 560px) {
   .wc-votes i { width: 15px; height: 15px; font-size: 9px; }
 }
+
+/* === v14.6: BULUNUR HARİTA OYLAMASI & BÜYÜK HARİTA === */
+.btn.map-vote-btn {
+  width: 100%;
+  margin: 2px 0 6px;
+}
+.map-vote-btn {
+  background: linear-gradient(135deg, rgba(253, 230, 138, 0.18), rgba(245, 158, 11, 0.14));
+  border: 1.5px solid rgba(253, 230, 138, 0.7);
+  color: #fde68a;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.map-vote-btn b { color: #ffffff; font-weight: 900; }
+.map-vote-btn:hover { background: linear-gradient(135deg, rgba(253, 230, 138, 0.3), rgba(245, 158, 11, 0.24)); }
+.map-vote-btn.map-nudge { animation: mapNudge 1.6s ease-in-out infinite; }
+@keyframes mapNudge {
+  50% { box-shadow: 0 0 0 4px rgba(253, 230, 138, 0.28), 0 0 18px rgba(253, 230, 138, 0.55); }
+}
+.new-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ef476f;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  vertical-align: 1px;
+}
+button.rule-chip.rule-map-chip {
+  cursor: pointer;
+  border-color: rgba(253, 230, 138, 0.6);
+  color: #fde68a;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+}
+button.rule-chip.rule-map-chip:hover { background: rgba(253, 230, 138, 0.16); }
+@media (prefers-reduced-motion: reduce) {
+  .map-vote-btn.map-nudge { animation: none; box-shadow: 0 0 0 3px rgba(253, 230, 138, 0.35); }
+}
+
+/* Büyük oylama penceresi: geniş ekranda harita solda, bilgi ve Dönüşümlü sağ sütunda */
+.map-vote-modal {
+  width: min(1640px, 97vw);
+  max-height: 96vh;
+  padding: 16px 20px 18px;
+}
+.map-vote-modal .draft-header { margin-bottom: 8px; }
+.map-vote-modal h2 { margin: 2px 0 0; }
+@media (min-width: 980px) {
+  #map-vote-chart {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-rows: auto 1fr;
+    gap: 10px 16px;
+    align-items: start;
+  }
+  #map-vote-chart .wc-stage {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    width: min(100%, calc((96vh - 130px) * 1000 / 560));
+    justify-self: center;
+  }
+  #map-vote-chart .map-all-btn { grid-column: 2; grid-row: 1; }
+  #map-vote-chart .wc-info {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 13px;
+    padding: 12px 14px;
+  }
+  #map-vote-chart .wc-info br { display: block; content: ''; margin-bottom: 4px; }
+  #map-vote-chart .wc-lock { margin-top: 6px; }
+  #map-vote-chart .wc-vote-line { margin-top: 10px; padding-top: 8px; }
+  #map-vote-chart .wc-hint { margin-top: 8px; font-size: 12px; }
+  #map-vote-chart .wc-pin { width: 46px; height: 46px; font-size: 24px; border-width: 2.5px; }
+  #map-vote-chart .wc-name { font-size: 13.5px; padding: 2px 10px; }
+  #map-vote-chart .wc-badge { font-size: 16px; top: -8px; right: -10px; }
+  #map-vote-chart .wc-votes i { width: 22px; height: 22px; font-size: 12px; margin-left: -6px; }
+  #map-vote-chart .wc-votes i:first-child { margin-left: 0; }
+}
+/* Lobi çubuğu dar ekranda düğmeleri ezmesin, alt satıra geçirsin */
+.roam-left, .roam-right { flex-wrap: wrap; }
+.roam-right .btn-mini { white-space: nowrap; }

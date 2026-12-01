@@ -25,10 +25,10 @@ import {
   FLIGHT,
   isMapAllowed,
   allowedMapIndices
-} from './data.js?v=14.5';
-import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.5';
-import { pickSplit } from './balance.js?v=14.5';
-import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=14.5';
+} from './data.js?v=14.6';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.6';
+import { pickSplit } from './balance.js?v=14.6';
+import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=14.6';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.

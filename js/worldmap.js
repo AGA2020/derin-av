@@ -3,7 +3,7 @@
 //  · mountWorldChart / updateWorldChart: Maç Ayarları'ndaki harita seçimi (seg-btn düğmeleri aynen çalışır)
 //  · buildVoyageSvg / playVoyage: tur öncesi ekranda "nereden → nereye" yolculuk animasyonu
 
-import { SEA_MAPS } from './data.js?v=14.5';
+import { SEA_MAPS } from './data.js?v=14.6';
 
 export const CHART_W = 1000;
 export const CHART_H = 560;
