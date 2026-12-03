@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v15.0';
+export const GAME_VERSION = 'v15.1';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -276,6 +276,16 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v15.1',
+    notes: [
+      '🛟 AV BOTLARI ARTIK ARKADAŞINI KURTARIYOR:',
+      '🤿 Normal ve Zor av botları batan takım arkadaşının şamandırasına yol açıksa gider. Yaklaşınca dalar ve kurtarmayı su altından, görünmeden yapar. Botlu maçlarda kurtarılan şamandıra oranı yaklaşık %9\'dan %23\'e çıktı.',
+      '👀 Şamandıranın dibinde bekleyen bir avcı görürlerse yine intihar koşusu yapmazlar. Ama eskisi gibi "yakınlarda bir yerde avcı vardı" diye kurtarmadan vazgeçmezler.',
+      '🦈 Av botları Sürpriz Çıkış\'ı artık yalnızca avcının Suya Bastırma\'sı beklemedeyken ve yakında ikinci bir avcı yokken dener. Çarpması hazır bir avcının dibinde çıkıp üst üste çarpma yemezler.',
+      '📊 Botlu 2v2 (Normal) maçlarda avcıların kazanma oranı yaklaşık %94\'ten %84\'e indi. Kolay seviye botlar değişmedi. Oyuncuların kuralları ve gücü aynı.'
+    ]
+  },
   {
     ver: 'v15.0',
     notes: [

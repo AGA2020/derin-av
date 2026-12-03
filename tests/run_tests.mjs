@@ -3932,6 +3932,83 @@ try {
   failures.push(`[GİRDAP] Test çöktü: ${err.stack || err.message}`);
 }
 
+// ============================================================
+// 31. 🛟 AV BOTU: KURTARMA + PUSU (v15.1)
+// ============================================================
+console.log('=== 31: Av botu kurtarma ve pusu ===');
+try {
+  const mkPrey = () => {
+    const sim = new GameSim(() => {});
+    sim.updateSettings({ mode: '2v2', botLevel: 'normal', mapMode: '0', randomItems: true, skillTree: false, eventMode: 'off', powerups: false, barrels: false, storm: false });
+    sim.fillEmptyWithBots();
+    sim.startMatch();
+    for (let i = 0; i < 600 && sim.phase !== 'playing'; i++) sim.step(0.05);
+    const prey = sim.players.filter(p => p.role === 'prey');
+    const hunters = sim.players.filter(p => p.role === 'hunter');
+    const [rescuer, fallen] = prey;
+    // Avcılar uzakta sabit dursun; düşen arkadaşın şamandırasını elle aç
+    for (const h of hunters) { h.isBot = false; Object.assign(h, { x: 120, y: 120 + 40 * hunters.indexOf(h), vx: 0, vy: 0 }); }
+    for (const it of rescuer.items) it.usesLeft = 0;
+    Object.assign(rescuer, { x: 1100, y: 600, vx: 0, vy: 0, breath: rescuer.maxBreath, diveCd: 0, submerged: false });
+    rescuer.botState.mem = {};
+    fallen.alive = false;
+    const rb = { id: 9991, playerId: fallen.id, name: fallen.name, team: fallen.team, role: 'prey', x: 1100, y: 830, r: 76, progress: 0, duration: 3.0, life: 15, maxLife: 15 };
+    sim.rescueBuoys = [rb];
+    return { sim, rescuer, fallen, hunters, rb };
+  };
+  const pathClearToBuoy = (sim, r, rb) => sim.currentMap && sim._botPathClear(sim.currentMap, r.x, r.y, rb.x, rb.y, r.r);
+  {
+    const { sim, rescuer, fallen, rb } = mkPrey();
+    check(pathClearToBuoy(sim, rescuer, rb), '[KURTARMA] Test kurulumu: şamandıraya yol açık olmalı');
+    let dived = false;
+    for (let i = 0; i < 260 && !fallen.alive; i++) { sim.step(0.05); if (rescuer.submerged) dived = true; }
+    check(fallen.alive, '[KURTARMA] Avcı yokken akıllı av botu arkadaşını kurtarmalı');
+    check(dived, '[KURTARMA] Akıllı av botu şamandıraya yaklaşınca dalıp su altından kurtarmalı');
+  }
+  {
+    // Avcı şamandıranın dibinde ve görünür: intihar koşusu yok
+    const { sim, rescuer, fallen, hunters, rb } = mkPrey();
+    // Kurtarıcının görebildiği, şamandıraya yakın ama kendisine 200 px'ten uzak bir nokta seç
+    let spot = null;
+    for (let k = 0; k < 24 && !spot; k++) {
+      const ang = (k / 24) * Math.PI * 2;
+      const c = { x: rb.x + Math.cos(ang) * 150, y: rb.y + Math.sin(ang) * 150 };
+      Object.assign(hunters[0], c);
+      if (Math.hypot(c.x - rescuer.x, c.y - rescuer.y) > 215 && sim._canSee(rescuer, hunters[0], sim.currentMap)) spot = c;
+    }
+    check(Boolean(spot), '[KURTARMA] Test kurulumu: görünür bekleyen avcı yeri bulunmalı');
+    const d0 = Math.hypot(rescuer.x - rb.x, rescuer.y - rb.y);
+    for (let i = 0; i < 40; i++) sim.step(0.05);
+    check(!fallen.alive && Math.hypot(rescuer.x - rb.x, rescuer.y - rb.y) > d0 - 40, '[KURTARMA] Şamandırayı bekleyen görünür avcı varken bot oraya koşmamalı');
+  }
+  {
+    // Kolay bot eski basit davranışta kalır (dalarak kurtarma yok)
+    const { sim, rescuer, rb } = mkPrey();
+    sim.settings.botLevel = 'easy';
+    let dived = false;
+    for (let i = 0; i < 80; i++) { sim.step(0.05); if (rescuer.submerged) dived = true; }
+    check(!dived && Math.hypot(rescuer.x - rb.x, rescuer.y - rb.y) < 120, '[KURTARMA] Kolay bot şamandıraya yüzeyden koşmalı');
+  }
+  {
+    // Pusu: avcının çarpması hazırken dibinde çıkma; beklemedeyken çık
+    const { sim, rescuer, hunters } = mkPrey();
+    sim.rescueBuoys = [];
+    const h = hunters[0];
+    Object.assign(h, { x: 1100, y: 640, vx: 0, vy: 0, spaceCd: 0 });
+    Object.assign(hunters[1], { x: 120, y: 900 });
+    Object.assign(rescuer, { submerged: true, diveTime: 1.5, breath: 80 });
+    rescuer.botState.thinkCd = 0;
+    sim._stepBot(rescuer, 0.05, sim.currentMap);
+    check(rescuer.submerged, '[PUSU] Avcının çarpması hazırken dibinde Sürpriz Çıkış yapılmamalı');
+    h.spaceCd = 2.0;
+    rescuer.botState.thinkCd = 0;
+    sim._stepBot(rescuer, 0.05, sim.currentMap);
+    check(!rescuer.submerged, '[PUSU] Avcının çarpması beklemedeyken dibinde Sürpriz Çıkış yapılmalı');
+  }
+} catch (err) {
+  failures.push(`[KURTARMA] Test çöktü: ${err.stack || err.message}`);
+}
+
 console.log('\n========================================');
 console.log(`Toplam Kontrol: ${checksPassed} geçti | ${failures.length} hata`);
 console.log(`Kaos İstatistiği: ${totalMatchesDone}/80 maç, ${totalTicks} simülasyon karesi`);

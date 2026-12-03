@@ -29,10 +29,10 @@ import {
   isMapAllowed,
   allowedMapIndices,
   isMapModeValue
-} from './data.js?v=15.0';
-import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=15.0';
-import { pickSplit } from './balance.js?v=15.0';
-import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=15.0';
+} from './data.js?v=15.1';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=15.1';
+import { pickSplit } from './balance.js?v=15.1';
+import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=15.1';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -5475,11 +5475,10 @@ export class GameSim {
 
     // Bot takım arkadaşının kurtarma şamandırasına koşsun (yakında tehdit yoksa!)
     let allyBuoy = this.rescueBuoys.find(rb => rb.team === bot.team);
-    // Akıllı av botu, avcıların beklediği şamandıraya intihar koşusu yapmaz
+    // Akıllı av botu, avcıların beklediği şamandıraya intihar koşusu yapmaz; yolu açıksa dalarak kurtarır
     if (allyBuoy && lvl.smart && bot.role === 'prey') {
-      const camped = enemies.some(e => (visible.includes(e) || st.mem[e.id]) && dist(e.x, e.y, allyBuoy.x, allyBuoy.y) < 380)
-        || Object.values(st.mem).some(m => dist(m.x, m.y, allyBuoy.x, allyBuoy.y) < 380);
-      if (camped) allyBuoy = null;
+      if (this._botPreyRescue(bot, map, allyBuoy, visible, target, bestD)) return;
+      allyBuoy = null;
     }
     if (allyBuoy && (!target || bestD > 260)) {
       const dBuoy = dist(bot.x, bot.y, allyBuoy.x, allyBuoy.y);
@@ -5818,6 +5817,43 @@ export class GameSim {
     return { mx, my };
   }
 
+  // 🛟 Akıllı av: arkadaşını kurtar. Avcı şamandıranın dibinde bekliyorsa gitme; yaklaşınca dal ve
+  // kurtarmayı su altından, görünmeden yap (şamandıra dalıştayken de dolar). Ölçüm v15.1: eski geniş
+  // 'kamp' kontrolüyle şamandıraların yalnızca ~%9'u kurtarılıyordu.
+  // true dönerse bu karenin girdisini kendisi yazmıştır.
+  _botPreyRescue(bot, map, rb, visible, target, bestD) {
+    const st = bot.botState;
+    const dBuoy = dist(bot.x, bot.y, rb.x, rb.y);
+    const nearBuoy = (x, y, r) => dist(x, y, rb.x, rb.y) < r;
+    // Şamandırayı gerçekten bekleyen (görünen ya da az önce görülen) avcı var mı?
+    const camped = visible.some(e => nearBuoy(e.x, e.y, 230))
+      || Object.entries(st.mem).some(([id, m]) => !visible.some(v => v.id === id) && this.matchTime - m.t < 2 && nearBuoy(m.x, m.y, 170));
+    // Su altında yarıdan fazlası dolmuş kurtarmayı bırakma
+    if (camped && !(bot.submerged && rb.progress > rb.duration * 0.5)) return false;
+    // Yolda üstümüze gelen avcı varsa önce kendini kurtar (bitmek üzere olan kurtarma hariç)
+    if (target && bestD < 200 && !bot.submerged && !(dBuoy < rb.r && rb.progress > rb.duration * 0.6)) return false;
+    const canDive = !bot.submerged && bot.diveCd <= 0 && !bot.inShallow && !bot.onIce && bot.stunTimer <= 0 && bot.rootTimer <= 0
+      && !(this.crown && this.crown.holderId === bot.id) && !(this.raid && this.raid.carriers[bot.id]);
+    // Gereken nefes: kalan yol (su altında yavaşız) + kalan kurtarma süresi
+    const needBreath = 22 * (Math.max(0, dBuoy - rb.r + 20) / 130 + (rb.duration - rb.progress)) + 8;
+    if (canDive && dBuoy < 240 && bot.breath >= Math.min(95, needBreath)) this.toggleDive(bot.id);
+    let mx = 0;
+    let my = 0;
+    if (dBuoy > 22) {
+      const a = angleBetween(bot.x, bot.y, rb.x, rb.y);
+      let moveA = a;
+      const step = Math.min(110, dBuoy);
+      if (!this._botPathClear(map, bot.x, bot.y, bot.x + Math.cos(a) * step, bot.y + Math.sin(a) * step, bot.r + 4)) {
+        moveA = this._botChooseDir(bot, map, (ang, fx, fy) => -dist(fx, fy, rb.x, rb.y) / 100);
+      }
+      bot.aim = moveA;
+      mx = Math.cos(moveA);
+      my = Math.sin(moveA);
+    }
+    this.inputs[bot.id] = { mx, my, aim: bot.aim };
+    return true;
+  }
+
   // ───────────────────────── 🐟 AV BOT ─────────────────────────
   _botPreyBrain(bot, dt, map, lvl, visible, enemies) {
     const st = bot.botState;
@@ -5844,6 +5880,11 @@ export class GameSim {
     }
     const hidden = !enemies.some(e => this._canSee(e, bot, map));
     const away = target ? angleBetween(target.x, target.y, bot.x, bot.y) : bot.aim;
+    // 🦈 Sürpriz Çıkış ancak çıktıktan sonra kaçabileceksek: avcının çarpması beklemede olmalı ve
+    // yakında ikinci bir avcı olmamalı. (Ölçüm v15.1: avcının dibinde çıkan av 3.5 sn dalamıyor,
+    // 80 px'ten yakın çarpmaların hepsi isabet ediyor.)
+    const ambushOk = Boolean(target) && target.spaceCd > 1.0
+      && !enemies.some(e => e !== target && dist(e.x, e.y, target.x, target.y) < 300);
     const canDive = !bot.submerged && bot.diveCd <= 0 && !bot.inShallow && bot.breath >= 30 && bot.stunTimer <= 0 && bot.rootTimer <= 0;
 
     // ⚡ REFLEKS: avcının Suya Bastırma çarpmasından yana sıçrayarak / dalarak kaç
@@ -5915,7 +5956,7 @@ export class GameSim {
       const react = Math.random() < lvl.react;
       if (bot.submerged) {
         // 🦈 Su altından avcının dibinde çık (Sürpriz Çıkış: %65 yavaşlatma) ya da tehlike geçince çık
-        const ambush = target && bestD < 64 && bot.diveTime >= 1.0;
+        const ambush = ambushOk && bestD < 64 && bot.diveTime >= 1.0;
         const nearestThreat = threats.reduce((m, t) => Math.min(m, dist(bot.x, bot.y, t.x, t.y)), Infinity);
         const covered = threats.every(t => !hasLineOfSight(map, t.x, t.y, bot.x, bot.y));
         const safe = bot.diveTime >= 1.2 && (nearestThreat > 430 || (covered && nearestThreat > 240) || (bot.inFog && nearestThreat > 190));
@@ -5988,7 +6029,7 @@ export class GameSim {
     // 🏃 HAREKET
     if (st.sidestep) return { mx: Math.cos(st.sidestep.a), my: Math.sin(st.sidestep.a) };
     // Su altında 1 sn dolduysa ve avcı yakınsa ona yanaş: sürpriz çıkış pususu
-    if (bot.submerged && target && bot.diveTime >= 0.9 && bestD < 170 && bot.breath > 14) {
+    if (bot.submerged && ambushOk && bot.diveTime >= 0.9 && bestD < 170 && bot.breath > 14) {
       const ta = angleBetween(bot.x, bot.y, target.x + (target.vx || 0) * 0.25, target.y + (target.vy || 0) * 0.25);
       bot.aim = ta;
       return { mx: Math.cos(ta), my: Math.sin(ta) };

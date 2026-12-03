@@ -3,7 +3,7 @@
 // Her istemci kendi aldığı paketlerden anın klibini keser ve saklar (en iyi birkaç an);
 // maç sonunda kurucunun seçtiği anı oynatır. Saf mantık: DOM / renderer yok → Node testlerinde çalışır.
 
-import { KillcamRecorder, KillcamPlayer } from './killcam.js?v=15.0';
+import { KillcamRecorder, KillcamPlayer } from './killcam.js?v=15.1';
 
 export const POTG = {
   keepMs: 16000, // tampon (seri batırmalar uzun sürebilir)
