@@ -3921,7 +3921,8 @@ try {
 
   // Sürüm notu
   const { CHANGELOG } = await import('../js/data.js');
-  check(CHANGELOG[0].ver === GAME_VERSION && CHANGELOG[0].notes.some(n => /GİRDAP GÖZÜ/.test(n)), '[GİRDAP] Yama notu en üstte olmalı');
+  check(CHANGELOG.find(c => c.ver === 'v15.0')?.notes.some(n => /GİRDAP GÖZÜ/.test(n)), '[GİRDAP] v15.0 yama notunda girdap olmalı');
+  check(CHANGELOG[0].ver === GAME_VERSION, '[SÜRÜM] En üstteki yama notu güncel sürüm olmalı');
 
   // 3D/2D çizim kancaları (WebGL testte çalışmaz: kaynakta bağlantıyı denetle)
   const r3src = fs.readFileSync(path.join(ROOT, 'js/render3d.js'), 'utf8');
