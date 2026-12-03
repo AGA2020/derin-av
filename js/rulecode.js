@@ -3,7 +3,7 @@
 // Karışık tabanlı (mixed radix) paket + 11 bit sağlama + karıştırma → Crockford base32, 8 karakter.
 // Saf mantık: DOM yok → Node testlerinde çalışır.
 
-import { SEA_MAPS, ROUND_EVENT_MAP } from './data.js?v=14.9';
+import { SEA_MAPS, ROUND_EVENT_MAP } from './data.js?v=15.0';
 
 const BOOL = [false, true];
 
@@ -15,7 +15,7 @@ export const RULE_FIELDS = [
   { key: 'roundDuration', vals: [45, 60, 85, 120, 180] },
   { key: 'hpMult', vals: [0.75, 1, 1.4] },
   { key: 'lives', vals: [1, 2, 3] },
-  { key: 'mapMode', vals: ['rotate', '0', '1', '2', '3', '4', '5', '6', '7'] },
+  { key: 'mapMode', vals: ['rotate', '0', '1', '2', '3', '4', '5', '6', '7', '8'] },
   { key: 'eventMode', vals: ['random', 'off', 'barut_yagmuru', 'seken_mermiler', 'gece_sisi', 'kasirga_hizi', 'derin_deniz', 'hazine_firtinasi', 'kraken_uyanisi', 'tsunami'] },
   { key: 'firearmMode', vals: ['long_cd', 'single'] },
   { key: 'botLevel', vals: ['easy', 'normal', 'hard'] },
@@ -30,6 +30,14 @@ export const RULE_FIELDS = [
 
 export const RULE_VERSION = 0; // 0..3
 const VERSIONS = 4;
+
+// 🌀 v15.0: 9. harita (Girdap Gözü, '8') için mapMode genişledi. Yer kalmadığından iki düzen var:
+//  · Eski düzen (v0): mapMode 0..7. Bu değerlere sığan ayarlar AYNI kodu üretmeye devam eder
+//    (eski kodlar, favoriler ve Discord'a yapıştırılmış kodlar bozulmaz).
+//  · Geniş düzen: n = LEGACY_PAYLOAD + paket. Eski istemci bunu "gelecek sürümün kodu" sayıp reddeder.
+const LEGACY_FIELDS = RULE_FIELDS.map(f => (f.key === 'mapMode' ? { ...f, vals: f.vals.slice(0, 9) } : f));
+const LEGACY_PAYLOAD = LEGACY_FIELDS.reduce((m, f) => m * f.vals.length, 1);
+const WIDE_PAYLOAD = RULE_FIELDS.reduce((m, f) => m * f.vals.length, 1);
 const CHK = 2048; // 11 bit sağlama
 const SPACE = 2 ** 40; // 32^8
 const MUL = 0x9e3779b1; // tek sayı → mod 2^40 tersinir
@@ -42,7 +50,7 @@ export const RULE_DEFAULTS = {
   skillTree: true, randomItems: false, forceTps: false, powerups: true, barrels: true, storm: true, rescue: true
 };
 
-const PAYLOAD_SPACE = RULE_FIELDS.reduce((m, f) => m * f.vals.length, 1) * VERSIONS;
+const PAYLOAD_SPACE = LEGACY_PAYLOAD * VERSIONS;
 
 // mod 2^40 çarpma (Number taşmasın diye 20 bitlik parçalarla)
 function mulMod40(a, b) {
@@ -82,12 +90,16 @@ function fieldIndex(f, v) {
 export function encodeRules(settings) {
   const s = { ...RULE_DEFAULTS, ...(settings || {}) };
   if (!settings?.eventMode && settings?.roundEvents === false) s.eventMode = 'off';
-  let n = RULE_VERSION;
-  for (const f of RULE_FIELDS) {
-    let i = fieldIndex(f, s[f.key]);
-    if (i < 0) i = fieldIndex(f, RULE_DEFAULTS[f.key]);
-    n = n * f.vals.length + i;
-  }
+  const idx = RULE_FIELDS.map(f => {
+    const i = fieldIndex(f, s[f.key]);
+    return i < 0 ? fieldIndex(f, RULE_DEFAULTS[f.key]) : i;
+  });
+  const legacy = LEGACY_FIELDS.every((f, k) => idx[k] < f.vals.length);
+  let n = legacy ? RULE_VERSION : 0;
+  RULE_FIELDS.forEach((f, k) => {
+    n = n * (legacy ? LEGACY_FIELDS[k] : f).vals.length + idx[k];
+  });
+  if (!legacy) n += LEGACY_PAYLOAD;
   let v = mulMod40(n * CHK + checksum(n), MUL);
   let out = '';
   for (let i = 0; i < 8; i++) {
@@ -118,10 +130,17 @@ export function decodeRules(text) {
   const x = mulMod40(v, MUL_INV);
   const chk = x % CHK;
   let n = Math.floor(x / CHK);
-  if (n >= PAYLOAD_SPACE || checksum(n) !== chk) return null;
+  if (checksum(n) !== chk) return null;
+  let fields = LEGACY_FIELDS;
+  if (n >= LEGACY_PAYLOAD && n < LEGACY_PAYLOAD + WIDE_PAYLOAD) {
+    fields = RULE_FIELDS; // 🌀 geniş düzen
+    n -= LEGACY_PAYLOAD;
+  } else if (n >= PAYLOAD_SPACE) {
+    return null;
+  }
   const patch = {};
-  for (let i = RULE_FIELDS.length - 1; i >= 0; i--) {
-    const f = RULE_FIELDS[i];
+  for (let i = fields.length - 1; i >= 0; i--) {
+    const f = fields[i];
     patch[f.key] = f.vals[n % f.vals.length];
     n = Math.floor(n / f.vals.length);
   }

@@ -132,7 +132,7 @@ check(indexHtml.includes(`>${GAME_VERSION}</button>`), `[SÜRÜM] index.html ver
 check(CHARACTERS.length === 6, `[VERİ] 6 çar bekleniyor, bulunan: ${CHARACTERS.length}`);
 check(HUNTER_ITEMS.length === 12 && PREY_ITEMS.length === 12 && FFA_ITEMS.length === 24, `[VERİ] İtem sayıları hatalı`);
 check(ROUND_EVENTS.length === 8, `[VERİ] 8 tur olayı bekleniyor, bulunan: ${ROUND_EVENTS.length}`);
-check(SEA_MAPS.length === 8, `[VERİ] 8 harita bekleniyor, bulunan: ${SEA_MAPS.length}`);
+check(SEA_MAPS.length === 9, `[VERİ] 9 harita bekleniyor, bulunan: ${SEA_MAPS.length}`);
 
 // Harita geometri denetimi: spawn, barrel, powerup, breakable kayaya veya kumsala gömülü mü?
 const geoSim = new GameSim();
@@ -564,7 +564,7 @@ for (const mode of ['2v2', '1v1']) {
     if (t === 0) check(used.size === 4, '[HARİTA DÖNGÜSÜ] 4 turluk maçta aynı harita tekrar etmemeli!');
   }
   const minSeen = Math.min(...seen);
-  check(minSeen > 120, `[HARİTA DÖNGÜSÜ] 300 maçta her harita 1-4. turlarda yeterince gelmeli (en az: ${minSeen}, dağılım: ${seen.join('/')})`);
+  check(minSeen > (300 * 4 / SEA_MAPS.length) * 0.8, `[HARİTA DÖNGÜSÜ] 300 maçta her harita 1-4. turlarda yeterince gelmeli (en az: ${minSeen}, dağılım: ${seen.join('/')})`);
   const fixed = new GameSim();
   fixed.addHuman('h1', 'AGA');
   fixed.updateSettings({ mapMode: '2' });
@@ -874,7 +874,7 @@ try {
 console.log('=== 5: Gecikmeli Ağda İstemci Tahmini (seq/ack replay) ===');
 try {
   // Host ↔ misafir arası ~190ms ping (tek yön 80ms + 0-30ms sıralı jitter), 144Hz istemci, 60Hz host, 28Hz snapshot.
-  const runLagScenario = (mapIdx, seed) => {
+  const runLagScenario = (mapIdx, seed, noWhirl = false) => {
     let s = seed >>> 0;
     const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
     const sim = new GameSim(() => {});
@@ -895,6 +895,8 @@ try {
       ch: CHARACTERS.find(c => c.id === me.charId) || CHARACTERS[0],
       lobby: false,
       breakables: st.breakables || [],
+      whirl: noWhirl ? null : (st.whirl || null),
+      sub: Boolean(me.submerged),
       fallbackMs: estimateMaxSpeed(me, st)
     });
     const input = (t) => t < 0.2 ? [0, 0] : t < 1.6 ? [1, 0] : t < 2.4 ? [0, 1] : t < 2.9 ? [0, 0] : t < 3.9 ? [-1, -1] : [0, 0];
@@ -976,12 +978,20 @@ try {
     return { rms: Math.sqrt(se / Math.max(1, n)), back, snapOk, frames: disp.length };
   };
 
-  for (const mapIdx of [0, 3]) {
+  // 🌀 8 = Girdap Gözü: tekne girdabın içinde başlar, tahmin girdap kuvvetini de aynı fonksiyonla hesaplamalı
+  const gIdx = SEA_MAPS.findIndex(m => m.id === 'girdap_gozu');
+  for (const mapIdx of [0, 3, gIdx]) {
     const r = runLagScenario(mapIdx, 7 + mapIdx);
     check(r.frames > 600, `[LAG] map${mapIdx}: tahmin hiç aktifleşmedi (${r.frames} kare)`);
     check(r.snapOk, `[LAG] map${mapIdx}: snapshot'ta seq/seqAge/ms/glide eksik`);
     check(r.rms < 6, `[LAG] map${mapIdx}: ~190ms pingde tahmin hatası çok yüksek (rms ${r.rms.toFixed(1)}px, sınır 6px)`);
     check(r.back < 2, `[LAG] map${mapIdx}: tuş basılıyken tekne geriye çekildi (${r.back.toFixed(1)}px rubber-band)`);
+  }
+
+  {
+    const withW = runLagScenario(gIdx, 7 + gIdx);
+    const noW = runLagScenario(gIdx, 7 + gIdx, true);
+    check(noW.rms > withW.rms * 2, `[LAG] Girdap kuvveti tahminde yoksa hata belirgin artmalı (girdaplı ${withW.rms.toFixed(1)}px, girdapsız ${noW.rms.toFixed(1)}px)`);
   }
 
   // Eski/sıra dışı input paketi yeni input'u ezmemeli
@@ -2231,7 +2241,7 @@ console.log('=== 15: Harita–Mod Kilidi ===');
 try {
   const idxOf = id => SEA_MAPS.findIndex(m => m.id === id);
   const raid3 = allowedMapIndices('raid', 3).map(i => SEA_MAPS[i].id);
-  check(JSON.stringify(raid3) === JSON.stringify(['korsan_enkazi', 'akinti_koyu', 'hayalet_sis', 'buzul_bogazi']), `[KİLİT] 3v3 Baskın havuzu yanlış (${raid3})`);
+  check(JSON.stringify(raid3) === JSON.stringify(['korsan_enkazi', 'akinti_koyu', 'hayalet_sis', 'buzul_bogazi', 'girdap_gozu']), `[KİLİT] 3v3 Baskın havuzu yanlış (${raid3})`);
   check(!allowedMapIndices('raid', 2).includes(idxOf('volkanik_resif')) && allowedMapIndices('raid', 2).length === SEA_MAPS.length - 1, '[KİLİT] 2v2 Baskında sadece Volkanik kapalı olmalı');
   for (const mode of ['2v2', '1v1', 'ffa', 'crown']) {
     for (const ts of [2, 3]) check(allowedMapIndices(mode, ts).length === SEA_MAPS.length, `[KİLİT] ${mode}/${ts} tüm haritalar açık olmalı`);
@@ -3718,6 +3728,208 @@ try {
   check(css.includes('body.bg3d-warming #screen-home .ocean-bg'), '[PERDE] Perde stili eksik');
 } catch (err) {
   failures.push(`[PERDE] Test çöktü: ${err.stack || err.message}`);
+}
+
+// ============================================================
+// 30. 🌀 GİRDAP GÖZÜ (v15.0)
+// ============================================================
+console.log('=== 30: Girdap Gözü ===');
+try {
+  const { WHIRL, whirlAccel, inWhirlEye, isMapModeValue } = await import('../js/data.js');
+  const gIdx = SEA_MAPS.findIndex(m => m.id === 'girdap_gozu');
+  const gMap = SEA_MAPS[gIdx];
+  const wp = gMap?.whirlpool;
+  check(gIdx === 8 && wp && wp.r > wp.eye && wp.eye > 40, '[GİRDAP] 9. harita girdap_gozu ve whirlpool tanımı olmalı');
+  for (const mode of ['2v2', '1v1', 'ffa', 'crown', 'raid']) {
+    for (const ts of [2, 3]) check(isMapAllowed(gMap, mode, ts), `[GİRDAP] ${mode}/${ts} modunda açık olmalı`);
+  }
+  check(isMapModeValue('8') && isMapModeValue('rotate') && !isMapModeValue('9') && !isMapModeValue('x'), '[GİRDAP] Harita ayarı doğrulaması 0..8 + rotate kabul etmeli');
+
+  // Saf kuvvet: dışarıda sıfır; dir=1 ekranda saat yönü (sağdaki noktada +y), dir=-1 ters; içe çekim; dalış azaltır
+  const full = { dir: 1, str: 1 };
+  const z = whirlAccel(wp, full, wp.x + wp.r + 5, wp.y);
+  check(z.ax === 0 && z.ay === 0, '[GİRDAP] Çekim alanı dışında kuvvet olmamalı');
+  check(whirlAccel(wp, { dir: 1, str: 0 }, wp.x + 150, wp.y).ax === 0, '[GİRDAP] Güç 0 iken kuvvet olmamalı');
+  const a1 = whirlAccel(wp, full, wp.x + 150, wp.y);
+  const a2 = whirlAccel(wp, { dir: -1, str: 1 }, wp.x + 150, wp.y);
+  check(a1.ay > 0 && a2.ay < 0 && Math.abs(a1.ay + a2.ay) < 1e-6, '[GİRDAP] Teğet yön dir ile dönmeli (dir=1 saat yönü)');
+  check(a1.ax < 0 && Math.abs(a1.ax - a2.ax) < 1e-6, '[GİRDAP] İçe çekim yönden bağımsız merkeze doğru olmalı');
+  const aSub = whirlAccel(wp, full, wp.x + 150, wp.y, true);
+  check(Math.abs(Math.hypot(aSub.ax, aSub.ay) / Math.hypot(a1.ax, a1.ay) - WHIRL.subMult) < 1e-6, '[GİRDAP] Dalan tekne WHIRL.subMult kadar etkilenmeli');
+  const aNear = whirlAccel(wp, full, wp.x + wp.eye + 10, wp.y);
+  check(Math.hypot(aNear.ax, aNear.ay) > Math.hypot(a1.ax, a1.ay), '[GİRDAP] Göze yaklaştıkça kuvvet artmalı');
+  check(inWhirlEye(wp, wp.x + wp.eye - 1, wp.y) && !inWhirlEye(wp, wp.x + wp.eye + 1, wp.y) && !inWhirlEye(null, 0, 0), '[GİRDAP] inWhirlEye sınırı');
+
+  const mkWhirlSim = (extra = {}) => {
+    const sim = new GameSim(() => {});
+    sim.addHuman('w1', 'Girdapçı');
+    sim.updateSettings({ mode: '1v1', mapMode: String(gIdx), randomItems: true, skillTree: false, eventMode: 'off', powerups: false, barrels: false, storm: false, ...extra });
+    sim.fillEmptyWithBots();
+    sim.startMatch();
+    for (let i = 0; i < 400 && sim.phase !== 'playing'; i++) sim.step(0.05);
+    const bot = sim.players.find(p => p.isBot);
+    bot.isBot = false; // sabit dursun
+    Object.assign(bot, { x: 1500, y: 940 });
+    const me = sim.players.find(p => p.id === 'w1');
+    return { sim, me, bot };
+  };
+
+  // Tur başı: sakin başlar, güçlenir; snapshot alanı; diğer haritada null
+  {
+    const { sim } = mkWhirlSim();
+    check(sim.currentMap.id === 'girdap_gozu' && sim.whirl && sim.whirl.dir === 1 && sim.whirl.phase === 'spin', '[GİRDAP] Tur girdap durumuyla başlamalı');
+    for (let i = 0; i < 50; i++) sim.step(0.05);
+    check(sim.whirl.str > 0.99, `[GİRDAP] Girdap ~2 sn içinde tam güce çıkmalı (str ${sim.whirl.str.toFixed(2)})`);
+    const ws = sim.getStateSnapshot().whirl;
+    check(ws && ws.dir === 1 && ws.ph === 'spin' && isNum(ws.t) && isNum(ws.str), '[GİRDAP] Snapshot whirl {dir, ph, t, str} taşımalı');
+    // Döngü: spin → calm → ters yönde spin
+    sim.whirl.t = 0.01;
+    sim.step(0.05);
+    check(sim.whirl.phase === 'calm' && Math.abs(sim.whirl.t - WHIRL.calm) < 0.1, '[GİRDAP] Dönme bitince durgunluğa geçmeli');
+    for (let i = 0; i < 60; i++) sim.step(0.05);
+    check(sim.whirl.str < 0.1, '[GİRDAP] Durgunlukta güç düşmeli');
+    for (let i = 0; i < Math.ceil(WHIRL.calm / 0.05); i++) sim.step(0.05);
+    check(sim.whirl.phase === 'spin' && sim.whirl.dir === -1, '[GİRDAP] Durgunluktan sonra ters yönde uyanmalı');
+    check(sim.feed.some(f => /ters yönde uyanıyor/.test(f.text)), '[GİRDAP] Uyanış uyarısı akışa düşmeli');
+    const other = new GameSim(() => {});
+    other.addHuman('o', 'O');
+    other.updateSettings({ mode: '1v1', mapMode: '0', eventMode: 'off' });
+    other.fillEmptyWithBots();
+    other.startMatch();
+    for (let i = 0; i < 400 && other.phase !== 'playing'; i++) other.step(0.05);
+    check(other.whirl === null && other.getStateSnapshot().whirl === null, '[GİRDAP] Diğer haritalarda girdap durumu null olmalı');
+  }
+
+  // Çekim: girdisiz tekne içeri sürüklenir ve döner; dalış etkiyi azaltır
+  {
+    const drift = (dive) => {
+      const { sim, me } = mkWhirlSim();
+      sim.whirl.str = 1;
+      Object.assign(me, { x: wp.x, y: wp.y + 230, vx: 0, vy: 0, aim: 0 });
+      if (dive) { sim.toggleDive(me.id); me.vx = 0; me.vy = 0; }
+      const a0 = Math.atan2(me.y - wp.y, me.x - wp.x);
+      for (let i = 0; i < 40; i++) { sim.setInput(me.id, { mx: 0, my: 0, aim: 0 }); sim.step(0.05); }
+      return { d: Math.hypot(me.x - wp.x, me.y - wp.y), turn: Math.atan2(me.y - wp.y, me.x - wp.x) - a0, sub: me.submerged };
+    };
+    const surf = drift(false);
+    const sub = drift(true);
+    check(surf.d < 215 && surf.turn > 0.15, `[GİRDAP] Girdisiz tekne içeri çekilip saat yönünde dönmeli (d ${surf.d.toFixed(0)}, açı ${surf.turn.toFixed(2)})`);
+    check(sub.sub && sub.turn < surf.turn * 0.75, `[GİRDAP] Dalan tekne daha az döndürülmeli (yüzey ${surf.turn.toFixed(2)}, dalış ${sub.turn.toFixed(2)})`);
+  }
+
+  // Göz hasarı: girdisiz kalan hasar alır, tam gaz kaçan kurtulur; uçan etkilenmez
+  {
+    const { sim, me } = mkWhirlSim();
+    sim.whirl.str = 1;
+    Object.assign(me, { x: wp.x + 5, y: wp.y, vx: 0, vy: 0 });
+    const pool0 = me.hp + me.breath;
+    for (let i = 0; i < 40; i++) { sim.setInput(me.id, { mx: 0, my: 0, aim: 0 }); sim.step(0.05); }
+    const lost = pool0 - me.hp - me.breath;
+    check(lost > WHIRL.eyeDps * 1.5 && lost < WHIRL.eyeDps * 2.5, `[GİRDAP] Gözde 2 sn ~${WHIRL.eyeDps * 2} hasar beklenir (${lost.toFixed(0)})`);
+    Object.assign(me, { x: wp.x + 5, y: wp.y, vx: 0, vy: 0 });
+    let t = 0;
+    while (inWhirlEye(wp, me.x, me.y) && t < 3) { sim.setInput(me.id, { mx: 1, my: 0, aim: 0 }); sim.step(0.05); t += 0.05; }
+    check(t < 1.2, `[GİRDAP] Tam gaz gözden 1.2 sn içinde çıkılabilmeli (${t.toFixed(2)} sn)`);
+    Object.assign(me, { x: wp.x, y: wp.y, vx: 0, vy: 0, flyTimer: 3 });
+    const fp = me.hp + me.breath;
+    for (let i = 0; i < 20; i++) sim.step(0.05);
+    check(me.hp + me.breath >= fp, '[GİRDAP] Uçan tekne gözde hasar almamalı');
+  }
+
+  // Kredi: son vuran rakip gözde batan oyuncunun batırmasını alır
+  {
+    const { sim, me, bot } = mkWhirlSim();
+    sim.whirl.str = 1;
+    Object.assign(me, { x: wp.x, y: wp.y, vx: 0, vy: 0, breath: 0, hp: 4 });
+    sim._applyDamage(me, 1, bot.id, 0, 0, 'Zıpkın Topu');
+    for (let i = 0; i < 30 && me.alive; i++) { sim.setInput(me.id, { mx: 0, my: 0, aim: 0 }); sim.step(0.05); }
+    check(!me.alive && me.deathRecap?.src === 'Girdap' && me.deathRecap?.killerId === bot.id, `[GİRDAP] Gözde batan, son vuran rakibe yazılmalı (${JSON.stringify(me.deathRecap)})`);
+    check((sim.matchStats[bot.id]?.sinks || 0) === 1, '[GİRDAP] Batırma istatistiği rakibe yazılmalı');
+    const m = sim.moments.find(mm => mm.pid === bot.id);
+    check(m && /GİRDABA İTTİ/.test(m.title), `[GİRDAP] Maçın Anı başlığı GİRDABA İTTİ olmalı (${m?.title})`);
+  }
+  {
+    // Kredi süresi geçtiyse kimseye yazılmaz
+    const { sim, me, bot } = mkWhirlSim();
+    sim.whirl.str = 1;
+    sim._applyDamage(me, 1, bot.id, 0, 0, 'Zıpkın Topu');
+    me.lastFoeHit.t -= WHIRL.creditSec + 1;
+    Object.assign(me, { x: wp.x, y: wp.y, vx: 0, vy: 0, breath: 0, hp: 4 });
+    for (let i = 0; i < 30 && me.alive; i++) { sim.setInput(me.id, { mx: 0, my: 0, aim: 0 }); sim.step(0.05); }
+    check(!me.alive && me.deathRecap?.killerId === null, '[GİRDAP] Eski vuruş kredisi gözde batmaya yazılmamalı');
+  }
+
+  // Büyük Hazine gözdeyken girdap durgunlaşır ve döngü durur; fıçı gözde fitillenir
+  {
+    const { sim } = mkWhirlSim();
+    sim.whirl.str = 1;
+    sim.megaChest = { x: wp.x, y: wp.y, r: 74, progress: 0, duration: 2.5, team: null, contested: false };
+    sim.megaChestSpawned = true;
+    const t0 = sim.whirl.t;
+    for (let i = 0; i < 40; i++) sim.step(0.05);
+    check(sim.whirl.str < 0.01 && Math.abs(sim.whirl.t - t0) < 1e-9, `[GİRDAP] Hazine gözdeyken girdap durgun ve döngü durmalı (str ${sim.whirl.str.toFixed(2)})`);
+    check(sim.feed.some(f => /Büyük Hazine gözde/.test(f.text)), '[GİRDAP] Durgunluk sebebi akışa yazılmalı');
+    sim.megaChest = null;
+    for (let i = 0; i < 40; i++) sim.step(0.05);
+    check(sim.whirl.str > 0.99, '[GİRDAP] Hazine alınınca girdap yeniden güçlenmeli');
+  }
+  {
+    const { sim } = mkWhirlSim({ barrels: true });
+    sim.whirl.str = 1;
+    sim.barrels = [{ id: 9001, x: wp.x + 20, y: wp.y, vx: 0, vy: 0, r: 22, fuse: 0, lastTouchId: null, lastTouchTeam: null }];
+    sim.barrelSpawnTimer = 999;
+    sim.step(0.05);
+    check(sim.barrels.length === 1 && sim.barrels[0].fuse > 0, '[GİRDAP] Göze düşen fıçının fitili yanmalı');
+    for (let i = 0; i < 20; i++) sim.step(0.05);
+    check(!sim.barrels.some(b => b.id === 9001), '[GİRDAP] Fitillenen fıçı patlamalı');
+  }
+
+  // Altın Taç girdabın gözüne konmaz
+  {
+    const { sim } = mkWhirlSim({ mode: 'crown' });
+    check(sim.crown && !inWhirlEye(wp, sim.crown.x, sim.crown.y, 30), `[GİRDAP] Taç gözün dışına konmalı (${sim.crown?.x},${sim.crown?.y})`);
+  }
+  // Düzeltme: kenar kayası yanında düşen taç kayaya sıkışmaz (Korsan Limanı (520,105) r38)
+  {
+    const lIdx = SEA_MAPS.findIndex(m => m.id === 'korsan_limani');
+    const cs = new GameSim(() => {});
+    cs.addHuman('c1', 'Taçlı');
+    cs.updateSettings({ mode: 'crown', mapMode: String(lIdx), eventMode: 'off', randomItems: true, skillTree: false });
+    cs.fillEmptyWithBots();
+    cs.startMatch();
+    for (let i = 0; i < 400 && cs.phase !== 'playing'; i++) cs.step(0.05);
+    const holder = cs.players.find(p => p.id === 'c1');
+    cs.crown.holderId = holder.id;
+    Object.assign(holder, { x: 502, y: 55, breath: 0, hp: 1 });
+    cs._applyDamage(holder, 50, null, 0, 0, 'Test');
+    check(!cs.crown.holderId && !cs._hitsObstacle(cs.crown.x, cs.crown.y, 10, cs.currentMap), `[GİRDAP] Kenar kayası yanında düşen taç açık suda olmalı (${cs.crown.x.toFixed(0)},${cs.crown.y.toFixed(0)})`);
+  }
+
+  // Kural kodu: eski kodlar aynı (v14.9 ile üretilmiş), 9. harita gidip gelir
+  check(encodeRules({}) === 'DA-V085-4FRY' && encodeRules({ mapMode: '7', mode: 'raid', teamSize: 3 }) === 'DA-DXMJ-NT3J' && encodeRules({ mapMode: '0', eventMode: 'tsunami', botLevel: 'hard' }) === 'DA-4BTE-GKT9', '[GİRDAP] Eski kural kodları değişmemeli');
+  check(decodeRules('DA-DXMJ-NT3J')?.mapMode === '7', '[GİRDAP] Eski kod eskisi gibi çözülmeli');
+  const c8 = encodeRules({ mapMode: '8', mode: 'crown', lives: 3 });
+  const d8 = decodeRules(c8);
+  check(d8 && d8.mapMode === '8' && d8.mode === 'crown' && d8.lives === 3, `[GİRDAP] 9. harita kural kodunda gidip gelmeli (${c8})`);
+  check(/Girdap Gözü/.test(rulesSummary({ mapMode: '8' })), '[GİRDAP] Kural özeti haritanın adını yazmalı');
+
+  // Dünya haritası, kroki, özellikler
+  const wm = await import('../js/worldmap.js');
+  const kro = wm.krokiSvg(gMap);
+  check((kro.match(/<path d="M[^"]*Q/g) || []).length >= 3 && kro.includes('#2dd4bf'), '[GİRDAP] Krokide girdap (sarmal kollar + göz) çizilmeli');
+  check(wm.mapFeatures(gMap).some(f => f.startsWith('🌀')), '[GİRDAP] Özellik listesinde girdap olmalı');
+
+  // Sürüm notu
+  const { CHANGELOG } = await import('../js/data.js');
+  check(CHANGELOG[0].ver === GAME_VERSION && CHANGELOG[0].notes.some(n => /GİRDAP GÖZÜ/.test(n)), '[GİRDAP] Yama notu en üstte olmalı');
+
+  // 3D/2D çizim kancaları (WebGL testte çalışmaz: kaynakta bağlantıyı denetle)
+  const r3src = fs.readFileSync(path.join(ROOT, 'js/render3d.js'), 'utf8');
+  check(r3src.includes('if (map.whirlpool) this._buildWhirl(map.whirlpool);') && r3src.includes('this._syncWhirl(state.whirl, dt)') && /girdap_gozu: \{/.test(r3src), '[GİRDAP] 3D sahne girdabı kurmalı, güncellemeli ve paleti olmalı');
+  const r2src = fs.readFileSync(path.join(ROOT, 'js/render.js'), 'utf8');
+  check(r2src.includes('this._drawWhirl(ctx, map, state.whirl, dt);'), '[GİRDAP] 2D çizim girdabı çizmeli');
+} catch (err) {
+  failures.push(`[GİRDAP] Test çöktü: ${err.stack || err.message}`);
 }
 
 console.log('\n========================================');

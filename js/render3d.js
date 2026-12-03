@@ -7,8 +7,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=14.9';
-import { hasLineOfSight } from './sim.js?v=14.9';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT, WHIRL } from './data.js?v=15.0';
+import { hasLineOfSight } from './sim.js?v=15.0';
 
 // 🎥 Gerçek 3D (TPS) kamera mesafe modları
 // 💰 Sandık Baskını takım renkleri (lobideki Takım A ALTIN / Takım B TURKUAZ ile aynı)
@@ -375,6 +375,100 @@ function createOceanNormalTexture() {
   return tex;
 }
 
+// 🌀 Girdap sarmalı: şeffaf zeminde içe kıvrılan köpük kolları (ortası boş — göz ayrı çizilir)
+function createWhirlTexture(arms = 5, inner = 0.2) {
+  const s = 512;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d');
+  const h = s / 2;
+  ctx.lineCap = 'round';
+  for (let a = 0; a < arms; a++) {
+    const base = (a / arms) * Math.PI * 2;
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.beginPath();
+      for (let i = 0; i <= 80; i++) {
+        const t = i / 80; // 0 = dış, 1 = iç
+        const r = h * (0.98 - t * (0.98 - inner));
+        const ang = base + t * 2.6 + pass * 0.12;
+        const x = h + Math.cos(ang) * r;
+        const y = h + Math.sin(ang) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = pass === 0 ? 'rgba(204, 251, 241, 0.55)' : 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = pass === 0 ? 13 : 5;
+      ctx.stroke();
+    }
+  }
+  // Kenarlara doğru sön (dış halka yumuşak), göze doğru koyulaş
+  ctx.globalCompositeOperation = 'destination-in';
+  const g = ctx.createRadialGradient(h, h, h * inner, h, h, h);
+  g.addColorStop(0, 'rgba(0,0,0,1)');
+  g.addColorStop(0.6, 'rgba(0,0,0,0.85)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 🌀 Girdap çukuru: ortası koyu, dışa doğru şeffaflaşan kase gölgesi
+function createWhirlBowlTexture() {
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, 'rgba(1, 14, 18, 0.95)');
+  g.addColorStop(0.22, 'rgba(2, 30, 34, 0.8)');
+  g.addColorStop(0.55, 'rgba(4, 52, 56, 0.38)');
+  g.addColorStop(1, 'rgba(4, 52, 56, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// 🌀 Girdabın gözü: ortası dipsiz karanlık, kenara doğru koyu turkuaz (düz siyah disk gibi durmasın)
+function createWhirlEyeTexture() {
+  const s = 256;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, 'rgba(0, 4, 6, 1)');
+  g.addColorStop(0.45, 'rgba(2, 18, 22, 0.97)');
+  g.addColorStop(0.8, 'rgba(6, 60, 62, 0.85)');
+  g.addColorStop(1, 'rgba(20, 110, 105, 0.55)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+  // İçe kıvrılan ince köpük çizgileri (dönüşle birlikte okunur)
+  ctx.strokeStyle = 'rgba(153, 246, 228, 0.25)';
+  ctx.lineWidth = 3;
+  for (let a = 0; a < 4; a++) {
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40;
+      const r = 124 * (1 - t * 0.85);
+      const ang = (a / 4) * Math.PI * 2 + t * 3.2;
+      const x = 128 + Math.cos(ang) * r;
+      const y = 128 + Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createSoftMistTexture() {
   const s = 256;
   const c = document.createElement('canvas');
@@ -728,6 +822,11 @@ const MAP_PALETTES = {
     deep: '#051a33', shallow: '#0f5c8a', sky: '#0ea5e9', bg: '#05152b', lagoon: '#38bdf8',
     sunDir: [0.35, 0.72, -0.4], fogDens: 0.00024, skyTop: '#041024', skyHorizon: '#22d3ee', caustics: 0.78
   },
+  girdap_gozu: {
+    sunCol: '#d5fbf3', sunInt: 2.2, hemiSky: '#99f6e4', hemiGround: '#06302f',
+    deep: '#042a2e', shallow: '#0f766e', sky: '#2f8f8a', bg: '#062226', lagoon: '#2dd4bf',
+    sunDir: [0.5, 0.66, 0.35], fogDens: 0.0003, skyTop: '#07242a', skyHorizon: '#3fb6a8', caustics: 0.55
+  },
   korsan_limani: {
     sunCol: '#ffd89b', sunInt: 2.55, hemiSky: '#fde68a', hemiGround: '#1e3a5f',
     deep: '#0a263b', shallow: '#155e75', sky: '#fb923c', bg: '#13283d', lagoon: '#22d3ee',
@@ -945,6 +1044,7 @@ export class SeaRenderer3D {
     this.fogGroups = [];
     this.ambientSprites = [];
     this.lighthouseRig = null;
+    this.whirlRig = null; // 🌀
 
     // Entity pools
     this.playerRigs = new Map();
@@ -1058,9 +1158,9 @@ export class SeaRenderer3D {
       ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
       ['palm', './vendor/models/pirate/palm.glb'],
       ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
-      ['chest', './vendor/models/pirate/chest.glb?v=14.9'],
-      ['barrel', './vendor/models/pirate/barrel.glb?v=14.9'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=14.9'],
+      ['chest', './vendor/models/pirate/chest.glb?v=15.0'],
+      ['barrel', './vendor/models/pirate/barrel.glb?v=15.0'],
+      ['barricade', './vendor/models/pirate/crate.glb?v=15.0'],
       ['dock', './vendor/models/pirate/dock.glb'],
       ['buoy', './vendor/models/watercraft/buoy.glb']
     ];
@@ -1460,6 +1560,7 @@ export class SeaRenderer3D {
     this.deepShadow = null;
     this.beachSurfMesh = null;
     this.lighthouseRig = null;
+    this.whirlRig = null; // 🌀
 
     const pal = MAP_PALETTES[map.id] || MAP_PALETTES.korsan_enkazi;
     this._baseSunInt = pal.sunInt;
@@ -1891,6 +1992,9 @@ export class SeaRenderer3D {
       this.mapGroup.add(plane);
       this.currentPlanes.push({ tex, speed: 0.72 });
     }
+
+    // 4b. 🌀 Girdap Gözü: kase gölgesi + iki dönen sarmal katman + koyu göz + köpük kenarı + dönen enkaz
+    if (map.whirlpool) this._buildWhirl(map.whirlpool);
 
     // 5. Feathered Soft Sea Mist Clouds (NO MORE HARD GREY BALLOONS!)
     for (const fg of map.fogs || []) {
@@ -4217,6 +4321,7 @@ export class SeaRenderer3D {
     if (this.lighthouseRig && state.lighthouse) {
       this.lighthouseRig.beamGroup.rotation.y = -state.lighthouse.angle;
     }
+    if (this.whirlRig) this._syncWhirl(state.whirl, dt);
 
     const players = state.players || [];
     const me = players.find(p => p.id === myId) || players[0];
@@ -5996,6 +6101,7 @@ export class SeaRenderer3D {
       const sc = 1 + Math.sin(this.time * 1.9 + sr.phase) * 0.05;
       sr.mesh.scale.set(sc, sc, 1);
     }
+    if (this.whirlRig) this._syncWhirl(null, dt); // 🌀 tanıtım uçuşunda tam güçte döner
     for (const sp of this.ambientSprites) {
       if (sp.kind === 'fish') {
         const ang = this.time * sp.spd + sp.phase;
@@ -6056,6 +6162,7 @@ export class SeaRenderer3D {
       for (const g of (Array.isArray(map.geysers) ? map.geysers : [])) best = Math.min(best, Math.hypot(x - g.x, y - g.y) - (g.r || 50));
       for (const ice of (Array.isArray(map.iceSheets) ? map.iceSheets : [])) best = Math.min(best, Math.hypot(x - ice.x, y - ice.y) - (ice.r || 80));
       if (map.lighthouse) best = Math.min(best, Math.hypot(x - map.lighthouse.x, y - map.lighthouse.y) - 70);
+      if (map.whirlpool) best = Math.min(best, Math.hypot(x - map.whirlpool.x, y - map.whirlpool.y) - map.whirlpool.r * 0.7);
       return best;
     };
     // Yeterince açık (sal + kamera yolu) noktalar içinde haritanın ortasına en yakını seçilir —
@@ -6375,6 +6482,105 @@ export class SeaRenderer3D {
     // Paylaşılan kamera oyun sahnesine kaydırmasız dönsün
     this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+  }
+
+  // ============================================================
+  // 🌀 GİRDAP GÖZÜ
+  // ============================================================
+  _buildWhirl(wp) {
+    if (!this._whirlTex) {
+      this._whirlTex = { outer: createWhirlTexture(5, 0.2), inner: createWhirlTexture(3, 0.35), bowl: createWhirlBowlTexture(), eye: createWhirlEyeTexture() };
+    }
+    const group = new THREE.Group();
+    group.position.set(wp.x, 0, wp.y);
+    const flat = (r, tex, y, opacity, blending = THREE.NormalBlending) => {
+      const geo = new THREE.CircleGeometry(r, 64);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity, depthWrite: false, blending });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.y = y;
+      return m;
+    };
+    // Kase gölgesi: tüm çekim alanını hafifçe koyultur (girdabın sınırı okunur)
+    const bowl = flat(wp.r * 1.05, this._whirlTex.bowl, 1.5, 0.85);
+    group.add(bowl);
+    // Dış ve iç sarmallar ayrı gruplarda döner (iç daha hızlı → girdap hissi)
+    const outerSpin = new THREE.Group();
+    const outer = flat(wp.r, this._whirlTex.outer, 2.0, 0.6);
+    outerSpin.add(outer);
+    group.add(outerSpin);
+    const innerSpin = new THREE.Group();
+    const inner = flat(wp.r * 0.55, this._whirlTex.inner, 2.25, 0.7);
+    innerSpin.add(inner);
+    group.add(innerSpin);
+    // Göz: koyu çukur + parlayan köpük kenarı
+    const eyeGeo = new THREE.CircleGeometry(wp.eye, 40);
+    eyeGeo.rotateX(-Math.PI / 2);
+    const eye = new THREE.Mesh(eyeGeo, new THREE.MeshBasicMaterial({ map: this._whirlTex.eye, transparent: true, opacity: 0.88, depthWrite: false }));
+    eye.position.y = 2.4;
+    innerSpin.add(eye); // gözdeki çizgiler iç sarmalla döner
+    const rimGeo = new THREE.RingGeometry(wp.eye - 2, wp.eye + 5, 48);
+    rimGeo.rotateX(-Math.PI / 2);
+    const rim = new THREE.Mesh(rimGeo, new THREE.MeshBasicMaterial({ color: '#ccfbf1', transparent: true, opacity: 0.75, depthWrite: false }));
+    rim.position.y = 2.6;
+    group.add(rim);
+    // Sınır halkası (çekim alanının kenarı): ince kesik çizgi hissi için düşük opaklık
+    const edgeGeo = new THREE.RingGeometry(wp.r - 2, wp.r + 2, 96);
+    edgeGeo.rotateX(-Math.PI / 2);
+    const edge = new THREE.Mesh(edgeGeo, new THREE.MeshBasicMaterial({ color: '#5eead4', transparent: true, opacity: 0.18, depthWrite: false }));
+    edge.position.y = 1.9;
+    group.add(edge);
+    // Dönen enkaz: tahta parçaları farklı yarıçaplarda yörüngede
+    const debris = [];
+    const woodMat = new THREE.MeshStandardMaterial({ color: '#7c4a21', roughness: 0.85 });
+    for (let i = 0; i < 8; i++) {
+      const plank = new THREE.Mesh(this._sharedGeo.box, woodMat);
+      plank.scale.set(20 + (i % 3) * 6, 3, 6 + (i % 2) * 3);
+      const r = wp.eye + 30 + ((i * 53) % Math.max(60, wp.r - wp.eye - 60));
+      debris.push({ mesh: plank, r, ang: (i / 8) * Math.PI * 2 + i * 0.4, bob: i * 1.7 });
+      group.add(plank);
+    }
+    this.mapGroup.add(group);
+    this.whirlRig = { wp, group, outerSpin, innerSpin, outer, inner, bowl, eye, rim, edge, debris, str: 1, dir: 1 };
+  }
+
+  // ws: snapshot'taki { dir, ph, t, str } (yoksa — tanıtım uçuşu — tam güçte saat yönü)
+  _syncWhirl(ws, dt) {
+    const rig = this.whirlRig;
+    const target = ws ? Math.max(0, Math.min(1, ws.str || 0)) : 1;
+    // Snapshot ~30 Hz: görsel güç yumuşak izler
+    rig.str += (target - rig.str) * Math.min(1, dt * 6);
+    const dir = ws && ws.dir < 0 ? -1 : 1;
+    if (dir !== rig.dir) {
+      rig.dir = dir;
+      // Sarmal kolları ters yönde dönerken de doğru görünsün: aynala
+      rig.outer.scale.x = dir;
+      rig.inner.scale.x = dir;
+    }
+    const str = rig.str;
+    // spin: oyun açısıyla dönüş hızı (+ = ekranda saat yönü, oyun y aşağı).
+    // Ekranda saat yönü = dünya Y ekseninde negatif dönüş.
+    const spin = dir * (0.15 + 0.85 * str);
+    rig.outerSpin.rotation.y -= spin * 0.55 * dt;
+    rig.innerSpin.rotation.y -= spin * 1.35 * dt;
+    rig.outer.material.opacity = 0.12 + 0.55 * str;
+    rig.inner.material.opacity = 0.1 + 0.65 * str;
+    rig.bowl.material.opacity = 0.25 + 0.6 * str;
+    rig.eye.material.opacity = 0.2 + 0.72 * str;
+    // Durgunluğun sonunda (yeniden uyanış uyarısı) kenar halkaları nabız gibi atar
+    const warn = ws && ws.ph === 'calm' && ws.t <= WHIRL.warn;
+    const pulse = warn ? 0.5 + 0.5 * Math.sin(this.time * 14) : 0;
+    rig.rim.material.opacity = 0.12 + 0.36 * str + pulse * 0.45;
+    rig.rim.material.color.set(warn ? '#fde68a' : '#ccfbf1');
+    rig.edge.material.opacity = 0.08 + 0.12 * str + pulse * 0.35;
+    const rs = 1 + Math.sin(this.time * 3.2) * 0.03 * str;
+    rig.rim.scale.set(rs, 1, rs);
+    for (const d of rig.debris) {
+      // Yakındaki enkaz daha hızlı döner
+      d.ang += spin * (rig.wp.r / d.r) * 0.32 * dt;
+      d.mesh.position.set(Math.cos(d.ang) * d.r, 2.5 + Math.sin(this.time * 2 + d.bob) * 1.2, Math.sin(d.ang) * d.r);
+      d.mesh.rotation.y = -d.ang - Math.PI / 2; // uzun kenar yörüngeye teğet
+    }
   }
 
   _syncCrown(crown) {
@@ -7175,6 +7381,17 @@ export class SeaRenderer3D {
           ctx.fillRect(ln.x * sx, ln.y * sy, ln.w * sx, ln.h * sy);
         }
       }
+    }
+    if (map.whirlpool) {
+      // 🌀 Girdap: çekim alanı + göz (güç ve yön snapshot'tan)
+      const wp = map.whirlpool;
+      const str = state.whirl ? state.whirl.str : 1;
+      ctx.fillStyle = `rgba(45, 212, 191, ${0.08 + 0.14 * str})`;
+      ctx.beginPath(); ctx.arc(wp.x * sx, wp.y * sy, wp.r * sx, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(2, 20, 23, ${0.4 + 0.5 * str})`;
+      ctx.strokeStyle = state.whirl && state.whirl.ph === 'calm' && state.whirl.t <= WHIRL.warn ? '#fde68a' : '#5eead4';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(wp.x * sx, wp.y * sy, Math.max(3, wp.eye * sx), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
     ctx.fillStyle = '#475569';
     for (const obs of map.rocks || []) {
