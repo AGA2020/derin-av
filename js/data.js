@@ -1905,6 +1905,14 @@ export function getComboPartners(itemId) {
   return res;
 }
 
+// 🌬️ Bora yönleri (Fırtına Boğazı): esiş yönü ve arayüz etiketi
+export const GALE_DIRS = [
+  { dir: 'E', dx: 1, dy: 0, label: 'BATIDAN ESİYOR ➡️' },
+  { dir: 'W', dx: -1, dy: 0, label: 'DOĞUDAN ESİYOR ⬅️' },
+  { dir: 'S', dx: 0, dy: 1, label: 'KUZEYDEN ESİYOR ⬇️' },
+  { dir: 'N', dx: 0, dy: -1, label: 'GÜNEYDEN ESİYOR ⬆️' }
+];
+
 // 3 DÖNÜŞÜMLÜ DENİZ HARİTASI (Turbo Deniz Akıntıları & Power-up noktaları)
 export const SEA_MAPS = [
   {
@@ -1912,9 +1920,11 @@ export const SEA_MAPS = [
     name: 'Fırtına Boğazı',
     icon: '⛈️',
     accent: '#38bdf8',
-    subtitle: 'Merkezde batık gemi, iki yanda hızlı deniz akıntıları ve sis cepleri',
+    subtitle: 'Bora rüzgârı su üstündeki tekneleri sürükler, şimşek açıktakileri çarpar — dal ve korun!',
     excludeModes: ['raid@3'],
     lockNote: '3v3 Baskında sağ taraf (B) belirgin avantajlı',
+    // 🌬️ Bora: her `every` sn'de `warn` sn uyarı → `blow` sn rüzgâr (su üstü ivme `push` px/s²) + `strikes` şimşek
+    gale: { first: 9, every: 13, warn: 2.4, blow: 5, push: 600, strikes: 3, strikeR: 64, strikeWarn: 1.1, dmg: 30 },
     theme: { deep: '#051624', mid: '#09273d', foam: 'rgba(165, 228, 255, 0.14)' },
     hunterSpawns: [
       { x: 150, y: 380 },
@@ -1979,8 +1989,7 @@ export const SEA_MAPS = [
     name: 'Korsan Enkazı',
     icon: '🗼',
     accent: '#fbbf24',
-    subtitle: 'Parçalanmış gemi gövdeleri, dönen deniz feneri ve dikey kaçış akıntıları',
-    lighthouse: { x: 800, y: 500, range: 580, halfAngle: 0.24, speed: 0.56 },
+    subtitle: 'Çürük enkaz gövdeleri kırılır, ortalarındaki ganimet düşer — ama siperin de gider!',
     theme: { deep: '#061922', mid: '#0c2f3b', foam: 'rgba(145, 240, 220, 0.13)' },
     hunterSpawns: [
       { x: 165, y: 220 },
@@ -2001,8 +2010,6 @@ export const SEA_MAPS = [
       { x: 800, y: 910 }
     ],
     rocks: [
-      { type: 'ship', x: 430, y: 330, w: 170, h: 72, label: 'ENKAZ' },
-      { type: 'ship', x: 1000, y: 598, w: 170, h: 72, label: 'ENKAZ' },
       { type: 'ship', x: 755, y: 170, w: 90, h: 175, label: 'GÜVERTE' },
       { type: 'ship', x: 755, y: 655, w: 90, h: 175, label: 'GÜVERTE' },
       { type: 'rock', x: 350, y: 670, r: 52 },
@@ -2028,6 +2035,15 @@ export const SEA_MAPS = [
       { x: 940, y: 360 },
       { x: 480, y: 500 },
       { x: 1120, y: 500 }
+    ],
+    // ⚓ Çürük enkaz gövdeleri: 3'er kırılır parça; ortadaki (loot) kırılınca güç kutusu düşürür
+    breakables: [
+      { x: 458, y: 366, r: 31, wreck: true },
+      { x: 515, y: 366, r: 31, wreck: true, loot: true },
+      { x: 572, y: 366, r: 31, wreck: true },
+      { x: 1028, y: 634, r: 31, wreck: true },
+      { x: 1085, y: 634, r: 31, wreck: true, loot: true },
+      { x: 1142, y: 634, r: 31, wreck: true }
     ]
   },
   {
@@ -2035,7 +2051,9 @@ export const SEA_MAPS = [
     name: 'Akıntı Koyu',
     icon: '🌊',
     accent: '#22d3ee',
-    subtitle: 'Açık deniz kovalamacası ve üç süper hızlı turbo deniz akıntısı!',
+    subtitle: 'Gelgit her ~28 sn\'de akıntıları ters çevirir — kaçış yolun bir anda tuzağa döner!',
+    // 🌗 Gelgit: ilk dönüş `first` sn'de, sonra her `every` sn'de; dönmeden `warn` sn önce uyarı
+    tide: { first: 28, every: 28, warn: 3 },
     theme: { deep: '#041226', mid: '#0a2246', foam: 'rgba(160, 210, 255, 0.15)' },
     hunterSpawns: [
       { x: 170, y: 420 },
@@ -2236,8 +2254,10 @@ export const SEA_MAPS = [
     name: 'Hayalet Sis Denizi',
     icon: '🌫️',
     accent: '#a78bfa',
-    subtitle: 'Dev sis labirenti ve dönen deniz feneri — gizlilik, sonar ve pusu cenneti!',
+    subtitle: 'Yavaşça sürüklenen hayalet sis ve dönen deniz feneri — saklandığın yer yerinde durmaz!',
     lighthouse: { x: 800, y: 500, range: 600, halfAngle: 0.24, speed: 0.62 },
+    // 🌫️ Sis bulutları taban konumları etrafında `amp` px genlikle, ~2π/speed sn'lik turlarla sürüklenir
+    fogDrift: { amp: 85, speed: 0.17 },
     theme: { deep: '#041414', mid: '#092929', foam: 'rgba(130, 245, 225, 0.13)' },
     hunterSpawns: [
       { x: 150, y: 340 },

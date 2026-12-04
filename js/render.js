@@ -290,7 +290,7 @@ export class SeaRenderer {
     this._drawBeach(ctx, map);
     this._drawLands(ctx, map);
     this._drawIceSheets(ctx, map);
-    this._drawCurrents(ctx, map);
+    this._drawCurrents(ctx, map, state.tide?.sign === -1 ? -1 : 1);
     this._drawAmbientFish2D(ctx, map);
     if (state.phase === 'lobby') this._drawLobbyArena(ctx, state);
     this._drawWakes(ctx);
@@ -315,7 +315,7 @@ export class SeaRenderer {
     this._drawProjectiles(ctx, state.projectiles || [], dt, Boolean(state.__interp));
     this._drawMeleeSwings(ctx, state.meleeSwings || []);
     this._drawZones(ctx, state.zones || []);
-    this._drawFogs(ctx, map, me);
+    this._drawFogs(ctx, map, me, state.fogs);
     this._drawLighthouse(ctx, state.lighthouse);
     this._drawStorm(ctx, state.storm);
     this._drawBubbles(ctx, me);
@@ -697,9 +697,10 @@ export class SeaRenderer {
     }
   }
 
-  _drawCurrents(ctx, map) {
+  _drawCurrents(ctx, map, tideSign = 1) {
     const t = this.time;
-    for (const cur of map.currents || []) {
+    for (const base of map.currents || []) {
+      const cur = tideSign < 0 ? { ...base, dirX: -base.dirX, dirY: -base.dirY } : base;
       ctx.save();
       // Rounded glowing sea stream channel
       ctx.beginPath();
@@ -800,6 +801,13 @@ export class SeaRenderer {
         ctx.fill();
         ctx.strokeStyle = `rgba(255, 240, 150, ${pu.alpha * 0.85})`;
         ctx.lineWidth = 3;
+      } else if (pu.kind === 'lightning') {
+        ctx.fillStyle = `rgba(254, 249, 195, ${pu.alpha * 0.5})`;
+        ctx.beginPath();
+        ctx.arc(pu.x, pu.y, pu.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(253, 224, 71, ${pu.alpha * 0.95})`;
+        ctx.lineWidth = 3.5;
       } else if (pu.kind === 'muzzle') {
         ctx.fillStyle = `rgba(255, 232, 120, ${pu.alpha * 0.65})`;
         ctx.beginPath();
@@ -1033,6 +1041,26 @@ export class SeaRenderer {
         ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+      } else if (z.kind === 'lightning_warn') {
+        const prog = 1 - Math.max(0, z.life / (z.maxLife || 1.1));
+        ctx.save();
+        ctx.translate(z.x, z.y);
+        ctx.fillStyle = `rgba(253, 224, 71, ${0.12 + prog * 0.26})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, z.r * prog), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, z.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '18px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚡', 0, 0);
+        ctx.restore();
       } else if (z.kind === 'geyser_warn') {
         const prog = 1 - Math.max(0, z.life / (z.maxLife || 1.6));
         ctx.save();
@@ -1076,9 +1104,9 @@ export class SeaRenderer {
     }
   }
 
-  _drawFogs(ctx, map, me) {
+  _drawFogs(ctx, map, me, liveFogs = null) {
     const myPos = me ? (this.smoothPos.get(me.id) || me) : null;
-    for (const f of map.fogs) {
+    for (const f of (Array.isArray(liveFogs) ? liveFogs : map.fogs)) {
       const meInside = myPos && dist(myPos.x, myPos.y, f.x, f.y) <= f.r;
       const alpha = meInside ? 0.22 : 0.48;
       const driftX = Math.sin(this.time * 0.6 + f.x) * 6;
@@ -2156,8 +2184,8 @@ export class SeaRenderer {
       ctx.stroke();
 
       // Octagonal wooden sea barricade OR glowing crystalline iceberg!
-      ctx.fillStyle = br.ice ? '#7dd3fc' : '#78350f';
-      ctx.strokeStyle = br.ice ? '#f0f9ff' : '#fde68a';
+      ctx.fillStyle = br.ice ? '#7dd3fc' : br.wreck ? '#4a2e14' : '#78350f';
+      ctx.strokeStyle = br.ice ? '#f0f9ff' : br.loot ? '#fbbf24' : '#fde68a';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {

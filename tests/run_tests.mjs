@@ -77,7 +77,7 @@ import { shouldSpectate, spectateCandidates, pickSpectateTarget, cycleSpectate }
 import { pickClipMime, fitClipSize, clipFileName, clipSlug, clipExt, clipSupported, fixWebmDuration } from '../js/cliprec.js';
 import { NIGHT, emptyNight, normalizeNight, commitMatch, nightTable, rivalries, nemesisOf, nightDiscordText, nightKey } from '../js/night.js';
 import { SeaRenderer } from '../js/render.js';
-import { Predictor, estimateMaxSpeed } from '../js/predict.js';
+import { Predictor, estimateMaxSpeed, integrateMove } from '../js/predict.js';
 import { SnapshotInterpolator } from '../js/interp.js';
 import { packMessage, unpackMessage, NetClient, paceSend, STATE_SEND_MS, LOBBY_STATE_SEND_MS } from '../js/net.js';
 import { DupFilter } from '../js/rtc.js';
@@ -319,6 +319,203 @@ for (const itemDef of FFA_ITEMS) {
     tSim.tsunami = { id: 10000, dir: 'E', dx: 1, dy: 0, state: 'sweeping', timer: 0, maxTelegraph: 2.3, pos: p1.x - 45, speed: 435, thickness: 78, hitIds: [] };
     for (let i = 0; i < 10; i++) tSim.step(0.03);
     check(p1.hp + p1.breath >= shBefore - 0.1, '[TSUNAMI] Kaya arkasında siperde olan oyuncu hasar almamalı!');
+  }
+}
+
+// 2c-2. 🌬️ Bora & ⚡ Şimşek (Fırtına Boğazı harita mekaniği)
+{
+  const gMap = SEA_MAPS.findIndex(m => m.id === 'firtina_bogazi');
+  check(gMap >= 0 && Boolean(SEA_MAPS[gMap].gale), '[BORA] Fırtına Boğazı bora ayarı taşımalı');
+  check(SEA_MAPS.filter(m => m.gale).length === 1, '[BORA] Bora yalnızca Fırtına Boğazı\'nda olmalı');
+  const gSim = new GameSim();
+  gSim.addHuman('p1', 'Açıkta');
+  gSim.addHuman('p2', 'Dalgıç');
+  gSim.switchTeam('p2');
+  gSim.updateSettings({ mode: 'ffa', mapMode: String(gMap), eventMode: 'off', lives: 3, barrels: false });
+  gSim.startMatch();
+  gSim.setPlayerItems('p1', ['electric_net', 'kelp_trail'], true);
+  gSim.setPlayerItems('p2', ['mirror_shield', 'kelp_trail'], true);
+  for (let i = 0; i < 125; i++) gSim.step(0.05);
+  check(gSim.phase === 'playing', `[BORA] Test turu başlamalı (faz: ${gSim.phase})`);
+  const cfg = gSim.currentMap.gale;
+  const p1 = gSim.players.find(p => p.id === 'p1');
+  const p2 = gSim.players.find(p => p.id === 'p2');
+  const place = () => {
+    for (const [p, y, sub] of [[p1, 420, false], [p2, 820, true]]) {
+      p.alive = true; p.hp = p.maxHp; p.breath = p.maxBreath; p.x = 250; p.y = y; p.vx = 0; p.vy = 0;
+      p.submerged = sub; p.stunTimer = 0; p.flyTimer = 0; p.diveCd = 0;
+    }
+  };
+
+  // 1) Esiş: su üstündeki tekne rüzgâr yönüne sürüklenir, dalan sürüklenmez
+  place();
+  gSim.zones = [];
+  gSim.galeTimer = 99;
+  gSim.gale = { id: 1, dir: 'E', dx: 1, dy: 0, state: 'blow', timer: 5, max: 5, strikesLeft: 0, strikeCd: 9 };
+  for (let i = 0; i < 10; i++) gSim.step(0.05);
+  check(p1.x - 250 > 12, `[BORA] Su üstündeki tekne rüzgârla doğuya sürüklenmeli (dx=${(p1.x - 250).toFixed(1)})`);
+  check(Math.abs(p2.x - 250) < 3, `[BORA] Dalan tekne rüzgârdan etkilenmemeli (dx=${(p2.x - 250).toFixed(1)})`);
+  check(gSim.getStateSnapshot().gale?.state === 'blow' && gSim.getStateSnapshot().gale.push === cfg.push, '[BORA] Anlık görüntü bora durumunu ve ivmesini taşımalı');
+
+  // 2) Şimşek: su üstündekine hasar + sersemletme, dalana dokunmaz
+  place();
+  gSim.gale = null;
+  const p1Tot = p1.hp + p1.breath;
+  gSim.zones = [p1, p2].map((p, i) => ({ id: 70000 + i, kind: 'lightning_warn', team: 'N', x: p.x, y: p.y, r: cfg.strikeR, life: 0.02, maxLife: cfg.strikeWarn }));
+  gSim.step(0.05);
+  check(p1.hp + p1.breath < p1Tot && p1.stunTimer > 0, '[ŞİMŞEK] Su üstündeki tekne hasar alıp sersemlemeli');
+  check(p2.hp === p2.maxHp && p2.breath > p2.maxBreath - 2, '[ŞİMŞEK] Dalan tekne şimşekten korunmalı');
+  check(gSim.pulses.some(pu => pu.kind === 'lightning'), '[ŞİMŞEK] Çakma efekti yayınlanmalı');
+
+  // 3) Döngü: bekle → uyar → es (şimşek halkası düşer) → biter
+  place();
+  gSim.zones = [];
+  gSim.gale = null;
+  gSim.galeTimer = 0.01;
+  gSim.step(0.05);
+  check(gSim.gale?.state === 'warn', '[BORA] Sayaç bitince bora uyarısı başlamalı');
+  for (let t = 0; t < cfg.warn + 0.1; t += 0.05) gSim.step(0.05);
+  check(gSim.gale?.state === 'blow', '[BORA] Uyarıdan sonra bora esmeli');
+  let sawStrike = false;
+  for (let t = 0; t < cfg.blow + 0.2; t += 0.05) {
+    p1.hp = p1.maxHp; p2.breath = p2.maxBreath; // kimse batmasın, döngü izlensin
+    gSim.step(0.05);
+    if (gSim.zones.some(z => z.kind === 'lightning_warn')) sawStrike = true;
+  }
+  check(sawStrike, '[BORA] Esiş sırasında şimşek uyarısı düşmeli');
+  check(gSim.gale === null && gSim.galeTimer > cfg.every - 0.6, '[BORA] Esiş bitince bora kapanıp yeniden kurulmalı');
+
+  // 4) Borasız haritada bora hiç başlamaz
+  const nSim = new GameSim();
+  nSim.addHuman('p1', 'A');
+  nSim.addHuman('p2', 'B');
+  nSim.switchTeam('p2');
+  const calm = SEA_MAPS.findIndex(m => !m.gale);
+  nSim.updateSettings({ mode: 'ffa', mapMode: String(calm), eventMode: 'off', lives: 3 });
+  nSim.startMatch();
+  nSim.setPlayerItems('p1', ['electric_net', 'kelp_trail'], true);
+  nSim.setPlayerItems('p2', ['mirror_shield', 'kelp_trail'], true);
+  for (let i = 0; i < 600; i++) nSim.step(0.05);
+  check(nSim.gale === null && !nSim.getStateSnapshot().gale, '[BORA] Borasız haritada bora olmamalı');
+
+  // 5) İstemci tahmini rüzgârı aynalar (dalışta aynalamaz)
+  const ctxBase = { map: SEA_MAPS[gMap], ch: CHARACTERS[0], lobby: false, fly: false, breakables: [] };
+  const run = (extra) => {
+    const s = { x: 250, y: 420, vx: 0, vy: 0, glide: 0, ms: 200 };
+    for (let i = 0; i < 30; i++) integrateMove(s, 0, 0, 1 / 60, { ...ctxBase, ...extra });
+    return s.x - 250;
+  };
+  check(run({ wind: { x: cfg.push, y: 0 }, sub: false }) > 5, '[BORA] Tahmin, su üstünde rüzgâr ivmesini uygulamalı');
+  check(Math.abs(run({ wind: { x: cfg.push, y: 0 }, sub: true })) < 0.01, '[BORA] Tahmin, dalıştayken rüzgârı uygulamamalı');
+  check(Math.abs(run({ wind: null })) < 0.01, '[BORA] Tahmin, rüzgâr yokken sürüklememeli');
+}
+
+// 2c-3. 🗺️ Harita kimlikleri: fener yalnız Hayalet Sis'te, Korsan Enkazı kırılır ganimetli enkaz, Hayalet Sis sürüklenen sis
+{
+  const startOn = (id) => {
+    const sim = new GameSim();
+    sim.addHuman('p1', 'A');
+    sim.addHuman('p2', 'B');
+    sim.switchTeam('p2');
+    sim.updateSettings({ mode: 'ffa', mapMode: String(SEA_MAPS.findIndex(m => m.id === id)), eventMode: 'off', lives: 3 });
+    sim.startMatch();
+    sim.setPlayerItems('p1', ['electric_net', 'kelp_trail'], true);
+    sim.setPlayerItems('p2', ['mirror_shield', 'kelp_trail'], true);
+    for (let i = 0; i < 125; i++) sim.step(0.05);
+    return sim;
+  };
+  const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  check(SEA_MAPS.filter(m => m.lighthouse).map(m => m.id).join() === 'hayalet_sis', '[KİMLİK] Deniz feneri yalnız Hayalet Sis\'te olmalı');
+
+  // ⚓ Korsan Enkazı
+  const wSim = startOn('korsan_enkazi');
+  check(wSim.phase === 'playing' && wSim.currentMap.id === 'korsan_enkazi', '[ENKAZ] Test turu Korsan Enkazı\'nda başlamalı');
+  const wrecks = wSim.breakables.filter(b => b.wreck);
+  check(wrecks.length === 6 && wrecks.filter(b => b.loot).length === 2 && wrecks.every(b => b.maxHp === 70), `[ENKAZ] 6 enkaz parçası (2 ganimetli, 70 can) olmalı (${wrecks.length})`);
+  check(wSim.getStateSnapshot().breakables.filter(b => b.loot).length === 2, '[ENKAZ] Anlık görüntü ganimet işaretini taşımalı');
+  const plain = wrecks.find(b => !b.loot);
+  const lootBr = wrecks.find(b => b.loot);
+  wSim.powerups = [];
+  wSim._damageBreakable(plain, 999);
+  check(!wSim.breakables.includes(plain) && wSim.powerups.length === 0, '[ENKAZ] Ganimetsiz parça kırılır ama güç kutusu düşürmez');
+  wSim._damageBreakable(lootBr, 999);
+  check(!wSim.breakables.includes(lootBr) && wSim.powerups.some(pu => pu.x === lootBr.x && pu.y === lootBr.y), '[ENKAZ] Ganimetli parça kırılınca yerine güç kutusu düşmeli');
+
+  // 👻 Hayalet Sis
+  const fSim = startOn('hayalet_sis');
+  const base = fSim.currentMap.fogs;
+  check(fSim.phase === 'playing' && Array.isArray(fSim.fogs) && fSim.fogs.length === base.length, '[SİS] Sürüklenen sis listesi kurulmalı');
+  const moved = Math.max(...fSim.fogs.map((f, i) => dist2(f, base[i])));
+  check(moved > 20, `[SİS] Sis bulutları sürüklenmeli (en çok ${moved.toFixed(1)} px)`);
+  check(fSim.fogs.every((f, i) => Math.abs(f.x - base[i].x) <= fSim.currentMap.fogDrift.amp + 1 && Math.abs(f.y - base[i].y) <= fSim.currentMap.fogDrift.amp * 0.7 + 1), '[SİS] Sis, tabanından genlikten fazla uzaklaşmamalı');
+  check(base[0].x === 640 && base[0].y === 420, '[SİS] Harita verisindeki taban sis konumu değişmemeli');
+  const snapFogs = fSim.getStateSnapshot().fogs;
+  check(Array.isArray(snapFogs) && snapFogs.length === base.length && Math.abs(snapFogs[0].x - fSim.fogs[0].x) <= 1, '[SİS] Anlık görüntü sislerin anlık konumunu taşımalı');
+  // Siste olma, sisin anlık konumuna göre hesaplanır
+  const p1 = fSim.players.find(p => p.id === 'p1');
+  const fog0 = fSim.fogs[0];
+  p1.x = fog0.x; p1.y = fog0.y; p1.vx = 0; p1.vy = 0; p1.submerged = false;
+  fSim.step(0.02);
+  check(p1.inFog === true, '[SİS] Sisin anlık konumundaki oyuncu siste sayılmalı');
+  check(startOn('akinti_koyu').getStateSnapshot().fogs === null, '[SİS] Sürüklenmeyen haritada anlık görüntü sis listesi taşımamalı');
+}
+
+// 2c-4. 🌗 Gelgit (Akıntı Koyu): akıntılar dönüşümlü ters akar
+{
+  const tIdx = SEA_MAPS.findIndex(m => m.id === 'akinti_koyu');
+  check(SEA_MAPS.filter(m => m.tide).map(m => m.id).join() === 'akinti_koyu', "[GELGİT] Gelgit yalnız Akıntı Koyu'nda olmalı");
+  const tSim2 = new GameSim();
+  tSim2.addHuman('p1', 'A');
+  tSim2.addHuman('p2', 'B');
+  tSim2.switchTeam('p2');
+  tSim2.updateSettings({ mode: 'ffa', mapMode: String(tIdx), eventMode: 'off', lives: 3 });
+  tSim2.startMatch();
+  tSim2.setPlayerItems('p1', ['electric_net', 'kelp_trail'], true);
+  tSim2.setPlayerItems('p2', ['mirror_shield', 'kelp_trail'], true);
+  for (let i = 0; i < 125; i++) tSim2.step(0.05);
+  const cfg = tSim2.currentMap.tide;
+  const mid = tSim2.currentMap.currents[0]; // orta şerit: doğuya akar
+  check(tSim2.phase === 'playing' && tSim2.tideSign === 1 && tSim2._currentsOf(tSim2.currentMap)[0].dirX === mid.dirX, '[GELGİT] Tur, haritadaki akıntı yönüyle başlamalı');
+  const p1 = tSim2.players.find(p => p.id === 'p1');
+  const drift = () => {
+    p1.alive = true; p1.hp = p1.maxHp; p1.breath = p1.maxBreath; p1.submerged = false; p1.stunTimer = 0;
+    p1.x = mid.x + mid.w / 2; p1.y = mid.y + mid.h / 2; p1.vx = 0; p1.vy = 0;
+    const x0 = p1.x;
+    for (let i = 0; i < 6; i++) tSim2.step(0.05);
+    return p1.x - x0;
+  };
+  tSim2.tideTimer = 99;
+  check(drift() * mid.dirX > 5, '[GELGİT] Dönmeden önce akıntı haritadaki yönde itmeli');
+  // Uyarı → dönüş
+  tSim2.tideTimer = cfg.warn - 0.01;
+  tSim2.step(0.02);
+  check(tSim2.tideWarned === true && tSim2.tideSign === 1, '[GELGİT] Dönüşten önce uyarı verilmeli');
+  tSim2.tideTimer = 0.01;
+  tSim2.step(0.02);
+  check(tSim2.tideSign === -1 && !tSim2.tideWarned && Math.abs(tSim2.tideTimer - cfg.every) < 0.1, '[GELGİT] Sayaç bitince akıntılar ters dönmeli ve sayaç kurulmalı');
+  check(tSim2.getStateSnapshot().tide?.sign === -1, '[GELGİT] Anlık görüntü gelgit yönünü taşımalı');
+  check(tSim2.currentMap.currents[0].dirX === mid.dirX, '[GELGİT] Harita verisi değişmemeli');
+  tSim2.tideTimer = 99;
+  check(drift() * mid.dirX < -5, '[GELGİT] Dönünce akıntı ters yönde itmeli');
+  // İstemci tahmini aynalar
+  const ctxT = { map: tSim2.currentMap, ch: CHARACTERS[0], lobby: false, fly: false, breakables: [] };
+  const runT = (tideSign) => {
+    const s = { x: mid.x + mid.w / 2, y: mid.y + mid.h / 2, vx: 0, vy: 0, glide: 0, ms: 200 };
+    for (let i = 0; i < 20; i++) integrateMove(s, 0, 0, 1 / 60, { ...ctxT, tideSign });
+    return (s.x - (mid.x + mid.w / 2)) * mid.dirX;
+  };
+  check(runT(1) > 1 && runT(-1) < -1, '[GELGİT] Tahmin, gelgit yönüne göre akıntıyı çevirmeli');
+  // Borasız/gelgitsiz haritada gelgit yok
+  check(startOnPlain().getStateSnapshot().tide === null, '[GELGİT] Gelgitsiz haritada anlık görüntü gelgit taşımamalı');
+  function startOnPlain() {
+    const s = new GameSim();
+    s.addHuman('p1', 'A'); s.addHuman('p2', 'B'); s.switchTeam('p2');
+    s.updateSettings({ mode: 'ffa', mapMode: String(SEA_MAPS.findIndex(m => !m.tide)), eventMode: 'off', lives: 3 });
+    s.startMatch();
+    s.setPlayerItems('p1', ['electric_net', 'kelp_trail'], true);
+    s.setPlayerItems('p2', ['mirror_shield', 'kelp_trail'], true);
+    for (let i = 0; i < 125; i++) s.step(0.05);
+    return s;
   }
 }
 
@@ -1295,7 +1492,7 @@ try {
     on(ev, fn) { (this.handlers[ev] ||= []).push(fn); return this; }
     emit(ev, ...a) { (this.handlers[ev] || []).forEach(f => f(...a)); }
     subscribe(topic, _opts, cb) { this.subs.push(topic); if (cb) cb(null); }
-    publish(topic, data) { this.published.push({ topic, msg: JSON.parse(String(data)) }); }
+    publish(topic, data, opts, ack) { this.published.push({ topic, msg: JSON.parse(String(data)), qos: opts.qos, ack }); }
     end() { this.ended = true; }
   }
   const made = [];
@@ -1345,8 +1542,14 @@ try {
   check(got.length === 1, '[BROKER] Kapatılan sunucudan gelen paket işlenmemeli');
   hive.emit('connect');
   check(statuses.filter(s => s === 'connected').length === 2, '[BROKER] Kurucunun sunucusuna yeniden bağlanınca tekrar "connected" (yeniden join) bildirilmeli');
-  nc.disconnect();
-  check(hive.ended, '[BROKER] disconnect tüm bağlantıları kapatmalı');
+  nc.send({ type: 'input', input: { mx: 0, my: 0 } });
+  nc.close({ type: 'leave' });
+  const leaving = hive.published.at(-1);
+  check(leaving.msg.type === 'leave' && leaving.qos === 1 && !hive.ended, '[BROKER] Çıkış bildirimi hemen gönderilmeli, bağlantı onayı beklemeli');
+  await flush();
+  check(hive.published.at(-1) === leaving, '[BROKER] Ayrıldıktan sonra eski kuyruk gönderilmemeli');
+  leaving.ack?.();
+  check(hive.ended, '[BROKER] Çıkış onayı gelince bağlantı kapanmalı');
 
   // İki sunucu da başarısız → hata
   made.length = 0;
@@ -1367,7 +1570,18 @@ try {
   nc3.connect('EF56', true);
   made[0].emit('connect');
   check(made.length === 1 && made[0].subs[0] === 'derinav2v2/r/EF56/c2h', '[BROKER] Kurucu tek sunucuya bağlanıp c2h dinlemeli');
-  nc3.disconnect();
+  nc3.close({ type: 'hostClosed' });
+  const hostClosed = made[0].published.at(-1);
+  check(hostClosed.msg.type === 'hostClosed' && hostClosed.qos === 1, '[BROKER] Kurucu kapanışı da onaylı gönderilmeli');
+  hostClosed.ack?.();
+  check(made[0].ended, '[BROKER] Kurucu kapanış onayından sonra bağlantıyı kapatmalı');
+
+  const nc4 = new NetClient();
+  nc4.connect('GH78', true);
+  made[1].emit('connect');
+  nc4.close({ type: 'hostClosed' });
+  await new Promise(r => setTimeout(r, 750));
+  check(made[1].ended, '[BROKER] Kapanış onayı gelmese de bağlantı açık kalmamalı');
   window.mqtt = prevMqtt;
 } catch (err) {
   failures.push(`[BROKER] Sunucu arama testi çöktü: ${err.stack || err.message}`);
@@ -3586,6 +3800,14 @@ try {
   check(!s2.isBot && !s2.away && s2.name === 'Ayşe Deniz' && !p2.isBot && p2.name === 'Ayşe Deniz', `[DÖN] Bot dümeni bırakmalı, ad geri gelmeli (${s2.name})`);
   check(!a.inputs.h2, '[DÖN] Botun son dümeni dönen oyuncuya kalmamalı');
   check(a.reclaimHuman('h2') === -1, '[DÖN] Zaten dönmüş oyuncu ikinci kez geri alınamaz');
+  a.setInput('h2', { mx: 1, my: -1, aim: 0, fh: true, seq: 1 });
+  a.step(0.05);
+  check(a.inputs.h2.mx === 1 && a.inputs.h2.fh, '[DÖN] Taze girdi geçerli olmalı');
+  for (let i = 0; i < 11; i++) a.step(0.05);
+  check(a.inputs.h2.mx === 0 && a.inputs.h2.my === 0 && !a.inputs.h2.fh && a.inputs.h2.seq === 1, '[DÖN] Eski girdi hareketi ve ateşi bırakmalı, sıra onayı korunmalı');
+  a.setInput('h2', { mx: -1, my: 0, aim: 0, fh: true, seq: 2 });
+  a.step(0.05);
+  check(a.inputs.h2.mx === -1 && a.inputs.h2.fh, '[DÖN] Yeni girdi hareketi ve ateşi geri almalı');
 
   // Yeni gelen, kopanın yerini değil gerçek botun yerini alır; insanı az takıma geçer
   const b = new GameSim();
@@ -3617,8 +3839,11 @@ try {
   // Maç bitip lobiye dönülse de yer bekler; lobide kopan ise yerini boşaltır
   d.backToLobby();
   check(d.addHuman('b', 'B') === db.idx && !db.isBot && !db.away, '[DÖN] Lobiye dönülünce de kendi yerine dönebilmeli');
+  d.setInput('b', { mx: 1, my: 0, aim: 0, seq: 1 });
+  for (let i = 0; i < 12; i++) d.step(0.05);
+  check(d.inputs.b.mx === 0, '[DÖN] Lobide eski hareket girdisi sıfırlanmalı');
   d.removeHuman('b');
-  check(!db.id && !db.away, '[DÖN] Lobide ayrılan yerini boşaltmalı');
+  check(!db.id && !db.away && !d.inputs.b, '[DÖN] Lobide ayrılan yerini ve girdisini boşaltmalı');
   const lb = new GameSim();
   lb.addHuman('a', 'A'); lb.addHuman('b', 'B');
   lb.startMatch(); toPlaying(lb);
@@ -3694,14 +3919,17 @@ try {
   const r3 = fs.readFileSync(path.join(ROOT, 'js/render3d.js'), 'utf8');
   const mainJs = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
   const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
-  // render3d'nin yüklediği her model index.html'de önden indirilmeli (yoksa ağaçlar yine sonradan belirir)
-  const manifest = [...r3.matchAll(/'\.\/vendor\/models\/([^']+\.glb[^']*)'/g)].map(m => m[1]);
+  const modelPaths = (source) => [...source.matchAll(/'\.\/vendor\/models\/([^']+\.glb[^']*)'/g)].map(m => m[1]);
+  const homeBatch = r3.match(/this\._homeModels = this\._loadModelBatch\(\[([\s\S]*?)\]\)/)?.[1] || '';
+  const home = modelPaths(homeBatch);
+  const manifest = modelPaths(r3);
   const chars = [...r3.matchAll(/model: '([a-z-]+)'/g)].map(m => `characters/${m[1]}.glb`);
   const want = [...manifest, ...chars];
   const preloaded = new Set([...html.matchAll(/<link rel="preload" href="\.\/vendor\/models\/([^"]+)" as="fetch" crossorigin="anonymous"/g)].map(m => m[1]));
   check(want.length >= 20, `[PERDE] Model listesi okunamadı (${want.length})`);
-  for (const m of want) check(preloaded.has(m), `[PERDE] index.html bu modeli önden indirmiyor: ${m}`);
-  for (const m of preloaded) check(want.includes(m), `[PERDE] index.html artık kullanılmayan modeli indiriyor: ${m}`);
+  check(home.length > 0 && home.length < want.length, '[PERDE] Menü modelleri ayrı yüklenmeli');
+  for (const m of home) check(preloaded.has(m), `[PERDE] Menü modeli önden indirilmeli: ${m}`);
+  for (const m of preloaded) check(home.includes(m), `[PERDE] Yalnızca menü modelleri önden indirilmeli: ${m}`);
   for (const m of want) {
     const file = path.join(ROOT, 'vendor/models', m.split('?')[0]);
     check(fs.existsSync(file), `[PERDE] Model dosyası yok: ${m}`);

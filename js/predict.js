@@ -133,19 +133,27 @@ export function integrateMove(s, mx, my, dt, ctx) {
     s.vx *= f;
     s.vy *= f;
   }
+  const tide = ctx.tideSign === -1 ? -1 : 1; // 🌗 Gelgit dönmüşse akıntılar ters (GameSim._currentsOf aynası)
   for (const cur of map.currents || []) {
     if (s.x >= cur.x && s.x <= cur.x + cur.w && s.y >= cur.y && s.y <= cur.y + cur.h) {
-      const dot = mx * cur.dirX + my * cur.dirY;
+      const dirX = cur.dirX * tide;
+      const dirY = cur.dirY * tide;
+      const dot = mx * dirX + my * dirY;
       if (dot >= -0.15) {
         const bonus = ch.currentBonus ? 1.25 : 1.0;
         const push = maxSpd * (cur.boost - 1.0) * bonus;
-        s.vx += cur.dirX * push * Math.min(1, 10 * dt);
-        s.vy += cur.dirY * push * Math.min(1, 10 * dt);
+        s.vx += dirX * push * Math.min(1, 10 * dt);
+        s.vy += dirY * push * Math.min(1, 10 * dt);
       } else if (!ch.currentBonus) {
-        s.vx += cur.dirX * 55 * dt * 6;
-        s.vy += cur.dirY * 55 * dt * 6;
+        s.vx += dirX * 55 * dt * 6;
+        s.vy += dirY * 55 * dt * 6;
       }
     }
+  }
+  // 🌬️ Bora (GameSim aynası): su üstünde ve karada değilken rüzgâr ivmesi
+  if (ctx.wind && !ctx.sub && !onLand) {
+    s.vx += ctx.wind.x * dt;
+    s.vy += ctx.wind.y * dt;
   }
   const minY = SHIP_R + 12;
   const minX = SHIP_R + 12;

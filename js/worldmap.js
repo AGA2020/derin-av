@@ -102,7 +102,7 @@ export function krokiSvg(map, cls = 'mp-mini-svg') {
     }
   }
   for (const br of map.breakables || []) {
-    parts.push(`<circle cx="${f(br.x * sx)}" cy="${f(br.y * sy)}" r="2.8" fill="${br.ice ? '#22d3ee' : '#fbbf24'}"/>`);
+    parts.push(`<circle cx="${f(br.x * sx)}" cy="${f(br.y * sy)}" r="2.8" fill="${br.ice ? '#22d3ee' : br.wreck ? (br.loot ? '#fbbf24' : '#92400e') : '#fbbf24'}"/>`);
   }
   for (const b of map.barrelSpots || []) {
     parts.push(`<circle cx="${f(b.x * sx)}" cy="${f(b.y * sy)}" r="1.3" fill="#ef4444" opacity="0.85"/>`);
@@ -132,6 +132,7 @@ export function mapFeatures(map) {
   if (map.iceSheets?.length) out.push(`❄️ ${map.iceSheets.length} drift buz`);
   if (map.lighthouse) out.push('🗼 Dönen deniz feneri');
   if (map.geysers) out.push('♨️ Lav gayzerleri');
+  if (map.gale) out.push('🌬️ Bora rüzgârı & ⚡ şimşek');
   if (stone) out.push('🧱 Taş rıhtımlar');
   if (piers) out.push(`🪵 ${piers} iskele`);
   if (houses) out.push(`🏘️ ${houses} liman evi`);
@@ -141,7 +142,11 @@ export function mapFeatures(map) {
   if (plain) out.push(`🪨 ${plain} kaya`);
   if (map.currents?.length) out.push(`🌊 ${map.currents.length} akıntı`);
   if (map.fogs?.length) out.push(`🌫️ ${map.fogs.length} sis cebi`);
-  if (map.breakables?.length) out.push(`💥 ${map.breakables.length} kırılır kaya`);
+  const wrecks = (map.breakables || []).filter(b => b.wreck).length;
+  if (map.fogDrift) out.push('👻 Sürüklenen sis');
+  if (map.tide) out.push(`🌗 Gelgit: akıntılar ~${map.tide.every} sn'de döner`);
+  if (wrecks) out.push(`⚓ ${wrecks} kırılır enkaz (ganimetli)`);
+  if ((map.breakables?.length || 0) - wrecks > 0) out.push(`💥 ${map.breakables.length - wrecks} kırılır kaya`);
   if (map.barrelSpots?.length) out.push(`🧨 ${map.barrelSpots.length} fıçı`);
   return out;
 }

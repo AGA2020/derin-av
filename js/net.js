@@ -23,6 +23,7 @@ const RTC_MAX_ATTEMPTS = 3; // misafir başına toplam bağlantı denemesi (kopm
 const RTC_RETRY_MS = 6000;
 const RTC_OPEN_TIMEOUT_MS = 12000; // bu sürede açılmayan bağlantı kapatılır → MQTT'de devam
 const RTC_MAX_PEERS = 8;
+const CLOSE_GRACE_MS = 700;
 const P2P_STALE_MS = 4000; // P2P kanalı "açık" ama bu kadar süredir sessiz, MQTT ise canlı → kanal ölü
 // P2P'de güvenilmez (UDP gibi) kanaldan gidecek tipler: kaybolanın yerine zaten yenisi gelir
 const UNRELIABLE_TYPES = new Set(['state', 'input']);
@@ -179,9 +180,9 @@ export class NetClient {
           try { cli.end(true); } catch (_) {}
           return;
         }
-        clearTimeout(cand.failTimer);
         cli.subscribe(this.h2cTopic, { qos: 0 }, (err) => {
-          if (err || this._closing || (this._winner && this._winner !== cli)) return;
+          if (err || cand.failed || this._closing || (this._winner && this._winner !== cli)) return;
+          clearTimeout(cand.failTimer);
           const wasReady = cand.ready;
           cand.ready = true;
           if (!this._winner && !wasReady) {
@@ -245,6 +246,7 @@ export class NetClient {
       this.stats.rxBytes += payload?.length || 0;
       this.stats.rxMsgs += 1;
       const deliver = (text) => {
+        if (this._closing) return;
         try {
           const msg = JSON.parse(text);
           if (!msg || msg.from === this.clientId) return;
@@ -342,7 +344,7 @@ export class NetClient {
   }
 
   send(msg) {
-    if (!this.client || !this.connected) return;
+    if (!this.client || !this.connected || this._closing) return;
     const topic = this.isHost ? this.h2cTopic : this.c2hTopic;
     const packet = JSON.stringify({ ...msg, from: this.clientId, n: ++this._txN });
     if (this._isSearching()) {
@@ -354,14 +356,13 @@ export class NetClient {
     }
     const cli = this.client;
     const publish = (data) => {
-      if (this.client !== cli || !this.connected) return;
-      this._publishRaw(cli, topic, data);
+      if (this._closing || this.client !== cli || !this.connected) return;
+      this._publishRaw(cli, topic, typeof data !== 'string' && typeof window !== 'undefined' && window.mqtt?.Buffer
+        ? window.mqtt.Buffer.from(data) : data);
+      this._sendP2P(msg, data);
     };
     if (!hasCompression || !COMPRESS_TYPES.has(msg.type)) {
-      this._sendQ = this._sendQ.then(() => {
-        publish(packet);
-        this._sendP2P(msg, packet);
-      });
+      this._sendQ = this._sendQ.then(() => publish(packet));
       return;
     }
     // Sıkıştırma HEMEN başlar (paketler paralel sıkışır), gönderim sırası kuyrukla korunur.
@@ -381,15 +382,14 @@ export class NetClient {
       .then(async () => {
         const bytes = await packed;
         if (this._stateGen - gen >= STATE_BACKLOG_MAX) { this.stats.droppedStates += 1; return; }
-        if (!bytes) { publish(packet); this._sendP2P(msg, packet); return; }
-        publish(typeof window !== 'undefined' && window.mqtt?.Buffer ? window.mqtt.Buffer.from(bytes) : bytes);
-        this._sendP2P(msg, bytes);
+        publish(bytes || packet);
       })
       .catch(() => publish(packet));
   }
 
   // ---- Alım: MQTT ve P2P'den gelen her mesaj buradan geçer ----
   _accept(msg, via, peerFrom = null) {
+    if (this._closing) return;
     if (peerFrom && msg.from !== peerFrom) return; // P2P kanalında başkası adına mesaj yok
     if (msg.type === 'rtc') {
       if (via === 'mqtt') this._onSignal(msg);
@@ -549,9 +549,38 @@ export class NetClient {
     } catch (_) {}
   }
 
+  close(finalMessage) {
+    if (this._closing) return;
+    if (!this.connected || !this.client) {
+      this.disconnect();
+      return;
+    }
+
+    // Kapanış paketi eski durum paketlerinin arkasında beklemesin.
+    const topic = this.isHost ? this.h2cTopic : this.c2hTopic;
+    const packet = JSON.stringify({ ...finalMessage, from: this.clientId, n: ++this._txN });
+    const brokers = this._isSearching()
+      ? this._candidates.filter(c => c.ready).map(c => c.cli)
+      : [this.client];
+    this._closing = true;
+    this._sendP2P(finalMessage, packet);
+    this._closeTimer = setTimeout(() => this.disconnect(), CLOSE_GRACE_MS);
+    let waiting = brokers.length;
+    for (const broker of brokers) {
+      try {
+        // PUBACK geldiğinde kapat; ağ yoksa zaman aşımı soketi temizler.
+        broker.publish(topic, packet, { qos: 1 }, (err) => {
+          if (!err && --waiting === 0 && this._closeTimer) this.disconnect();
+        });
+      } catch (_) {}
+    }
+  }
+
   disconnect() {
     this._closing = true;
     this.connected = false;
+    clearTimeout(this._closeTimer);
+    this._closeTimer = null;
     clearTimeout(this._rtcRetryTimer);
     clearTimeout(this._rtcOpenTimer);
     this.hostPeer?.close();

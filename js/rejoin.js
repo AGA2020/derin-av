@@ -3,7 +3,7 @@
 
 export const PRESENCE = {
   heartbeatMs: 2000, // misafir: maçta/lobide bu aralıkla "buradayım" der (arka plan sekmesinde de)
-  dropMs: 8000, // kurucu: maç sürerken bu kadar sessiz kalan misafirin yerine bot geçer
+  dropMs: 8000, // kurucu: sessiz kalan misafirin yeri lobide boşalır, maçta bot devralır
   stallMs: 3000, // kurucunun kendi denetimi bu kadar aksadıysa (sekme dondu) kimseyi düşürme
   checkMs: 1000
 };
@@ -12,6 +12,8 @@ export const REJOIN = {
   key: 'derinav_rejoin_v1',
   ttlMs: 6 * 60 * 60 * 1000, // aynı oda koduna 6 saat içinde dönen eski kimliğini kullanır
   maxAutoTries: 3, // misafir: kurucu sessizleşince kendiliğinden kaç kez geri bağlanmayı dener
+  joinMs: 15000, // MQTT bağlantısı ve kurucunun katılımı onaylaması için toplam süre
+  roomReplyMs: 4500, // hazır sunucularda kurucudan yanıt bekleme süresi
   retryMs: 1500,
   busyCheckMs: 150 // aynı kimlik başka sekmede kullanılıyor mu (kopyalanmış sekme) diye bekleme
 };

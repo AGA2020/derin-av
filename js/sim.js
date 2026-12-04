@@ -23,6 +23,7 @@ import {
   POWERUP_MAP,
   SEA_MAPS,
   FLIGHT,
+  GALE_DIRS,
   isMapAllowed,
   allowedMapIndices
 } from './data.js?v=14.9';
@@ -65,6 +66,7 @@ export const BOT_LEVELS = {
   hard: { react: 0.9, dodge: 0.8, ram: 1.0, sonarWait: 6, lag: 0.2, aimErr: 0.03, lead: 1.0, memory: 6, smart: true, share: true, thinkMult: 0.75 }
 };
 const BOT_DIRS = Array.from({ length: 16 }, (_, i) => (i / 16) * Math.PI * 2);
+const REMOTE_INPUT_TIMEOUT = 0.5; // saniye
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -191,6 +193,15 @@ export class GameSim {
     this.tsunami = null; // 🌊 Tsunami (8. Tur Olayı — Dev Gelgit Su Duvarı)
     this.tsunamiTimer = 0;
     this.lastTsunamiDir = null;
+    this.tideSign = 1; // 🌗 Gelgit (Akıntı Koyu): 1 = haritadaki yön, -1 = ters
+    this.tideTimer = 0;
+    this.tideWarned = false;
+    this.tideFlipped = null;
+    this.fogs = null; // 🌫️ Sürüklenen sislerin anlık konumu (yalnız fogDrift'li haritada; yoksa map.fogs)
+    this.fogClock = 0;
+    this.gale = null; // 🌬️ Bora (Fırtına Boğazı): { dir, dx, dy, state: 'warn'|'blow', timer, max, strikesLeft, strikeCd }
+    this.galeTimer = 0;
+    this.lastGaleDir = null;
     this.megaChest = null; // 💎 Tur Ortası Büyük Hazine Sandığı
     this.megaChestSpawned = false;
     this.pings = []; // 📍 2v2 Takım Sinyalleri
@@ -443,6 +454,7 @@ export class GameSim {
   }
 
   addHuman(id, name) {
+    name = typeof name === 'string' ? name.slice(0, 14) : '';
     const active = this.getActiveSlots();
     const existing = this.slots.find(s => s.id === id);
     if (existing) {
@@ -471,7 +483,7 @@ export class GameSim {
     if (!slot) return -1;
 
     slot.id = id;
-    slot.name = (name || 'Denizci').slice(0, 14);
+    slot.name = name || 'Denizci';
     slot.isBot = false;
     this._clearAway(slot);
     slot.lvl = 0;
@@ -484,6 +496,7 @@ export class GameSim {
   removeHuman(id) {
     const slot = this.slots.find(s => s.id === id && !s.isBot);
     if (!slot) return;
+    delete this.inputs[id];
     if (this.mapVotes[id]) {
       delete this.mapVotes[id];
       if (this.phase === 'lobby') this._applyMapVotes(); // çıkanın oyu sonuçtan düşer
@@ -505,7 +518,6 @@ export class GameSim {
         p.isBot = true;
         p.name = slot.name;
       }
-      delete this.inputs[id];
       // Draft'ta koptuysa itemlerini bot seçer → diğerleri onu beklemez
       if (this.phase === 'draft' && !(slot.readyItems && slot.items.length === 2)) {
         slot.items = this.settings.randomItems && slot.items.length === 2 ? slot.items : this._botPickItems(this.getTeamRole(slot.team));
@@ -834,6 +846,11 @@ export class GameSim {
     this.edgeTentTimer = 0;
     this.tsunami = null;
     this.tsunamiTimer = 0;
+    this.gale = null;
+    this.galeTimer = 0;
+    this.fogs = null;
+    this.tideSign = 1;
+    this.tideFlipped = null;
     this.banner = null;
     this.pulses = [];
     this.meleeSwings = [];
@@ -1085,12 +1102,11 @@ export class GameSim {
           this.triggerSpace(p.id, gAngle);
         }
       } else {
-        const inp = this.inputs[p.id];
+        const inp = this._tickInput(p.id, dt);
         if (inp) {
           mx = inp.mx || 0;
           my = inp.my || 0;
           if (Number.isFinite(inp.aim)) p.aim = inp.aim;
-          inp.age += dt;
         }
       }
 
@@ -1534,9 +1550,11 @@ export class GameSim {
       x: br.x,
       y: br.y,
       r: br.r || 34,
-      hp: br.ice ? 50 : 55,
-      maxHp: br.ice ? 50 : 55,
-      ice: Boolean(br.ice)
+      hp: br.ice ? 50 : br.wreck ? 70 : 55,
+      maxHp: br.ice ? 50 : br.wreck ? 70 : 55,
+      ice: Boolean(br.ice),
+      wreck: Boolean(br.wreck),
+      loot: Boolean(br.loot)
     }));
     this.lighthouseAngle = 0;
     this.geyserTimer = 4.2;
@@ -1547,6 +1565,15 @@ export class GameSim {
     this.tsunami = null;
     this.tsunamiTimer = this.roundEvent === 'tsunami' ? 6.5 : 0;
     this.lastTsunamiDir = null;
+    this.gale = null;
+    this.galeTimer = map.gale ? map.gale.first : 0;
+    this.tideSign = 1;
+    this.tideTimer = map.tide ? map.tide.first : 0;
+    this.tideWarned = false;
+    this.tideFlipped = map.tide ? (map.currents || []).map(c => ({ ...c, dirX: -c.dirX, dirY: -c.dirY })) : null;
+    this.fogClock = 0;
+    this.fogs = map.fogDrift ? map.fogs.map(f => ({ x: f.x, y: f.y, r: f.r })) : null;
+    this.lastGaleDir = null;
     this.megaChest = null;
     this.megaChestSpawned = false;
     this.pings = [];
@@ -1839,6 +1866,16 @@ export class GameSim {
     this._addPulse(spot.x, spot.y, 85, 'heal', 'N');
   }
 
+  // ⚓ Korsan Enkazı: ganimetli enkaz parçası kırılınca yerine güç kutusu düşer
+  _dropWreckLoot(br) {
+    if (this.phase !== 'playing') return;
+    const type = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+    this.powerups.push({ id: this._nextEntityId++, kind: type.id, x: br.x, y: br.y, r: 20, life: 24 });
+    this._addPulse(br.x, br.y, 85, 'heal', 'N');
+    this._addFloatText(br.x, br.y - 40, `💰 ENKAZ GANİMETİ: ${type.name || type.id}`, '#ffd166');
+    this.onEvent({ type: 'sfx', name: 'boost' });
+  }
+
   _addFloatText(x, y, text, color = '#7dd3fc') {
     this.floatTexts.push({
       id: this._nextEntityId++,
@@ -1868,6 +1905,19 @@ export class GameSim {
       vd: Number.isFinite(input.vd) ? clamp(input.vd, 0, 400) : 0,
       rtt: Number.isFinite(input.rtt) ? clamp(input.rtt, 0, 600) : 0
     };
+  }
+
+  _tickInput(playerId, dt) {
+    const input = this.inputs[playerId];
+    if (Number.isFinite(input?.age)) {
+      input.age += dt;
+      if (input.seq != null && input.age >= REMOTE_INPUT_TIMEOUT) {
+        input.mx = 0;
+        input.my = 0;
+        input.fh = false;
+      }
+    }
+    return input;
   }
 
   // ---- 🎯 LAG TELAFİSİ ----
@@ -3396,6 +3446,8 @@ export class GameSim {
         this.zones.splice(i, 1);
         if (z.kind === 'geyser_warn') {
           this._eruptGeyser(z);
+        } else if (z.kind === 'lightning_warn') {
+          this._strikeLightning(z);
         }
       }
     }
@@ -3445,6 +3497,16 @@ export class GameSim {
           }
         }
       }
+    }
+
+    // 3) 🌬️ Bora rüzgârı & ⚡ şimşek (Fırtına Boğazı)
+    if (curMap.gale) this._updateGale(dt, curMap);
+    // 4) 🌗 Gelgit (Akıntı Koyu)
+    if (curMap.tide) this._updateTide(dt, curMap);
+    // 5) 🌫️ Sürüklenen hayalet sis (Hayalet Sis Denizi)
+    if (curMap.fogDrift && this.fogs && this.fogs.length === curMap.fogs.length) {
+      this.fogClock += dt;
+      this._placeDriftFogs(curMap);
     }
 
     // 🐙 7. TUR OLAYI — KRAKEN UYANIŞI!
@@ -3892,7 +3954,7 @@ export class GameSim {
       }
 
       // Check fog & ink
-      p.inFog = map.fogs.some(f => dist(p.x, p.y, f.x, f.y) <= f.r - 6);
+      p.inFog = this._fogsOf(map).some(f => dist(p.x, p.y, f.x, f.y) <= f.r - 6);
       p.inInk = this.zones.some(z => z.kind === 'ink' && dist(p.x, p.y, z.x, z.y) <= z.r - 6);
       // Flare dispels fog hiding!
       const inFlare = this.zones.some(z => z.kind === 'flare' && dist(p.x, p.y, z.x, z.y) <= z.r);
@@ -3906,8 +3968,7 @@ export class GameSim {
         this._stepBot(p, dt, map);
       }
 
-      const inp = this.inputs[p.id] || { mx: 0, my: 0, aim: p.aim };
-      if (this.inputs[p.id]) inp.age += dt;
+      const inp = this._tickInput(p.id, dt) || { mx: 0, my: 0, aim: p.aim };
       const ch = CHAR_MAP[p.charId] || CHARACTERS[0];
 
       if (p.stunTimer <= 0 && !p.isBot) {
@@ -3987,7 +4048,7 @@ export class GameSim {
 
       // 🌊 Turbo Deniz Akıntıları (Yönlü Hız Koridorları — hasarsız saf hız taktiği!)
       p.inCurrent = false;
-      for (const cur of map.currents || []) {
+      for (const cur of this._currentsOf(map)) {
         if (p.x >= cur.x && p.x <= cur.x + cur.w && p.y >= cur.y && p.y <= cur.y + cur.h) {
           const dot = mx * cur.dirX + my * cur.dirY;
           if (dot >= -0.15) {
@@ -4003,6 +4064,12 @@ export class GameSim {
             p.vy += cur.dirY * 55 * dt * 6;
           }
         }
+      }
+
+      // 🌬️ Bora: su üstündeki tekneyi rüzgâr yönüne sürükler (dalan ve karadaki etkilenmez)
+      if (this.gale && this.gale.state === 'blow' && !p.submerged && !p.onLand) {
+        p.vx += this.gale.dx * map.gale.push * dt;
+        p.vy += this.gale.dy * map.gale.push * dt;
       }
 
       // Integrate position (Mercan Plajı kumsalı artık tamamen yürünebilir!)
@@ -4132,7 +4199,7 @@ export class GameSim {
         }
       }
       // Drift with Turbo Sea Currents!
-      for (const cur of map.currents || []) {
+      for (const cur of this._currentsOf(map)) {
         if (b.x >= cur.x && b.x <= cur.x + cur.w && b.y >= cur.y && b.y <= cur.y + cur.h) {
           b.vx += cur.dirX * 360 * dt;
           b.vy += cur.dirY * 360 * dt;
@@ -4835,6 +4902,120 @@ export class GameSim {
     }
   }
 
+  // Akıntı listesi: gelgit dönmüşse ters yönlü kopya, değilse harita akıntıları
+  _currentsOf(map) {
+    if (this.tideSign < 0 && this.tideFlipped && map.tide && map === this.currentMap) return this.tideFlipped;
+    return map.currents || [];
+  }
+
+  _updateTide(dt, map) {
+    const cfg = map.tide;
+    this.tideTimer -= dt;
+    if (!this.tideWarned && this.tideTimer <= cfg.warn) {
+      this.tideWarned = true;
+      this._triggerBanner('🌗 GELGİT DÖNÜYOR!', `${Math.round(cfg.warn)} sn sonra tüm akıntılar ters yöne akacak!`, '#22d3ee');
+      this._pushFeed('🌗 GELGİT UYARISI: Akıntılar ters dönmek üzere!', 'event');
+      this.onEvent({ type: 'sfx', name: 'tsunamiWarn' });
+    }
+    if (this.tideTimer <= 0) {
+      this.tideSign = -this.tideSign;
+      this.tideTimer = cfg.every;
+      this.tideWarned = false;
+      for (const c of map.currents || []) this._addPulse(c.x + c.w / 2, c.y + c.h / 2, Math.max(c.w, c.h) * 0.5, 'splash', 'N');
+      this._pushFeed('🌗 GELGİT DÖNDÜ! Akıntılar artık ters yönde.', 'event');
+      this.onEvent({ type: 'sfx', name: 'splash' });
+    }
+  }
+
+  // Sis listesi: sürüklenen haritada anlık konumlar, diğerlerinde sabit harita sisleri
+  _fogsOf(map) {
+    return (this.fogs && map.fogDrift && map === this.currentMap && this.fogs.length === map.fogs.length) ? this.fogs : (map.fogs || []);
+  }
+
+  // 🌫️ Her sis kendi tabanı etrafında farklı fazla elips çizer (deterministik: fogClock'a bağlı)
+  _placeDriftFogs(map) {
+    const { amp, speed } = map.fogDrift;
+    const t = this.fogClock * speed;
+    for (let i = 0; i < map.fogs.length; i++) {
+      const base = map.fogs[i];
+      const f = this.fogs[i];
+      f.x = clamp(base.x + Math.sin(t + i * 1.9) * amp, f.r * 0.5, WORLD_W - f.r * 0.5);
+      f.y = clamp(base.y + Math.cos(t * 0.73 + i * 2.6) * amp * 0.7, f.r * 0.5, WORLD_H - f.r * 0.5);
+    }
+  }
+
+  // 🌬️ Bora döngüsü: bekle → uyar → es (esiş boyunca su üstündekilere şimşek düşer)
+  _updateGale(dt, map) {
+    const cfg = map.gale;
+    if (!this.gale) {
+      this.galeTimer -= dt;
+      if (this.galeTimer > 0) return;
+      const pool = GALE_DIRS.filter(d => d.dir !== this.lastGaleDir);
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      this.lastGaleDir = pick.dir;
+      this.gale = { id: this._nextEntityId++, dir: pick.dir, dx: pick.dx, dy: pick.dy, state: 'warn', timer: cfg.warn, max: cfg.warn, strikesLeft: cfg.strikes, strikeCd: 0.5 };
+      this._triggerBanner('🌬️ BORA GELİYOR!', `${pick.label} · Şimşek su üstünü vurur — 🤿 dal ve korun!`, '#38bdf8');
+      this._pushFeed(`🌬️ BORA UYARISI (${pick.label})!`, 'event');
+      this.onEvent({ type: 'sfx', name: 'event_storm' });
+      return;
+    }
+    const g = this.gale;
+    g.timer -= dt;
+    if (g.state === 'warn') {
+      if (g.timer <= 0) {
+        g.state = 'blow';
+        g.timer = cfg.blow;
+        g.max = cfg.blow;
+        this.onEvent({ type: 'sfx', name: 'tsunamiRoar' });
+      }
+      return;
+    }
+    if (g.strikesLeft > 0) {
+      g.strikeCd -= dt;
+      if (g.strikeCd <= 0) {
+        g.strikeCd = (cfg.blow - 0.9) / cfg.strikes;
+        g.strikesLeft -= 1;
+        this._queueLightning(map);
+      }
+    }
+    if (g.timer <= 0) {
+      this.gale = null;
+      this.galeTimer = cfg.every;
+    }
+  }
+
+  // ⚡ Su üstündeki rastgele bir teknenin gideceği yere uyarı halkası bırak (dalan / uçan / karadaki hedef olmaz)
+  _queueLightning(map) {
+    const cfg = map.gale;
+    const targets = this.players.filter(p => p.alive && !p.submerged && !(p.flyTimer > 0) && !p.onLand);
+    if (!targets.length) return;
+    const t = targets[Math.floor(Math.random() * targets.length)];
+    let x = t.x + (t.vx || 0) * 0.45 + (Math.random() - 0.5) * 70;
+    let y = t.y + (t.vy || 0) * 0.45 + (Math.random() - 0.5) * 70;
+    x = clamp(x, 60, WORLD_W - 60);
+    y = clamp(y, 60, WORLD_H - 60);
+    this.zones.push({ id: this._nextEntityId++, kind: 'lightning_warn', team: 'N', x, y, r: cfg.strikeR, life: cfg.strikeWarn, maxLife: cfg.strikeWarn });
+  }
+
+  _strikeLightning(z) {
+    const cfg = this.currentMap.gale || { dmg: 30 };
+    this._addPulse(z.x, z.y, z.r + 30, 'lightning', 'N');
+    this._addFloatText(z.x, z.y - 18, '⚡ ŞİMŞEK!', '#fde047');
+    this.onEvent({ type: 'sfx', name: 'shot_heavy' });
+    for (const p of this.players) {
+      if (!p.alive || p.flyTimer > 0) continue;
+      if (dist(z.x, z.y, p.x, p.y) > z.r + p.r) continue;
+      if (p.submerged) {
+        this._addFloatText(p.x, p.y - 32, '🤿 ŞİMŞEKTEN KORUNDU!', '#38bdf8');
+        continue;
+      }
+      this._applyDamage(p, cfg.dmg, null, 0, 0, 'Şimşek');
+      if (!p.alive) continue;
+      p.stunTimer = Math.max(p.stunTimer, 0.45);
+      p.revealTimer = Math.max(p.revealTimer, 2.0);
+    }
+  }
+
   _damageKraken(dmg, attackerId) {
     if (!this.kraken) return;
     const k = this.kraken;
@@ -4925,8 +5106,9 @@ export class GameSim {
         }
       } else {
         this._addPulse(br.x, br.y, br.r + 45, 'boom', 'N');
-        this._addFloatText(br.x, br.y - 18, '🪵 KIRILDI!', '#fde68a');
+        this._addFloatText(br.x, br.y - 18, br.wreck ? '⚓ ENKAZ ÇÖKTÜ!' : '🪵 KIRILDI!', '#fde68a');
         this.onEvent({ type: 'sfx', name: 'shot_heavy' });
+        if (br.loot) this._dropWreckLoot(br);
       }
     }
   }
@@ -5258,6 +5440,12 @@ export class GameSim {
           this.toggleDive(bot.id);
         }
       }
+    }
+
+    // ⚡ Şimşek refleksi: üstüne düşmek üzere olan şimşekten dalarak korun
+    if (!bot.submerged && bot.breath >= 22 && !bot.inShallow && !bot.onLand && bot.diveCd <= 0 && (!this.crown || this.crown.holderId !== bot.id)) {
+      const danger = this.zones.some(z => z.kind === 'lightning_warn' && z.life < 0.75 && dist(bot.x, bot.y, z.x, z.y) <= z.r + bot.r + 10);
+      if (danger) this.toggleDive(bot.id);
     }
 
     // Find visible enemies
@@ -5634,7 +5822,8 @@ export class GameSim {
     if (goalX === null) {
       if (st.repath <= 0 || dist(bot.x, bot.y, st.tx, st.ty) < 60) {
         st.repath = 2.6;
-        const fog = map.fogs[Math.floor(Math.random() * map.fogs.length)];
+        const fogsNow = this._fogsOf(map);
+        const fog = fogsNow[Math.floor(Math.random() * fogsNow.length)];
         st.tx = clamp(fog.x + (Math.random() - 0.5) * 260, 120, WORLD_W - 120);
         st.ty = clamp(fog.y + (Math.random() - 0.5) * 260, 120, WORLD_H - 120);
       }
@@ -5854,7 +6043,7 @@ export class GameSim {
     if (fleeing) {
       const fa = this._botChooseDir(bot, map, (ang, fx, fy) => {
         let sc = 0;
-        const inFogAt = map.fogs.some(f => dist(fx, fy, f.x, f.y) < f.r - 8);
+        const inFogAt = this._fogsOf(map).some(f => dist(fx, fy, f.x, f.y) < f.r - 8);
         for (const t of threats) {
           const dd = dist(fx, fy, t.x, t.y);
           sc += Math.min(dd, 600) / 100 * (t.seen ? 1 : 0.5);
@@ -5863,7 +6052,7 @@ export class GameSim {
           else if (hidden && !inFogAt && dd < 420) sc -= 2.2; // saklıyken açığa çıkma
         }
         if (inFogAt) sc += 0.7;
-        for (const c of map.currents || []) {
+        for (const c of this._currentsOf(map)) {
           if (fx > c.x && fx < c.x + c.w && fy > c.y && fy < c.y + c.h) sc += (Math.cos(ang) * c.dirX + Math.sin(ang) * c.dirY) * 0.8;
         }
         return sc + this._botEdgePenalty(map, fx, fy);
@@ -5903,7 +6092,7 @@ export class GameSim {
   _botPickHideSpot(bot, map, danger, urgent = false) {
     const st = bot.botState;
     const cands = [];
-    for (const f of map.fogs) cands.push({ x: f.x + (Math.random() - 0.5) * f.r * 0.6, y: f.y + (Math.random() - 0.5) * f.r * 0.6, fog: true });
+    for (const f of this._fogsOf(map)) cands.push({ x: f.x + (Math.random() - 0.5) * f.r * 0.6, y: f.y + (Math.random() - 0.5) * f.r * 0.6, fog: true });
     const cx = danger.length ? danger.reduce((sum, t) => sum + t.x, 0) / danger.length : WORLD_W / 2;
     const cy = danger.length ? danger.reduce((sum, t) => sum + t.y, 0) / danger.length : WORLD_H / 2;
     for (const r of map.rocks) {
@@ -6004,7 +6193,8 @@ export class GameSim {
     } else {
       if (st.repath <= 0 || dist(bot.x, bot.y, st.tx, st.ty) < 40) {
         st.repath = 4.0;
-        const fog = map.fogs[Math.floor(Math.random() * map.fogs.length)];
+        const fogsNow = this._fogsOf(map);
+        const fog = fogsNow[Math.floor(Math.random() * fogsNow.length)];
         st.tx = fog.x + (Math.random() - 0.5) * 40;
         st.ty = fog.y + (Math.random() - 0.5) * 40;
       }
@@ -6105,7 +6295,9 @@ export class GameSim {
         chests: { A: { x: this.raid.chests.A.x, y: this.raid.chests.A.y }, B: { x: this.raid.chests.B.x, y: this.raid.chests.B.y } },
         loose: this.raid.loose.map(g => ({ id: g.id, owner: g.owner, x: Math.round(g.x), y: Math.round(g.y), life: Number(g.life.toFixed(1)) }))
       } : null,
-      breakables: this.breakables.map(br => ({ id: br.id, x: br.x, y: br.y, r: br.r, hp: Math.round(br.hp), maxHp: br.maxHp, ice: Boolean(br.ice) })),
+      breakables: this.breakables.map(br => ({ id: br.id, x: br.x, y: br.y, r: br.r, hp: Math.round(br.hp), maxHp: br.maxHp, ice: Boolean(br.ice), wreck: br.wreck || undefined, loot: br.loot || undefined })),
+      tide: this.currentMap.tide ? { sign: this.tideSign, timer: Number(Math.max(0, this.tideTimer).toFixed(1)), warn: this.currentMap.tide.warn } : null,
+      fogs: this.fogs ? this.fogs.map(f => ({ x: Math.round(f.x), y: Math.round(f.y), r: f.r })) : null,
       kraken: this.kraken ? {
         id: this.kraken.id,
         x: Math.round(this.kraken.x),
@@ -6147,6 +6339,16 @@ export class GameSim {
         range: this.currentMap.lighthouse.range,
         halfAngle: this.currentMap.lighthouse.halfAngle,
         angle: Number(this.lighthouseAngle.toFixed(2))
+      } : null,
+      gale: this.gale ? {
+        id: this.gale.id,
+        dir: this.gale.dir,
+        dx: this.gale.dx,
+        dy: this.gale.dy,
+        state: this.gale.state,
+        timer: Number(Math.max(0, this.gale.timer).toFixed(2)),
+        max: this.gale.max,
+        push: this.currentMap.gale?.push || 0
       } : null,
       phaseTimer: Number(this.phaseTimer.toFixed(1)),
       roundWinnerRole: this.roundWinnerRole,

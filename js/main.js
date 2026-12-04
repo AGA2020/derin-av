@@ -86,6 +86,8 @@ import { encodeRules, decodeRules, rulesSummary, ruleShareText, normalizeFavs, a
 import { teamOdds } from './balance.js?v=14.9';
 import { cupTable, cupModes, cupNextMode, isFinalNext, cupDiscordText, CUP_MODE_LABEL } from './cup.js?v=14.9';
 
+import { localStore } from './storage.js?v=14.9';
+
 // Misafir (client) kendi teknesi için tahmin + sunucu uzlaştırması. seq sayacı oturum boyu korunur.
 const predictor = new Predictor();
 // Misafir: diğer oyuncular / mermiler host zamanında biraz geriden, ara değerlenerek çizilir.
@@ -121,21 +123,15 @@ function createBackgroundTicker(intervalMs, onTick) {
 // 🎯 Gerçek 3D (TPS) ayar yardımcıları
 const TPS_DIST_ORDER = ['yakin', 'normal', 'genis'];
 const TPS_DIST_LABEL = { yakin: '🔍 Yakın', normal: '🎥 Normal', genis: '🔭 Geniş' };
-function readLs(key) {
-  try { return localStorage.getItem(key); } catch (_) { return null; }
-}
-function writeLs(key, val) {
-  try { localStorage.setItem(key, val); } catch (_) {}
-}
 function readTpsSens() {
-  const v = parseFloat(readLs('derinav_tps_sens'));
+  const v = parseFloat(localStore.getItem('derinav_tps_sens'));
   return Number.isFinite(v) ? Math.max(0.4, Math.min(2.2, v)) : 1;
 }
 
 const app = {
   mode: 'menu', // menu | host | client | offline
-  myName: localStorage.getItem('derinav_name') || '',
-  mySkin: localStorage.getItem('derinav_skin') || 'auto',
+  myName: localStore.getItem('derinav_name') || '',
+  mySkin: localStore.getItem('derinav_skin') || 'auto',
   myId: null,
   roomCode: null,
   net: null,
@@ -148,17 +144,17 @@ const app = {
   renderer3d: null,
   loading3d: false,
   viewMode: '3d', // 2D yalnızca WebGL açılmayan cihazlarda otomatik yedektir
-  camStyle: localStorage.getItem('derinav_cam_style') === '2.5d'
+  camStyle: localStore.getItem('derinav_cam_style') === '2.5d'
     ? '2.5d'
-    : (localStorage.getItem('derinav_cam_style') === 'tps' ? 'tps' : (window.innerWidth < 760 ? '2.5d' : 'tps')), // Varsayılan: Masaüstünde Gerçek 3D (TPS)!
+    : (localStore.getItem('derinav_cam_style') === 'tps' ? 'tps' : (window.innerWidth < 760 ? '2.5d' : 'tps')), // Varsayılan: Masaüstünde Gerçek 3D (TPS)!
   tpsYaw: 0,
   tpsPitch: 0.18,
   // 🎯 Gerçek 3D (TPS) oyuncu ayarları: fare hassasiyeti, nişan yardımı, kamera mesafesi
   tpsSens: readTpsSens(),
-  tpsAssist: readLs('derinav_tps_assist') !== '0',
-  tpsDist: TPS_DIST_ORDER.includes(readLs('derinav_tps_dist')) ? readLs('derinav_tps_dist') : 'normal',
-  gfxQuality: ['low', 'medium', 'ultra'].includes(localStorage.getItem('derinav_gfx_quality'))
-    ? localStorage.getItem('derinav_gfx_quality')
+  tpsAssist: localStore.getItem('derinav_tps_assist') !== '0',
+  tpsDist: TPS_DIST_ORDER.includes(localStore.getItem('derinav_tps_dist')) ? localStore.getItem('derinav_tps_dist') : 'normal',
+  gfxQuality: ['low', 'medium', 'ultra'].includes(localStore.getItem('derinav_gfx_quality'))
+    ? localStore.getItem('derinav_gfx_quality')
     : (window.innerWidth < 760 ? 'medium' : 'ultra'),
   keys: new Set(),
   mouseX: 0,
@@ -225,10 +221,10 @@ const HOST_UID_KEY = 'derinav_uid_v1';
 const TELEM_PREFIX = 'derinav2v2/telemetry/aga2020/v4';
 
 function getHostUid() {
-  let uid = localStorage.getItem(HOST_UID_KEY);
+  let uid = localStore.getItem(HOST_UID_KEY);
   if (!uid) {
     uid = 'u_' + Math.random().toString(36).slice(2, 10);
-    try { localStorage.setItem(HOST_UID_KEY, uid); } catch (_) {}
+    localStore.setItem(HOST_UID_KEY, uid);
   }
   return uid;
 }
@@ -265,7 +261,7 @@ function mergeTelemetryList(list) {
 
 function loadCareer() {
   try {
-    const raw = JSON.parse(localStorage.getItem(CAREER_KEY) || 'null');
+    const raw = JSON.parse(localStore.getItem(CAREER_KEY) || 'null');
     if (raw && typeof raw === 'object') return raw;
   } catch (_) {}
   return { matches: 0, wins: 0, sinks: 0, damage: 0, bestDmg: 0, mvps: 0, ambushes: 0, rescues: 0, chars: {} };
@@ -273,7 +269,7 @@ function loadCareer() {
 
 function getUnlockedAchievements() {
   try {
-    const arr = JSON.parse(localStorage.getItem(ACH_KEY) || '[]');
+    const arr = JSON.parse(localStore.getItem(ACH_KEY) || '[]');
     if (Array.isArray(arr)) return new Set(arr);
   } catch (_) {}
   return new Set();
@@ -285,7 +281,7 @@ function unlockAchievement(id, silent = false) {
   const set = getUnlockedAchievements();
   if (set.has(id)) return false;
   set.add(id);
-  try { localStorage.setItem(ACH_KEY, JSON.stringify([...set])); } catch (_) {}
+  localStore.setItem(ACH_KEY, JSON.stringify([...set]));
   if (!silent) {
     sfx.play('win');
     showToast(`🏅 BAŞARIM AÇILDI: ${def.icon} ${def.name} (${def.reward})`);
@@ -323,7 +319,7 @@ function recordCareerMatch(st, awards) {
   c.rescues += meStat.rescues || 0;
   c.chars = c.chars || {};
   c.chars[meStat.charId] = (c.chars[meStat.charId] || 0) + 1;
-  try { localStorage.setItem(CAREER_KEY, JSON.stringify(c)); } catch (_) {}
+  localStore.setItem(CAREER_KEY, JSON.stringify(c));
   syncCareerAchievements(c, false);
 
   const humans = (st.players || []).filter(p => !p.isBot).length;
@@ -349,7 +345,7 @@ function recordCareerMatch(st, awards) {
 // ============================================================
 
 function getProgress() {
-  return loadProgress(localStorage, dayKey());
+  return loadProgress(localStore, dayKey());
 }
 
 function getMyLevel() {
@@ -395,7 +391,7 @@ function recordProgressMatch(m, matchKey) {
   const prog = getProgress();
   const res = applyMatch(prog, m, matchKey);
   if (!res) return app.lastXpResult || null;
-  saveProgress(localStorage, prog);
+  saveProgress(localStore, prog);
   res.daily = prog.daily;
 
   // Toast'lar sırayla gösterilir (tek toast alanı var)
@@ -716,7 +712,7 @@ function renderDailyBody() {
     btn.onclick = () => {
       const p = getProgress();
       if (rerollQuest(p, btn.dataset.reroll)) {
-        saveProgress(localStorage, p);
+        saveProgress(localStore, p);
         sfx.play('ui');
         showToast('🔄 Görev değiştirildi! (Bugünlük hakkın kullanıldı)');
         renderDailyBody();
@@ -736,7 +732,7 @@ function openDailyModal() {
 
 function loadTelemetry(key = TELEM_KEY) {
   try {
-    const raw = JSON.parse(localStorage.getItem(key) || 'null');
+    const raw = JSON.parse(localStore.getItem(key) || 'null');
     if (raw && raw.items) return raw;
   } catch (_) {}
   return { version: GAME_VERSION, updatedAt: '', rounds: 0, roles: { hunterWins: 0, preyWins: 0, ffaRounds: 0 }, items: {}, chars: {}, maps: {}, skills: {} };
@@ -771,7 +767,7 @@ function recordRoundTelemetry(ev) {
     }
   }
   recordNetTelemetry(t); // 📡 odadaki herkesin bağlantı kalitesi (ping, FPS, paket yetişmeme)
-  try { localStorage.setItem(key, JSON.stringify(t)); } catch (_) {}
+  localStore.setItem(key, JSON.stringify(t));
   // Cloud retained MQTT sync — SADECE gerçek PvP (host başına ayrı kanal, kimse başkasının verisini ezmez!)
   if (isPvp) app.net?.publishRetained(`${TELEM_PREFIX}/${getHostUid()}`, t);
 }
@@ -995,7 +991,10 @@ function setScreen(name) {
     $(id).classList.toggle('active', id === `screen-${name}`);
   });
   if (name === 'home') renderHomeProgress();
-  else finishBootCurtain(); // menüden çıkıldı: lobi / oyun kendi sahnesini çizer
+  else {
+    finishBootCurtain();
+    app.renderer3d?.loadGameplayModels();
+  }
   const gameEl = $('screen-game');
   const lobbyEl = $('screen-lobby');
   const homeEl = $('screen-home');
@@ -1142,57 +1141,72 @@ function stopHostTicker() {
 // ============================================================
 
 function initNet(isHost, roomCode, reuseId = null) {
+  clearTimeout(app.joinTimeout);
+  app.joinTimeout = null;
   if (app.net) app.net.disconnect();
   app.presence.reset();
-  app.net = new NetClient({
+  const joinDeadline = performance.now() + REJOIN.joinMs;
+  let brokersReadyAt = null;
+  let lastJoinAt = -Infinity;
+  const sendJoin = () => {
+    lastJoinAt = performance.now();
+    net.send({ type: 'join', name: app.myName, skinId: app.mySkin, lvl: getMyLevel(), uid: getHostUid() });
+  };
+  const waitForJoin = () => {
+    if (app.net !== net || app.joinAnswered) return;
+    const now = performance.now();
+    if (net.connected && !net.isStillSearching()) brokersReadyAt ??= now;
+    if (now >= joinDeadline || (brokersReadyAt !== null && now - brokersReadyAt >= REJOIN.roomReplyMs)) {
+      failGuestJoin(net);
+      return;
+    }
+    if (net.connected && now - lastJoinAt >= REJOIN.retryMs) sendJoin();
+    app.joinTimeout = setTimeout(waitForJoin, 500);
+  };
+  const net = new NetClient({
     clientId: isHost ? null : reuseId,
     onStatus: (status, text) => {
+      if (app.net !== net) return;
       $('net-status').textContent = text;
       $('net-status').dataset.state = status;
       if (status === 'connected') {
         if (!isHost) {
-          app.net.send({ type: 'join', name: app.myName, skinId: app.mySkin, lvl: getMyLevel(), uid: getHostUid() });
-          // ⏱️ Sunucu bağlandıktan sonra 4.5 sn içinde Host'tan yanıt gelmezse oda kapanmıştır!
-          // (Diğer sunucuya hâlâ bağlanılıyorsa kurucu orada olabilir → biraz daha bekle)
-          clearTimeout(app.joinTimeout);
-          const joinDeadline = performance.now() + 14000;
-          let lastSearchingAt = 0;
-          const checkJoin = () => {
-            const now = performance.now();
-            if (app.net?.isStillSearching?.()) lastSearchingAt = now;
-            // Geç bağlanan sunucuya join yeni gitti → kurucunun cevabı için 3 sn daha tanı
-            if (now < joinDeadline && now - lastSearchingAt < 3000) {
-              app.joinTimeout = setTimeout(checkJoin, 500);
-              return;
-            }
-            if (app.mode === 'client' && !app.joinAnswered) {
-              // 🔌 Otomatik geri bağlanmada bir kez daha dene (ağ henüz toparlanmamış olabilir)
-              if (app.autoRejoinTries > 0 && app.autoRejoinTries < REJOIN.maxAutoTries) {
-                app.joinTimeout = setTimeout(startAutoRejoin, REJOIN.retryMs);
-                return;
-              }
-              app.autoRejoinTries = 0;
-              const deadCode = app.roomCode || '';
-              leaveRoom();
-              $('input-code').value = '';
-              showToast(`⚠️ ${deadCode} odası artık aktif değil veya kurucu çıkmış!`);
-            }
-          };
-          app.joinTimeout = setTimeout(checkJoin, 4500);
+          sendJoin();
         } else {
           broadcastLobby();
         }
+      } else if (status === 'error' && !isHost) {
+        queueMicrotask(() => failGuestJoin(net));
       }
     },
     onMessage: (msg) => {
+      if (app.net !== net) return;
       if (app.mode === 'host') handleHostReceive(msg);
       else if (app.mode === 'client') handleClientReceive(msg);
     }
   });
-  app.myId = app.net.clientId;
+  app.net = net;
+  app.myId = net.clientId;
   app.roomCode = roomCode;
-  if (!isHost) saveRejoin(sessionStore(), roomCode, app.myId);
-  app.net.connect(roomCode, isHost);
+  if (!isHost) {
+    app.joinTimeout = setTimeout(waitForJoin, 500);
+    saveRejoin(sessionStore(), roomCode, app.myId);
+  }
+  net.connect(roomCode, isHost);
+}
+
+function failGuestJoin(net) {
+  if (app.net !== net || app.mode !== 'client' || app.joinAnswered) return;
+  clearTimeout(app.joinTimeout);
+  if (app.autoRejoinTries > 0) {
+    app.joinTimeout = setTimeout(() => {
+      if (app.net === net && !app.joinAnswered) startAutoRejoin();
+    }, REJOIN.retryMs);
+    return;
+  }
+  const code = app.roomCode;
+  leaveRoom();
+  showToast(`⚠️ ${code} odasına bağlanılamadı. Oda kodunu ve bağlantını kontrol edip tekrar dene.`);
 }
 
 // ============================================================
@@ -1230,18 +1244,25 @@ function presenceText(kind, label) {
   return `🔌 ${label} koptu — dönene kadar yerine bot oynuyor`;
 }
 
-// Kurucu: maç sürerken sessizleşen misafirin yerine bot geçer (sahibi dönünce geri alır)
+// Kurucu: sessiz kalan misafirin yeri lobide boşalır; maçta yerini bot devralır.
 function checkGuestPresence(now) {
   if (app.mode !== 'host' || !app.sim) return;
   if (now - (app.presenceCheckAt || 0) < PRESENCE.checkMs) return;
   app.presenceCheckAt = now;
   const guests = app.sim.slots.filter(s => s.id && !s.isBot && s.id !== app.myId).map(s => s.id);
   const silent = app.presence.silent(guests, now);
-  if (app.sim.phase === 'lobby' || !silent.length) return;
+  if (!silent.length) return;
+  const inLobby = app.sim.phase === 'lobby';
   for (const id of silent) {
     const name = app.sim.slots.find(s => s.id === id)?.name;
     app.sim.removeHuman(id);
-    announcePresence('away', id, name);
+    app.presence.forget(id);
+    if (inLobby) {
+      app.net?.dropPeer(id);
+      showToast(`🔌 ${name} bağlantısını kaybetti — lobideki yeri boşaldı`);
+    } else {
+      announcePresence('away', id, name);
+    }
   }
   broadcastLobby();
   renderLobby();
@@ -1291,6 +1312,7 @@ function createHostSim() {
   // tarayıcının kalıcı uid'si de tutulur; gizli sekme / temizlenmiş depolama ile aşılabilir (yumuşak ban).
   app.kicked = { ids: new Set(), uids: new Set() };
   app.peerUids = new Map();
+  app.seatCommands = new Map();
   app.kickArm = null;
   startHostTicker();
 }
@@ -1310,6 +1332,7 @@ function kickPlayer(id) {
   const uid = app.peerUids.get(id);
   if (uid) app.kicked.uids.add(uid);
   app.peerUids.delete(id);
+  app.presence.forget(id);
   app.sim.removeHuman(id);
   app.net?.send({ type: 'kicked', to: id });
   setTimeout(() => app.net?.dropPeer?.(id), 1500); // 'kicked' mesajı ulaştıktan sonra doğrudan bağlantıyı kes
@@ -1323,7 +1346,7 @@ function kickPlayer(id) {
 function startHostOnline() {
   const name = ($('input-name').value || '').trim() || `Kaptan${Math.floor(10 + Math.random() * 89)}`;
   app.myName = name.slice(0, 14);
-  localStorage.setItem('derinav_name', app.myName);
+  localStore.setItem('derinav_name', app.myName);
 
   const code = generateRoomCode();
   app.mode = 'host';
@@ -1342,7 +1365,7 @@ function startHostOnline() {
 function startQuickSolo() {
   const name = ($('input-name').value || '').trim() || 'Kaptan';
   app.myName = name.slice(0, 14);
-  localStorage.setItem('derinav_name', app.myName);
+  localStore.setItem('derinav_name', app.myName);
 
   if (app.net) app.net.disconnect();
   app.mode = 'offline';
@@ -1366,7 +1389,7 @@ function startQuickSolo() {
 function startTutorial() {
   const name = ($('input-name').value || '').trim() || 'Kaptan';
   app.myName = name.slice(0, 14);
-  localStorage.setItem('derinav_name', app.myName);
+  localStore.setItem('derinav_name', app.myName);
 
   if (app.net) app.net.disconnect();
   app.mode = 'offline';
@@ -1404,7 +1427,7 @@ function endTutorial() {
 function completeTutorial() {
   const prog = getProgress();
   const gained = claimTutorialReward(prog);
-  if (gained > 0) saveProgress(localStorage, prog);
+  if (gained > 0) saveProgress(localStore, prog);
   app.tutorialXpPending = gained;
   applyTutorialXpToPanel();
   const newAch = unlockAchievement(TUTORIAL_ACH, true);
@@ -1545,11 +1568,11 @@ function stepTutorial(dt) {
 function maybeShowTip(st, now) {
   if (!st || st.phase !== 'playing' || now < app.tipNextAt || now < app.tipCheckAt) return;
   app.tipCheckAt = now + 500;
-  if (!app.tipSeen) app.tipSeen = loadSeenTips(localStorage);
+  if (!app.tipSeen) app.tipSeen = loadSeenTips(localStore);
   const key = pickTip(st, app.myId, app.tipSeen);
   if (!key) return;
   app.tipSeen.add(key);
-  saveSeenTips(localStorage, app.tipSeen);
+  saveSeenTips(localStore, app.tipSeen);
   const tip = TIPS[key];
   const el = $('tip-card');
   if (!el || !tip) return;
@@ -1566,7 +1589,7 @@ function maybeShowTip(st, now) {
 
 function setKillcamEnabled(on, silent = false) {
   app.kcEnabled = Boolean(on);
-  writeLs('derinav_killcam_v1', app.kcEnabled ? '1' : '0');
+  localStore.setItem('derinav_killcam_v1', app.kcEnabled ? '1' : '0');
   if (!app.kcEnabled && app.kc) stopKillcam();
   syncTpsOptsPanel();
   if (!silent) showToast(app.kcEnabled ? '🎥 Killcam açıldı (K ile kapatabilirsin)' : '🎥 Killcam kapatıldı (K ile tekrar açabilirsin)');
@@ -1645,22 +1668,29 @@ function joinOnlineRoom(rawCode, opts = {}) {
   }
   // 🔌 Bu sekme bu odadan daha önce koptuysa eski kimlikle dön (kopyalanmış sekme o kimliği kullanmıyorsa)
   if (!('reuseId' in opts)) {
+    const sameRoom = app.mode === 'client' && app.roomCode === code;
     const rec = loadRejoin(sessionStore(), code);
-    if (rec) {
-      const already = app.mode === 'client' && app.myId === rec.id; // otomatik geri bağlanma: zaten bu sekmenin kimliği
-      (already ? Promise.resolve(false) : isIdBusyElsewhere(tabChannel, rec.id))
-        .then(busy => joinOnlineRoom(code, { ...opts, reuseId: busy ? null : rec.id }));
+    if (opts.rejoin && sameRoom) {
+      opts = { ...opts, reuseId: app.myId };
+    } else if (rec) {
+      const previousNet = app.net;
+      isIdBusyElsewhere(tabChannel, rec.id).then(busy => {
+        if (app.net === previousNet) joinOnlineRoom(code, { ...opts, reuseId: busy ? null : rec.id });
+      });
       return;
+    } else {
+      opts = { ...opts, reuseId: null };
     }
-    opts = { ...opts, reuseId: null };
   }
   const name = ($('input-name').value || '').trim() || `Tayfa${Math.floor(10 + Math.random() * 89)}`;
   app.myName = name.slice(0, 14);
-  localStorage.setItem('derinav_name', app.myName);
+  localStore.setItem('derinav_name', app.myName);
 
   stopHostTicker();
   clearTimeout(app.joinTimeout);
   app.joinAnswered = false;
+  app.lastSeatPacketN = -Infinity;
+  app.lastHostPacketAt = 0;
   // 🔌 Otomatik geri bağlanma: ekran son haliyle donuk kalır (lobiye atlayıp geri gelmez)
   if (opts.rejoin && app.mode === 'client' && (app.lobbyState || app.liveState)) {
     initNet(false, code, opts.reuseId);
@@ -1693,13 +1723,12 @@ function leaveRoom() {
   app.pingMs = null;
   app.lastPingSent = 0;
   sfx.setMusicIntensity('off');
-  if (app.mode === 'client' && app.net?.connected) {
-    app.net.send({ type: 'leave' });
-  } else if (app.mode === 'host' && app.net?.connected) {
-    app.net.send({ type: 'hostClosed' });
-  }
+  const net = app.net;
+  app.net = null;
+  if (app.mode === 'client') net?.close({ type: 'leave' });
+  else if (app.mode === 'host') net?.close({ type: 'hostClosed' });
+  else net?.disconnect();
   stopHostTicker();
-  if (app.net) app.net.disconnect();
   app.mode = 'menu';
   app.sim = null;
   app.pred = null;
@@ -1729,8 +1758,14 @@ function leaveRoom() {
 function handleHostReceive(msg) {
   if (!app.sim) return;
   const sender = msg.from;
-  const awaySlot = sender ? app.sim.slots.find(s => s.id === sender && s.away) : null;
-  if (sender && msg.type !== 'pingRoom') app.presence.seen(sender, Date.now());
+  const member = sender ? app.sim.slots.find(s => s.id === sender) : null;
+  const awaySlot = member?.away ? member : null;
+  const lastSeatCommand = app.seatCommands.get(sender);
+  if ((msg.type === 'join' || msg.type === 'leave') && msg.n <= lastSeatCommand?.n) return;
+  if (msg.type !== 'join' && msg.type !== 'pingRoom') {
+    if (!member || (member.isBot && !awaySlot) || lastSeatCommand?.left) return;
+    app.presence.seen(sender, Date.now());
+  }
   // 🔌 Yerine bot oynayan misafirden yeniden ses geldi (sekmesine döndü / ağı düzeldi) → dümeni geri al
   if (awaySlot && msg.type !== 'join' && msg.type !== 'leave' && msg.type !== 'pingRoom' && !isKicked(sender, app.peerUids?.get(sender))) {
     app.sim.reclaimHuman(sender);
@@ -1754,6 +1789,8 @@ function handleHostReceive(msg) {
         app.net?.send({ type: 'roomFull', to: sender, cap });
         break;
       }
+      app.seatCommands.set(sender, { n: msg.n, left: false });
+      app.presence.seen(sender, Date.now());
       if (awaySlot) announcePresence('back', sender, awaySlot.name);
       if (uid) app.peerUids?.set(sender, uid);
       if (msg.skinId) app.sim.pickSkin(sender, msg.skinId);
@@ -1778,9 +1815,10 @@ function handleHostReceive(msg) {
     }
     case 'leave': {
       app.presence.forget(sender);
-      const leaving = app.sim.phase !== 'lobby' ? app.sim.slots.find(s => s.id === sender && !s.isBot) : null;
+      const leaving = app.sim.phase !== 'lobby' && !member.isBot ? member.name : null;
       app.sim.removeHuman(sender);
-      if (leaving) announcePresence('left', sender, leaving.name);
+      app.seatCommands.set(sender, { n: msg.n, left: true });
+      if (leaving) announcePresence('left', sender, leaving);
       app.net?.dropPeer?.(sender);
       broadcastLobby();
       renderLobby();
@@ -1863,12 +1901,25 @@ function handleHostReceive(msg) {
 }
 
 function handleClientReceive(msg) {
-  app.lastHostPacketAt = performance.now();
-  if (msg.type === 'lobby' || msg.type === 'state') app.joinAnswered = true;
-  if (app.autoRejoinTries > 0 && (msg.type === 'lobby' || msg.type === 'state')) {
-    app.autoRejoinTries = 0;
-    showToast('✅ Maça geri döndün — kaldığın yerden devam!');
+  if (msg.type === 'lobby' || msg.type === 'state') {
+    const members = msg.type === 'lobby' ? msg.data?.slots : msg.data?.players;
+    const ownSeat = members?.some(p => p.id === app.myId && !p.isBot);
+    if (ownSeat && Number.isFinite(msg.n)) app.lastSeatPacketN = Math.max(app.lastSeatPacketN, msg.n);
+    if (!app.joinAnswered) {
+      if (!ownSeat) return;
+      app.joinAnswered = true;
+      clearTimeout(app.joinTimeout);
+      app.joinTimeout = null;
+      if (app.autoRejoinTries > 0) {
+        app.autoRejoinTries = 0;
+        showToast('✅ Odaya geri döndün — kaldığın yerden devam!');
+      }
+    } else if (!ownSeat && msg.type === 'lobby' && msg.data?.phase === 'lobby' && msg.n > app.lastSeatPacketN) {
+      startAutoRejoin();
+      return;
+    }
   }
+  app.lastHostPacketAt = performance.now();
   switch (msg.type) {
     case 'presence': {
       if (msg.id === app.myId) {
@@ -1908,7 +1959,6 @@ function handleClientReceive(msg) {
       break;
     }
     case 'lobby': {
-      if (app.joinTimeout) { clearTimeout(app.joinTimeout); app.joinTimeout = null; }
       const prevJson = app.lobbyState ? JSON.stringify(app.lobbyState) : '';
       app.lobbyState = msg.data;
       checkVersionMismatch(app.lobbyState?.version);
@@ -1921,7 +1971,6 @@ function handleClientReceive(msg) {
       break;
     }
     case 'state': {
-      if (app.joinTimeout) { clearTimeout(app.joinTimeout); app.joinTimeout = null; }
       app.liveState = msg.data;
       interp.push(msg.data, performance.now());
       app.kcRec.record(msg.data); // 🎥 killcam tamponu
@@ -1967,6 +2016,9 @@ function buildPredCtx(st, me) {
     ch: CHAR_MAP[me.charId] || CHARACTERS[0],
     lobby: st.phase === 'lobby',
     fly: (me.fly || 0) > 0,
+    sub: Boolean(me.submerged),
+    tideSign: st.tide?.sign === -1 ? -1 : 1,
+    wind: st.gale && st.gale.state === 'blow' ? { x: st.gale.dx * (st.gale.push || 0), y: st.gale.dy * (st.gale.push || 0) } : null,
     breakables: st.breakables || [],
     fallbackMs: estimateMaxSpeed(me, st)
   };
@@ -2089,15 +2141,7 @@ function updateLobbyRoamHud(st) {
   const bKey = st.banner ? String(st.banner.id) : 'none';
   if (app.hudCache._roamBanner !== bKey) {
     app.hudCache._roamBanner = bKey;
-    const el = $('hud-banner');
-    if (el) {
-      if (st.banner) {
-        el.innerHTML = `<div class="hb-title" style="color:${st.banner.color || '#ffd166'}">${st.banner.text}</div><div class="hb-sub">${st.banner.sub || ''}</div>`;
-        el.classList.add('show');
-      } else {
-        el.classList.remove('show');
-      }
-    }
+    renderHudBanner(st.banner);
   }
 }
 
@@ -2254,11 +2298,11 @@ function renderLobby() {
       <div class="slot-card ${isMe ? 'me' : ''}">
         <div class="slot-avatar" style="background:${ch.color}22;border-color:${ch.color}">${getCharPortraitSvg(s.charId)}</div>
         <div class="slot-info">
-          <div class="slot-name">${!s.isBot && s.lvl ? lvlBadge(s.lvl, 'sm') : ''}${s.name} ${isMe ? '<span class="tag-me">SEN</span>' : ''} ${s.away ? '<span class="tag-bot tag-away" title="Bağlantısı koptu — dönene kadar yerine bot oynuyor">🔌 KOPTU</span>' : (s.isBot ? '<span class="tag-bot">BOT</span>' : '')} ${(s.wins || 0) > 0 ? `<span class="tag-wins" title="Bu akşamki maç galibiyeti">🏆 ${s.wins}</span>` : ''}</div>
+          <div class="slot-name">${!s.isBot && s.lvl ? lvlBadge(s.lvl, 'sm') : ''}${escapeHtmlLite(s.name)} ${isMe ? '<span class="tag-me">SEN</span>' : ''} ${s.away ? '<span class="tag-bot tag-away" title="Bağlantısı koptu — dönene kadar yerine bot oynuyor">🔌 KOPTU</span>' : (s.isBot ? '<span class="tag-bot">BOT</span>' : '')} ${(s.wins || 0) > 0 ? `<span class="tag-wins" title="Bu akşamki maç galibiyeti">🏆 ${s.wins}</span>` : ''}</div>
           <div class="slot-char">${ch.name} · ${ch.roleTag}</div>
         </div>
         ${isHostLike && s.isBot ? `<button class="btn-mini danger" data-del-bot="${s.idx}">Çıkar</button>` : ''}
-        ${canKick && !s.isBot && !isMe ? `<button class="btn-mini danger" data-kick="${s.id}" title="Oyuncuyu lobiden at">${kickArmed(s.id) ? 'Emin misin?' : '🚪 At'}</button>` : ''}
+        ${canKick && !s.isBot && !isMe ? `<button class="btn-mini danger" data-kick="${escapeHtmlLite(s.id)}" title="Oyuncuyu lobiden at">${kickArmed(s.id) ? 'Emin misin?' : '🚪 At'}</button>` : ''}
       </div>
     `;
   };
@@ -2332,7 +2376,7 @@ function renderLobby() {
           return;
         }
         app.mySkin = skinId;
-        localStorage.setItem('derinav_skin', skinId);
+        localStore.setItem('derinav_skin', skinId);
         sfx.play('ui');
         if (app.sim) {
           app.sim.pickSkin(app.myId, skinId);
@@ -2650,7 +2694,7 @@ function renderDraftUI() {
   setIfChanged('draftReady', readyKey, () => {
     $('draft-ready-list').innerHTML = st.slots.map(s => {
       const r = isRaid ? `Takım ${s.team}` : isFfa ? 'FFA' : ((s.team === 'A') ? (teamAIsHunter ? 'Avcı' : 'Av') : (teamAIsHunter ? 'Av' : 'Avcı'));
-      return `<span class="ready-pill ${s.readyItems ? 'ok' : ''}">${s.name} (${r}) ${s.readyItems ? '✓' : '...'}</span>`;
+      return `<span class="ready-pill ${s.readyItems ? 'ok' : ''}">${escapeHtmlLite(s.name)} (${r}) ${s.readyItems ? '✓' : '...'}</span>`;
     }).join('');
   });
 }
@@ -2666,6 +2710,23 @@ function setIfChanged(key, val, applyFn) {
   }
 }
 
+function renderHudBanner(banner) {
+  const el = $('hud-banner');
+  if (!el) return;
+  el.classList.toggle('show', Boolean(banner));
+  if (!banner) return;
+  const color = banner.color || '#ffd166';
+  const title = document.createElement('div');
+  title.className = 'hb-title';
+  title.style.color = color;
+  title.textContent = banner.text;
+  const sub = document.createElement('div');
+  sub.className = 'hb-sub';
+  sub.textContent = banner.sub || '';
+  el.style.borderColor = color;
+  el.replaceChildren(title, sub);
+}
+
 function updateHudFromState(st) {
   if (!st) return;
   const map = SEA_MAPS[(st.mapIndex || 0) % SEA_MAPS.length];
@@ -2675,17 +2736,7 @@ function updateHudFromState(st) {
 
   // 🔥 Seri / Özel Anons Bannerı
   const bKey = st.banner ? `${st.banner.id}` : 'none';
-  setIfChanged('banner', bKey, () => {
-    const el = $('hud-banner');
-    if (!el) return;
-    if (st.banner) {
-      el.style.borderColor = st.banner.color || '#ffb703';
-      el.innerHTML = `<div class="hb-title" style="color:${st.banner.color}">${st.banner.text}</div><div class="hb-sub">${st.banner.sub || ''}</div>`;
-      el.classList.add('show');
-    } else {
-      el.classList.remove('show');
-    }
-  });
+  setIfChanged('banner', bKey, () => renderHudBanner(st.banner));
   const isCrown = st.mode === 'crown';
   const isFfa = st.mode === 'ffa' || isCrown;
   setIfChanged('scoreMode', isFfa, () => {
@@ -2923,29 +2974,47 @@ function updateHudFromState(st) {
   setIfChanged('teams', teamKey, () => {
     const hIcons = (p) => (p.maxLives || 1) > 1 ? ` ${'❤️'.repeat(Math.max(0, p.lives || 0))}` : '';
     const isOut = (p) => !p.alive && (p.lives || 0) <= 0 && !isCrown;
-    if (isCrown) {
-      const all = (st.players || []).slice().sort((a, b) => (st.crownScores?.[b.id] || 0) - (st.crownScores?.[a.id] || 0));
-      const chip = p => `<span class="mini-p ${p.hasCrown ? 'alive' : ''}">${p.hasCrown ? '👑' : '⚓'} ${p.name}${hIcons(p)}: <b>${st.crownScores?.[p.id] || 0}/100</b> (${st.ffaScores?.[p.id] || 0}🏆)</span>`;
-      const half = all.length > 4 ? Math.ceil(all.length / 2) : all.length; // 5-6 kişide skor listesi iki yana bölünür
-      $('hud-team-a').innerHTML = all.slice(0, half).map(chip).join('');
-      $('hud-team-b').innerHTML = all.slice(half).map(chip).join('');
-    } else if (isFfa) {
-      const all = (st.players || []).slice().sort((a, b) => (st.ffaScores?.[b.id] || 0) - (st.ffaScores?.[a.id] || 0));
-      const chip = p => `<span class="mini-p ${isOut(p) ? 'sunk' : 'alive'}">${p.bounty ? '💰' : '💀'} ${p.name}${hIcons(p)}: <b>${st.ffaScores?.[p.id] || 0}</b></span>`;
-      const half = all.length > 4 ? Math.ceil(all.length / 2) : all.length; // 5-6 kişide skor listesi iki yana bölünür
-      $('hud-team-a').innerHTML = all.slice(0, half).map(chip).join('');
-      $('hud-team-b').innerHTML = all.slice(half).map(chip).join('');
+    const players = st.players || [];
+    if (isCrown || isFfa) {
+      const scores = isCrown ? st.crownScores : st.ffaScores;
+      const all = players.slice().sort((a, b) => (scores?.[b.id] || 0) - (scores?.[a.id] || 0));
+      const chip = p => {
+        const el = document.createElement('span');
+        const icon = isCrown ? (p.hasCrown ? '👑' : '⚓') : (p.bounty ? '💰' : '💀');
+        const state = isCrown ? (p.hasCrown ? 'alive' : '') : (isOut(p) ? 'sunk' : 'alive');
+        el.className = `mini-p ${state}`;
+        el.textContent = `${icon} ${p.name}${hIcons(p)}: `;
+        const score = document.createElement('b');
+        score.textContent = isCrown ? `${scores?.[p.id] || 0}/100` : (scores?.[p.id] || 0);
+        el.append(score);
+        if (isCrown) el.append(` (${st.ffaScores?.[p.id] || 0}🏆)`);
+        return el;
+      };
+      const half = all.length > 4 ? Math.ceil(all.length / 2) : all.length;
+      $('hud-team-a').replaceChildren(...all.slice(0, half).map(chip));
+      $('hud-team-b').replaceChildren(...all.slice(half).map(chip));
     } else {
-      const teamA = (st.players || []).filter(p => p.team === 'A');
-      const teamB = (st.players || []).filter(p => p.team === 'B');
-      $('hud-team-a').innerHTML = teamA.map(p => `<span class="mini-p ${isOut(p) ? 'sunk' : 'alive'}" title="${p.name}">${p.bounty ? '💰' : (p.role === 'hunter' ? '🎯' : '🌊')} ${p.name}${hIcons(p)}</span>`).join('');
-      $('hud-team-b').innerHTML = teamB.map(p => `<span class="mini-p ${isOut(p) ? 'sunk' : 'alive'}" title="${p.name}">${p.bounty ? '💰' : (p.role === 'hunter' ? '🎯' : '🌊')} ${p.name}${hIcons(p)}</span>`).join('');
+      const chip = p => {
+        const el = document.createElement('span');
+        el.className = `mini-p ${isOut(p) ? 'sunk' : 'alive'}`;
+        el.title = p.name;
+        el.textContent = `${p.bounty ? '💰' : (p.role === 'hunter' ? '🎯' : '🌊')} ${p.name}${hIcons(p)}`;
+        return el;
+      };
+      $('hud-team-a').replaceChildren(...players.filter(p => p.team === 'A').map(chip));
+      $('hud-team-b').replaceChildren(...players.filter(p => p.team === 'B').map(chip));
     }
   });
 
   const feedKey = (st.feed || []).map(f => f.id).join(',');
   setIfChanged('feed', feedKey, () => {
-    $('hud-feed').innerHTML = (st.feed || []).map(f => `<div class="feed-item ${f.kind}">${f.text}</div>`).join('');
+    const entries = (st.feed || []).map(f => {
+      const el = document.createElement('div');
+      el.className = `feed-item ${f.kind}`;
+      el.textContent = f.text;
+      return el;
+    });
+    $('hud-feed').replaceChildren(...entries);
   });
 
   // 🟢 Canlı Ping Göstergesi (HOST / SOLO / ms)
@@ -3325,7 +3394,7 @@ function renderIntroVS(st) {
           <div class="vs-card-top">
             <div class="vs-avatar">${getCharPortraitSvg(p.charId)}</div>
             <div class="vs-meta">
-              <div class="vs-name">${p.name} ${isMe ? '<span class="tag-me">SEN</span>' : ''}</div>
+              <div class="vs-name">${escapeHtmlLite(p.name)} ${isMe ? '<span class="tag-me">SEN</span>' : ''}</div>
               <div class="vs-char">${ch.name} · ${ch.roleTag}</div>
             </div>
           </div>
@@ -3512,7 +3581,7 @@ function setupVictoryStage(st, awards, key) {
           <div class="p2d-spot place-${i + 1}">
             ${i === 0 ? '<div class="p2d-crown">👑</div>' : ''}
             <div class="p2d-char" style="--c:${col}">${getCharPortraitSvg(p.charId)}</div>
-            <div class="p2d-name">${medals[i]} ${i === 0 ? 'MVP · ' : ''}${p.name}</div>
+            <div class="p2d-name">${medals[i]} ${i === 0 ? 'MVP · ' : ''}${escapeHtmlLite(p.name)}</div>
             <div class="p2d-block">${i + 1}</div>
           </div>
         `;
@@ -3768,7 +3837,7 @@ function nightLsKey() {
 function loadNightForSim() {
   if (!app.sim) return;
   try {
-    app.sim.loadNight(JSON.parse(readLs(nightLsKey()) || 'null'));
+    app.sim.loadNight(JSON.parse(localStore.getItem(nightLsKey()) || 'null'));
   } catch (_) {
     app.sim.loadNight(null);
   }
@@ -3776,7 +3845,7 @@ function loadNightForSim() {
 
 function saveNightFromSim() {
   if (!app.sim || app.tutorial) return; // eğitim maçı geceye yazılmaz
-  writeLs(nightLsKey(), JSON.stringify(app.sim.night));
+  localStore.setItem(nightLsKey(), JSON.stringify(app.sim.night));
 }
 
 function getNight() {
@@ -3899,7 +3968,7 @@ function resetNight() {
   }
   if (!app.sim) return;
   app.sim.resetNight();
-  writeLs(nightLsKey(), '');
+  localStore.setItem(nightLsKey(), '');
   if (app.mode === 'host') broadcastLobby();
   $('overlay-night').classList.remove('active');
   syncNightButton();
@@ -3934,7 +4003,7 @@ function matchEndKey(st) {
 
 function setPotgEnabled(on, silent = false) {
   app.potgEnabled = Boolean(on);
-  writeLs('derinav_potg_v1', app.potgEnabled ? '1' : '0');
+  localStore.setItem('derinav_potg_v1', app.potgEnabled ? '1' : '0');
   syncTpsOptsPanel();
   if (!silent) showToast(app.potgEnabled ? '🏆 Maçın Anı açıldı — maç sonunda otomatik oynar' : '🏆 Maçın Anı otomatik oynamayacak (sonuç ekranından izleyebilirsin)');
 }
@@ -4073,7 +4142,7 @@ function renderMatchEnd(st) {
         <div class="mvp-main">
           <span class="mvp-ico">${getCharPortraitSvg(mvp.charId)}</span>
           <div>
-            <div class="mvp-name">${mvp.name} <span class="mvp-title-badge">${mvp.title}</span></div>
+            <div class="mvp-name">${escapeHtmlLite(mvp.name)} <span class="mvp-title-badge">${mvp.title}</span></div>
             <div class="mvp-sub">🌊 ${mvp.sinks} Batırma · 💥 ${mvp.damage} Hasar · 🦈 ${mvp.ambushes} Pusu · 🛟 ${mvp.rescues} Kurtarma</div>
           </div>
         </div>
@@ -4093,7 +4162,7 @@ function renderMatchEnd(st) {
               <span class="stat-rank">#${idx + 1}</span>
               <span class="stat-ico">${getCharPortraitSvg(s.charId)}</span>
               <div>
-                <div class="stat-name">${s.name} <span class="stat-team">${teamTag}</span></div>
+                <div class="stat-name">${escapeHtmlLite(s.name)} <span class="stat-team">${teamTag}</span></div>
                 <div class="stat-award">${s.title}</div>
               </div>
             </div>
@@ -4288,7 +4357,7 @@ function setCamStyle(style, silent = false) {
     setViewMode('3d', true);
   }
   app.camStyle = target;
-  try { localStorage.setItem('derinav_cam_style', target); } catch (_) {}
+  localStore.setItem('derinav_cam_style', target);
   if (target === 'tps') {
     app.tpsYaw = Number.isFinite(app.localAim) ? app.localAim : 0;
     app.tpsPitch = 0.18;
@@ -4315,7 +4384,7 @@ function cycleTpsDist() {
 
 function setTpsDist(mode) {
   app.tpsDist = TPS_DIST_ORDER.includes(mode) ? mode : 'normal';
-  writeLs('derinav_tps_dist', app.tpsDist);
+  localStore.setItem('derinav_tps_dist', app.tpsDist);
   syncTpsOptsPanel();
 }
 
@@ -4363,7 +4432,7 @@ function bindTpsOptsPanel() {
     sens.oninput = () => {
       const v = parseFloat(sens.value);
       app.tpsSens = Number.isFinite(v) ? Math.max(0.4, Math.min(2.2, v)) : 1;
-      writeLs('derinav_tps_sens', String(app.tpsSens));
+      localStore.setItem('derinav_tps_sens', String(app.tpsSens));
       syncTpsOptsPanel();
     };
   }
@@ -4371,7 +4440,7 @@ function bindTpsOptsPanel() {
   if (assist) {
     assist.onclick = () => {
       app.tpsAssist = !app.tpsAssist;
-      writeLs('derinav_tps_assist', app.tpsAssist ? '1' : '0');
+      localStore.setItem('derinav_tps_assist', app.tpsAssist ? '1' : '0');
       sfx.play('ui');
       syncTpsOptsPanel();
     };
@@ -4390,9 +4459,9 @@ function bindTpsOptsPanel() {
 
 // İlk Gerçek 3D maçında bir kez: kısa kontrol ipucu kartı
 function maybeShowTpsTips() {
-  if (readLs('derinav_tps_tips_v1') === '1') return;
+  if (localStore.getItem('derinav_tps_tips_v1') === '1') return;
   if (!isTpsActive() || app.liveState?.phase !== 'playing') return;
-  writeLs('derinav_tps_tips_v1', '1');
+  localStore.setItem('derinav_tps_tips_v1', '1');
   const el = $('tps-tips');
   if (!el) return;
   el.classList.add('show');
@@ -4425,7 +4494,7 @@ function cycleGfxQuality() {
   const order = ['ultra', 'medium', 'low'];
   const next = order[(order.indexOf(app.gfxQuality) + 1) % order.length];
   app.gfxQuality = next;
-  try { localStorage.setItem('derinav_gfx_quality', next); } catch (_) {}
+  localStore.setItem('derinav_gfx_quality', next);
   app.renderer3d?.setQuality(next);
   updateGfxQualityButtons();
   sfx.play('ui');
@@ -4452,12 +4521,14 @@ async function setViewMode(mode, silent = false) {
           $('screen-game').classList.add('home-bg-active');
           $('screen-home').classList.add('has-3d-diorama');
           app.renderer3d.resize();
+        } else {
+          app.renderer3d.loadGameplayModels();
         }
       } catch (err) {
         console.warn('3D WebGL init error:', err);
         finishBootCurtain(); // 2D yedeğe geç: perdeyi beklemeden çek
         app.viewMode = '2d';
-        try { localStorage.setItem('derinav_view_mode', '2d'); } catch (_) {}
+        localStore.setItem('derinav_view_mode', '2d');
         updateViewToggleButtons();
         if (!silent) showToast('⚠️ Bu cihazda 3D WebGL açılamadı, 2D devam ediliyor.');
         app.loading3d = false;
@@ -4466,14 +4537,14 @@ async function setViewMode(mode, silent = false) {
       app.loading3d = false;
     }
     app.viewMode = '3d';
-    try { localStorage.setItem('derinav_view_mode', '3d'); } catch (_) {}
+    localStore.setItem('derinav_view_mode', '3d');
     updateViewToggleButtons();
     app.renderer3d?.resize();
     if (!silent) showToast('🧊 3D Görünüm aktif! (İstediğin an 2D’ye dönebilirsin)');
   } else {
     finishBootCurtain();
     app.viewMode = '2d';
-    try { localStorage.setItem('derinav_view_mode', '2d'); } catch (_) {}
+    localStore.setItem('derinav_view_mode', '2d');
     $('screen-game')?.classList.remove('home-bg-active');
     $('screen-home')?.classList.remove('has-3d-diorama');
     updateViewToggleButtons();
@@ -4603,7 +4674,7 @@ const perf = {
   hostTicks: new FrameStats(),
   snapshotMs: 0,
   ping: new PingStats(),
-  overlayOn: (() => { try { return localStorage.getItem(NETSTATS_PREF_KEY) === '1'; } catch (_) { return false; } })(),
+  overlayOn: localStore.getItem(NETSTATS_PREF_KEY) === '1',
   lastOverlayAt: 0,
   lastReportAt: 0,
   guestNet: new Map(), // host: misafir id → son ağ raporu
@@ -4693,7 +4764,7 @@ function ensureNetStatsEl() {
 
 function toggleNetStats(force) {
   perf.overlayOn = typeof force === 'boolean' ? force : !perf.overlayOn;
-  try { localStorage.setItem(NETSTATS_PREF_KEY, perf.overlayOn ? '1' : '0'); } catch (_) {}
+  localStore.setItem(NETSTATS_PREF_KEY, perf.overlayOn ? '1' : '0');
   const el = ensureNetStatsEl();
   el.classList.toggle('show', perf.overlayOn);
   perf.lastOverlayAt = 0;
@@ -4816,7 +4887,7 @@ const autoQuality = new AutoQuality();
 let autoQualityScreen = '';
 
 function userPickedGfxQuality() {
-  try { return localStorage.getItem('derinav_gfx_quality') !== null; } catch (_) { return true; }
+  return localStore.getItem('derinav_gfx_quality') !== null;
 }
 
 function maybeAutoLowerQuality(now, frameGapMs) {
@@ -4857,7 +4928,7 @@ function finishBootCurtain() {
   if (!app.bootCurtain) return;
   app.bootCurtain = false;
   document.body.classList.remove('bg3d-warming');
-  try { performance.mark('derinav-bg-ready', { detail: { models: Boolean(app.renderer3d?.modelsReady) } }); } catch (_) {}
+  try { performance.mark('derinav-bg-ready', { detail: { models: Boolean(app.renderer3d?.homeModelsReady) } }); } catch (_) {}
 }
 
 function renderLoop(now) {
@@ -4886,7 +4957,7 @@ function renderLoop(now) {
   updateSpectate(now);
 
   // 🔌 Host bağlantı kopması kontrolü (9.5 sn hiç paket gelmezse aynı kimlikle geri bağlanmayı dene)
-  if (app.mode === 'client' && (app.lobbyState || app.liveState) && app.lastHostPacketAt > 0 && now - app.lastHostPacketAt > 9500) {
+  if (app.mode === 'client' && app.joinAnswered && app.lastHostPacketAt > 0 && now - app.lastHostPacketAt > 9500) {
     app.lastHostPacketAt = 0;
     startAutoRejoin();
   }
@@ -4953,8 +5024,8 @@ function renderLoop(now) {
     if (app.viewMode === '3d' && app.renderer3d) {
       $('screen-game').classList.add('home-bg-active');
       $('screen-home').classList.add('has-3d-diorama');
-      app.renderer3d.renderHomeDiorama(dt);
-      if (app.bootCurtain) stepBootCurtain(app.renderer3d.modelsReady);
+      if (app.renderer3d.homeModelsReady || !app.bootCurtain) app.renderer3d.renderHomeDiorama(dt);
+      if (app.bootCurtain) stepBootCurtain(app.renderer3d.homeModelsReady);
     } else if (app.renderer && !app.bootCurtain) {
       // 2D yalnızca 3D açılamazsa çizilir (açılışta 2.5D ara görüntü yok)
       app.renderer.renderHomeBg($('home-canvas'), dt);
@@ -5129,7 +5200,7 @@ function renderMapPicker(st) {
   const votes = st?.mapVotes || {};
   const n = Object.keys(votes).filter(id => ids.has(id)).length;
   const multi = humans.length > 1;
-  const fresh = !readLs(MAP_VOTE_SEEN_KEY);
+  const fresh = !localStore.getItem(MAP_VOTE_SEEN_KEY);
   const nudge = fresh || (multi && n > 0 && !votes[app.myId]);
   const count = multi && n ? ` (${n}/${humans.length})` : '';
   const html = `🗳️ Harita Oyla${count} · <b>${mapPickLabel(st)}</b>${fresh ? ' <span class="new-tag">YENİ</span>' : ''}`;
@@ -5172,7 +5243,7 @@ function notifyMapVotes(st) {
 function openMapPicker() {
   const ov = $('overlay-map');
   if (!ov) return;
-  if (!readLs(MAP_VOTE_SEEN_KEY)) writeLs(MAP_VOTE_SEEN_KEY, '1');
+  if (!localStore.getItem(MAP_VOTE_SEEN_KEY)) localStore.setItem(MAP_VOTE_SEEN_KEY, '1');
   mountWorldChart($('map-vote-chart'));
   ov.classList.add('active');
   sfx.play('ui');
@@ -5233,13 +5304,13 @@ function getCup() {
 
 function saveCupFromSim() {
   if (!app.sim || app.mode !== 'host') return;
-  writeLs(CUP_LS_KEY, JSON.stringify(app.sim.cup || null));
+  localStore.setItem(CUP_LS_KEY, JSON.stringify(app.sim.cup || null));
 }
 
 function loadCupForSim() {
   if (!app.sim || app.mode !== 'host') return;
   let raw = null;
-  try { raw = JSON.parse(readLs(CUP_LS_KEY) || 'null'); } catch (_) {}
+  try { raw = JSON.parse(localStore.getItem(CUP_LS_KEY) || 'null'); } catch (_) {}
   app.sim.loadCup(raw);
   if (app.sim.cup?.finished) app.sim.endCup(); // biten kupa yeni odada açılmaz
 }
@@ -5508,14 +5579,14 @@ const RULE_FAVS_KEY = 'derinav_rule_favs_v1';
 
 function loadRuleFavs() {
   try {
-    return normalizeFavs(JSON.parse(localStorage.getItem(RULE_FAVS_KEY) || '[]'));
+    return normalizeFavs(JSON.parse(localStore.getItem(RULE_FAVS_KEY) || '[]'));
   } catch (_) {
     return [];
   }
 }
 
 function saveRuleFavs(list) {
-  try { localStorage.setItem(RULE_FAVS_KEY, JSON.stringify(list)); } catch (_) {}
+  localStore.setItem(RULE_FAVS_KEY, JSON.stringify(list));
 }
 
 function renderRuleCodeBox() {
@@ -5749,7 +5820,6 @@ function initInviteFlow() {
 }
 
 function init() {
-  window.__DERINAV_BOOTED = true;
   app.renderer = new SeaRenderer($('game-canvas'));
   initVersionUI();
 
@@ -5761,8 +5831,8 @@ function init() {
   $('btn-join').onclick = () => joinOnlineRoom();
   $('btn-tutorial').onclick = startTutorial;
   $('btn-tutorial-cta').onclick = startTutorial;
-  app.kcEnabled = readLs('derinav_killcam_v1') !== '0';
-  app.potgEnabled = readLs('derinav_potg_v1') !== '0';
+  app.kcEnabled = localStore.getItem('derinav_killcam_v1') !== '0';
+  app.potgEnabled = localStore.getItem('derinav_potg_v1') !== '0';
   $('btn-potg-skip').onclick = () => { sfx.play('ui'); stopPotg(); };
   $('btn-potg-rec').onclick = () => startClipRecord('potg');
   $('btn-kc-rec').onclick = () => startClipRecord('kc');
@@ -5809,10 +5879,10 @@ function init() {
   };
   $('btn-reset-telem').onclick = () => {
     if (telemTab === 'solo') {
-      localStorage.removeItem(TELEM_SOLO_KEY);
+      localStore.removeItem(TELEM_SOLO_KEY);
       showToast('Solo test kayıtları sıfırlandı');
     } else {
-      localStorage.removeItem(TELEM_KEY);
+      localStore.removeItem(TELEM_KEY);
       showToast('Bu tarayıcının PvP kaydı sıfırlandı (bulut verisi korunur)');
     }
     refreshTelemetryView();
@@ -6460,6 +6530,8 @@ function init() {
   window.addEventListener('mouseup', (e) => { if (e.button === 0) setFireHeld(false); });
   window.addEventListener('blur', () => setFireHeld(false));
 
+  window.__DERINAV_BOOTED = true;
+  try { performance.mark('derinav-menu-ready'); } catch (_) {}
   requestAnimationFrame(renderLoop);
 }
 

@@ -1,6 +1,8 @@
 // Procedural Web Audio API SFX Engine + 🔊 Gerçek darbe kayıtları (Kenney Impact Sounds, CC0)
 // Kayıtlar yüklenemezse (ör. .ogg çözemeyen eski Safari) her ses eski sentez haliyle çalmaya devam eder.
 
+import { localStore } from './storage.js?v=14.9';
+
 const SAMPLE_BASE = './vendor/sfx/impact/';
 const variants = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}_00${i}.ogg`);
 const SAMPLE_GAIN = 0.5;
@@ -22,7 +24,7 @@ class SoundEngine {
     this.ctx = null;
     this.muted = false;
     this.ambientOn = true;
-    this.musicOn = localStorage.getItem('derinav_music') !== '0';
+    this.musicOn = localStore.getItem('derinav_music') !== '0';
     this.musicIntensity = 'off'; // off | calm | intense
     this._musicStep = 0;
     this._musicTimer = null;
@@ -123,7 +125,7 @@ class SoundEngine {
 
   setMusic(on) {
     this.musicOn = on;
-    try { localStorage.setItem('derinav_music', on ? '1' : '0'); } catch (_) {}
+    localStore.setItem('derinav_music', on ? '1' : '0');
     if (on && !this.muted) this.unlock();
     this._syncMusicLoop();
   }

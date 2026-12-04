@@ -10,6 +10,8 @@ import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
 import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=14.9';
 import { hasLineOfSight } from './sim.js?v=14.9';
 
+import { localStore } from './storage.js?v=14.9';
+
 // 🎥 Gerçek 3D (TPS) kamera mesafe modları
 // 💰 Sandık Baskını takım renkleri (lobideki Takım A ALTIN / Takım B TURKUAZ ile aynı)
 const RAID_TEAM_HEX = { A: '#ffb703', B: '#06d6a0' };
@@ -743,8 +745,8 @@ export class SeaRenderer3D {
 
     this.camX = WORLD_W / 2;
     this.camY = WORLD_H / 2;
-    this.camMode = localStorage.getItem('derinav_cam3d') === 'sinematik' ? 'sinematik' : 'taktik';
-    const savedQ = localStorage.getItem('derinav_gfx_quality');
+    this.camMode = localStore.getItem('derinav_cam3d') === 'sinematik' ? 'sinematik' : 'taktik';
+    const savedQ = localStore.getItem('derinav_gfx_quality');
     this.quality = (savedQ === 'low' || savedQ === 'medium' || savedQ === 'ultra')
       ? savedQ
       : (window.innerWidth < 760 ? 'medium' : 'ultra');
@@ -778,6 +780,8 @@ export class SeaRenderer3D {
 
     // Loaded CC0 Kenney .glb templates
     this.models = {};
+    this.modelAnims = {};
+    this.homeModelsReady = false;
     this.modelsReady = false;
     this._needsMapRebuild = false;
 
@@ -962,6 +966,8 @@ export class SeaRenderer3D {
     this.tsunamiRig = null;
     this.lobbyArenaRig = null;
     this._tsunamiSprayCd = 0;
+    this._bolts = []; // ⚡ Ekranda çizilen şimşek çakmaları { x, y, t, seed }
+    this._lightningFlash = 0;
     this.krakenRig = null;
     this.crownRig = null;
     this.megaChestRig = null;
@@ -990,7 +996,20 @@ export class SeaRenderer3D {
     this._initPersistentHelpers();
     this.setQuality(this.quality, true);
     this.resize();
-    this._loadAllModels();
+    // Mercan Plajı menü sahnesinin kullandığı modeller.
+    this._homeModels = this._loadModelBatch([
+      ['shipWreck', './vendor/models/pirate/ship-wreck.glb'],
+      ['rocksA', './vendor/models/pirate/rocks-a.glb'],
+      ['rocksB', './vendor/models/pirate/rocks-b.glb'],
+      ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
+      ['palm', './vendor/models/pirate/palm.glb'],
+      ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
+      ['dock', './vendor/models/pirate/dock.glb'],
+      ['buoy', './vendor/models/watercraft/buoy.glb']
+    ]).then(() => {
+      this.homeModelsReady = true;
+      this._needsMapRebuild = true;
+    });
   }
 
   // ============================================================
@@ -1000,7 +1019,7 @@ export class SeaRenderer3D {
     const q = (level === 'low' || level === 'medium' || level === 'ultra') ? level : 'ultra';
     this.quality = q;
     if (!silent) {
-      try { localStorage.setItem('derinav_gfx_quality', q); } catch (_) {}
+      localStore.setItem('derinav_gfx_quality', q);
     }
     const dpr = window.devicePixelRatio || 1;
     if (q === 'low') {
@@ -1045,31 +1064,34 @@ export class SeaRenderer3D {
   // ============================================================
   // 📦 PARALLEL ASYNC KENNEY CC0 GLB MODEL LOADER
   // ============================================================
-  _loadAllModels() {
-    const loader = new GLTFLoader();
+  loadGameplayModels() {
+    if (this._gameplayModels) return this._gameplayModels;
     const manifest = [
       ['shipPirate', './vendor/models/pirate/ship-pirate.glb'],
       ['shipGhost', './vendor/models/pirate/ship-ghost.glb'],
-      ['shipWreck', './vendor/models/pirate/ship-wreck.glb'],
       ['boatSpeed', './vendor/models/watercraft/boat-speed.glb'],
       ['boatTug', './vendor/models/watercraft/boat-tug.glb'],
-      ['rocksA', './vendor/models/pirate/rocks-a.glb'],
-      ['rocksB', './vendor/models/pirate/rocks-b.glb'],
-      ['rocksSand', './vendor/models/pirate/rocks-sand.glb'],
-      ['palm', './vendor/models/pirate/palm.glb'],
-      ['grassPatch', './vendor/models/pirate/grass-patch.glb'],
       ['chest', './vendor/models/pirate/chest.glb?v=14.9'],
       ['barrel', './vendor/models/pirate/barrel.glb?v=14.9'],
-      ['barricade', './vendor/models/pirate/crate.glb?v=14.9'],
-      ['dock', './vendor/models/pirate/dock.glb'],
-      ['buoy', './vendor/models/watercraft/buoy.glb']
+      ['barricade', './vendor/models/pirate/crate.glb?v=14.9']
     ];
     for (const [charId, cfg] of Object.entries(CHAR_GLB)) {
       manifest.push(['char_' + charId, `./vendor/models/characters/${cfg.model}.glb`]);
     }
-    this.modelAnims = this.modelAnims || {};
+    this._gameplayModels = Promise.all([this._homeModels, this._loadModelBatch(manifest)]).then(() => {
+      this.modelsReady = true;
+      if (this.currentMapId !== SEA_MAPS[3].id) this._needsMapRebuild = true;
+      for (const mapPool of [this.playerRigs, this.barrelMeshes, this.powerupMeshes, this.breakableMeshes, this.buoyMeshes]) {
+        for (const v of mapPool.values()) this._removeFrom(this.dynamicGroup, v.root || v);
+        mapPool.clear();
+      }
+    });
+    return this._gameplayModels;
+  }
 
-    Promise.all(manifest.map(([key, url]) => new Promise((resolve) => {
+  _loadModelBatch(manifest) {
+    const loader = new GLTFLoader();
+    return Promise.all(manifest.map(([key, url]) => new Promise((resolve) => {
       loader.load(url, (gltf) => {
         const root = gltf.scene;
         if (gltf.animations?.length) this.modelAnims[key] = gltf.animations;
@@ -1089,17 +1111,7 @@ export class SeaRenderer3D {
         this.models[key] = root;
         resolve();
       }, undefined, () => resolve());
-    }))).then(() => {
-      this.modelsReady = true;
-      this._needsMapRebuild = true;
-      // Clear cached dynamic props so they respawn using crisp GLB models immediately!
-      for (const mapPool of [this.playerRigs, this.barrelMeshes, this.powerupMeshes, this.breakableMeshes, this.buoyMeshes]) {
-        for (const v of mapPool.values()) {
-          this._removeFrom(this.dynamicGroup, v.root || v);
-        }
-        mapPool.clear();
-      }
-    });
+    })));
   }
 
   // Clone & normalize a Kenney GLB model to exact target world size and facing!
@@ -1285,7 +1297,7 @@ export class SeaRenderer3D {
 
   toggleCameraMode() {
     this.camMode = this.camMode === 'sinematik' ? 'taktik' : 'sinematik';
-    try { localStorage.setItem('derinav_cam3d', this.camMode); } catch (_) {}
+    localStore.setItem('derinav_cam3d', this.camMode);
     return this.camMode;
   }
 
@@ -1889,7 +1901,7 @@ export class SeaRenderer3D {
       else if (cur.dirX < 0) plane.rotation.z = Math.PI;
       plane.position.set(cur.x + cur.w / 2, 1.85, cur.y + cur.h / 2);
       this.mapGroup.add(plane);
-      this.currentPlanes.push({ tex, speed: 0.72 });
+      this.currentPlanes.push({ tex, speed: 0.72, plane, baseRotZ: plane.rotation.z, sign: 1 });
     }
 
     // 5. Feathered Soft Sea Mist Clouds (NO MORE HARD GREY BALLOONS!)
@@ -4141,7 +4153,13 @@ export class SeaRenderer3D {
     }
 
     // Smooth scrolling translucent currents
+    // 🌗 Gelgit: akıntı şeritlerini ters çevir (doku oku akış yönünü gösterir)
+    const tideSign = state.tide?.sign === -1 ? -1 : 1;
     for (const cp of this.currentPlanes) {
+      if (cp.plane && cp.sign !== tideSign) {
+        cp.sign = tideSign;
+        cp.plane.rotation.z = cp.baseRotZ + (tideSign < 0 ? Math.PI : 0);
+      }
       cp.tex.offset.x = -(this.time * cp.speed) % 1;
     }
 
@@ -4328,6 +4346,14 @@ export class SeaRenderer3D {
         this._spawnBurst(pu.x, pu.y, '#38bdf8', 10, 120);
         this._spawnShockRing(pu.x, pu.y, '#38bdf8', 12, 95, 0.42);
         this._triggerBlastLight(pu.x, pu.y, '#38bdf8', 4.5);
+      } else if (pu.kind === 'lightning') {
+        this._spawnBurst(pu.x, pu.y, '#fef9c3', 14, 150, 140);
+        this._spawnShockRing(pu.x, pu.y, '#fde047', 10, Math.min(130, pu.maxR || 94), 0.36);
+        this._triggerBlastLight(pu.x, pu.y, '#fef9c3', 9);
+        this._bolts.push({ x: pu.x, y: pu.y, t: 0.3, seed: Math.random() * 1000 });
+        this._lightningFlash = 0.22;
+        const meL = players.find(pl => pl.id === myId);
+        if (meL && dist(meL.x, meL.y, pu.x, pu.y) < 420) this.triggerShake(6);
       } else if (pu.kind === 'sonar') {
         this._spawnShockRing(pu.x, pu.y, '#38bdf8', 22, 320, 0.85);
       } else if (pu.kind === 'flash') {
@@ -4336,6 +4362,12 @@ export class SeaRenderer3D {
         this._spawnShockRing(pu.x, pu.y, '#06d6a0', 10, 72, 0.45);
       }
     }
+
+    for (let i = this._bolts.length - 1; i >= 0; i--) {
+      this._bolts[i].t -= dt;
+      if (this._bolts[i].t <= 0) this._bolts.splice(i, 1);
+    }
+    this._lightningFlash = Math.max(0, this._lightningFlash - dt);
 
     // Smooth follow camera
     let targetX = WORLD_W / 2;
@@ -4480,6 +4512,7 @@ export class SeaRenderer3D {
     this._syncBarrels(state.barrels || []);
     this._syncPowerups(state.powerups || []);
     this._syncBreakables(state.breakables || []);
+    this._syncDriftFogs(state.fogs, dt);
     this._syncTraps(state.traps || [], me);
     this._syncZones(state.zones || []);
     this._syncBuoys(state.rescueBuoys || []);
@@ -5119,6 +5152,17 @@ export class SeaRenderer3D {
     }
   }
 
+  // 🌫️ Hayalet Sis: sürüklenen sis gruplarını kurucunun bildirdiği konuma yumuşakça kaydır
+  _syncDriftFogs(fogs, dt) {
+    if (!Array.isArray(fogs) || fogs.length !== this.fogGroups.length) return;
+    const k = Math.min(1, dt * 4);
+    for (let i = 0; i < fogs.length; i++) {
+      const g = this.fogGroups[i];
+      g.position.x += (fogs[i].x - g.position.x) * k;
+      g.position.z += (fogs[i].y - g.position.z) * k;
+    }
+  }
+
   _syncBreakables(breakables) {
     const isIceMap = this.currentMapId === 'buzul_bogazi';
     const seen = new Set();
@@ -5172,6 +5216,32 @@ export class SeaRenderer3D {
           const glow = this._makeGlowSprite('#22d3ee', rad * 2.6, 0.55);
           glow.position.y = rad * 0.55;
           g.add(glow);
+        } else if (br.wreck) {
+          // ⚓ Çürük enkaz parçası: küçük batık gövde dilimi; ganimetli olanın üstünde altın parıltı
+          const piece = this._cloneGLB('shipWreck', rad * 2.4, -7, (br.id % 6) * 1.05);
+          if (piece) {
+            piece.rotation.z = ((br.id % 3) - 1) * 0.1;
+            g.add(piece);
+          } else {
+            const fb = new THREE.Mesh(
+              new THREE.CylinderGeometry(rad * 0.8, rad, 12, 8),
+              new THREE.MeshStandardMaterial({ color: '#5b3a1e', roughness: 0.9 })
+            );
+            fb.position.y = 4;
+            g.add(fb);
+          }
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(rad * 0.95, rad * 1.1, 24),
+            new THREE.MeshBasicMaterial({ color: br.loot ? '#fbbf24' : '#a16207', transparent: true, opacity: br.loot ? 0.8 : 0.45, side: THREE.DoubleSide, depthWrite: false })
+          );
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 2.4;
+          g.add(ring);
+          if (br.loot) {
+            const glow = this._makeGlowSprite('#fbbf24', rad * 2.2, 0.6);
+            glow.position.y = rad * 0.7;
+            g.add(glow);
+          }
         } else {
           // Realistic floating wooden sea-barricade cluster (3 tilted pirate crates lashed together — NO giant dining table!)
           const offsets = [
@@ -5286,6 +5356,27 @@ export class SeaRenderer3D {
           this.dynamicGroup.add(g);
           this.zoneMeshes.set(z.id, g);
           m = g;
+        } else if (z.kind === 'lightning_warn') {
+          // ⚡ Şimşek uyarısı: içten dolan sarı disk + yanıp sönen kenar halkası
+          const g = new THREE.Group();
+          const fill = new THREE.Mesh(
+            new THREE.CircleGeometry(z.r, 32),
+            new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.28, depthWrite: false })
+          );
+          fill.rotation.x = -Math.PI / 2;
+          g.add(fill);
+          const ring = new THREE.Mesh(
+            new THREE.RingGeometry(z.r - 5, z.r, 40),
+            new THREE.MeshBasicMaterial({ color: '#fef9c3', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+          );
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 0.4;
+          g.add(ring);
+          g.userData.warnStart = this.time;
+          g.userData.warnDur = z.maxLife || 1.1;
+          this.dynamicGroup.add(g);
+          this.zoneMeshes.set(z.id, g);
+          m = g;
         } else {
           let col = '#0f172a';
           let op = 0.72;
@@ -5309,6 +5400,13 @@ export class SeaRenderer3D {
       m.position.set(z.x, z.kind === 'ink' ? 10 : 2.3, z.y);
       if (z.kind === 'gravity') m.rotation.y += 0.065;
       else if (z.kind === 'ink') m.rotation.z += 0.025;
+      else if (z.kind === 'lightning_warn') {
+        const prog = Math.min(1, (this.time - m.userData.warnStart) / m.userData.warnDur);
+        const fill = m.children[0];
+        fill.scale.setScalar(Math.max(0.08, prog));
+        fill.material.opacity = 0.22 + prog * 0.3;
+        m.children[1].material.opacity = 0.45 + 0.45 * (0.5 + 0.5 * Math.sin(this.time * (10 + prog * 18)));
+      }
     }
     for (const [id, m] of this.zoneMeshes.entries()) {
       if (!seen.has(id)) {
@@ -7110,6 +7208,33 @@ export class SeaRenderer3D {
       ctx.restore();
     }
 
+    // 6a-1. 🌗 Gelgit uyarı bandı (Akıntı Koyu)
+    if (state.tide && state.phase === 'playing' && state.tide.timer <= state.tide.warn) {
+      const pulse = 0.65 + 0.35 * Math.sin(this.time * 12);
+      ctx.save();
+      const bw = Math.min(430, this.viewW - 24);
+      const bx = (this.viewW - bw) / 2;
+      const by = 68;
+      ctx.fillStyle = `rgba(8, 110, 130, ${(0.78 * pulse).toFixed(2)})`;
+      ctx.strokeStyle = '#a5f3fc';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, 42, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 14px system-ui, sans-serif';
+      ctx.fillText(`🌗 GELGİT DÖNÜYOR (${state.tide.timer.toFixed(1)}s)`, this.viewW / 2, by + 18);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = '700 11.5px system-ui, sans-serif';
+      ctx.fillText('Tüm akıntılar ters yöne akacak — rotanı ona göre kur!', this.viewW / 2, by + 35);
+      ctx.restore();
+    }
+
+    // 6a-2. 🌬️ Bora (Fırtına Boğazı): uyarı bandı, esiş çizgileri, şimşek çakmaları
+    this._drawGaleHud(ctx, state);
+
     // 6b. 🎬 Son Vuruş Ağır Çekim sinematik çerçeve!
     if (state.slowMo) {
       ctx.save();
@@ -7140,6 +7265,114 @@ export class SeaRenderer3D {
       ctx.fill();
       ctx.stroke();
       ctx.restore();
+    }
+  }
+
+  _drawGaleHud(ctx, state) {
+    const g = state.gale;
+    const W = this.viewW;
+    const H = this.viewH;
+    if (g) {
+      // Rüzgâr yönünü kameraya göre ekrana yansıt (TPS'te kamera döner)
+      const a = this._worldToScreen(this.camX, 0, this.camY);
+      const b = this._worldToScreen(this.camX + g.dx * 120, 0, this.camY + g.dy * 120);
+      let ddx = b.x - a.x;
+      let ddy = b.y - a.y;
+      const dl = Math.hypot(ddx, ddy) || 1;
+      ddx /= dl;
+      ddy /= dl;
+      const blowing = g.state === 'blow';
+      if (this.quality !== 'low') {
+        const L = Math.hypot(W, H);
+        const n = blowing ? 34 : 14;
+        const strength = blowing ? 0.34 : 0.16;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineWidth = blowing ? 1.8 : 1.3;
+        for (let i = 0; i < n; i++) {
+          const u = (i * 0.618034) % 1;
+          const travel = (this.time * (blowing ? 0.95 : 0.45) + i * 0.173) % 1;
+          const px = W / 2 + (-ddy) * (u - 0.5) * L + ddx * (travel - 0.5) * L;
+          const py = H / 2 + ddx * (u - 0.5) * L + ddy * (travel - 0.5) * L;
+          const len = 38 + ((i * 37) % 50);
+          ctx.strokeStyle = `rgba(226, 244, 255, ${(strength * Math.sin(travel * Math.PI)).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + ddx * len, py + ddy * len);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      const dirTxt = g.dir === 'E' ? 'BATIDAN ESİYOR ➡️' : g.dir === 'W' ? 'DOĞUDAN ESİYOR ⬅️' : g.dir === 'S' ? 'KUZEYDEN ESİYOR ⬇️' : 'GÜNEYDEN ESİYOR ⬆️';
+      ctx.save();
+      ctx.textAlign = 'center';
+      if (!blowing) {
+        const pulse = 0.65 + 0.35 * Math.sin(this.time * 12);
+        const bw = Math.min(470, W - 24);
+        const bx = (W - bw) / 2;
+        const by = 68;
+        ctx.fillStyle = `rgba(30, 64, 120, ${(0.8 * pulse).toFixed(2)})`;
+        ctx.strokeStyle = '#bae6fd';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, 42, 12);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 14px system-ui, sans-serif';
+        ctx.fillText(`🌬️ BORA GELİYOR (${g.timer.toFixed(1)}s) · ${dirTxt}`, W / 2, by + 18);
+        ctx.fillStyle = '#fef08a';
+        ctx.font = '700 11.5px system-ui, sans-serif';
+        ctx.fillText('⚡ Şimşek su üstündekini çarpar — 🤿 SHIFT ile dal ve korun!', W / 2, by + 35);
+      } else {
+        const label = `🌬️ BORA · ${dirTxt} · ${g.timer.toFixed(1)}s`;
+        ctx.font = '900 12.5px system-ui, sans-serif';
+        const tw = ctx.measureText(label).width + 28;
+        const by = 70;
+        ctx.fillStyle = 'rgba(15, 35, 70, 0.78)';
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.7)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - tw / 2, by, tw, 26, 999);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, W / 2, by + 13.5);
+      }
+      ctx.restore();
+    }
+
+    // ⚡ Şimşek çakmaları: gökten isabet noktasına zikzak + kısa ekran parlaması
+    if (this._bolts.length) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      for (const bo of this._bolts) {
+        const hit = this._worldToScreen(bo.x, 0, bo.y);
+        if (!hit.inFront) continue;
+        const top = this._worldToScreen(bo.x, 520, bo.y);
+        const alpha = Math.min(1, bo.t / 0.3);
+        const segs = 9;
+        const pts = [];
+        for (let k = 0; k <= segs; k++) {
+          const f = k / segs;
+          const jitter = (k === 0 || k === segs) ? 0 : Math.sin(bo.seed + k * 12.9898) * 26 * (1 - f * 0.4);
+          pts.push([top.x + (hit.x - top.x) * f + jitter, top.y + (hit.y - top.y) * f]);
+        }
+        for (const [w, col] of [[9, `rgba(253, 224, 71, ${(0.35 * alpha).toFixed(3)})`], [3.2, `rgba(255, 255, 240, ${alpha.toFixed(3)})`]]) {
+          ctx.strokeStyle = col;
+          ctx.lineWidth = w;
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+    if (this._lightningFlash > 0) {
+      ctx.fillStyle = `rgba(240, 248, 255, ${(this._lightningFlash * 0.9).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
     }
   }
 
@@ -7207,6 +7440,23 @@ export class SeaRenderer3D {
         ctx.lineTo(mw, y);
       }
       ctx.stroke();
+    }
+    if (state.gale) {
+      // 🌬️ Bora yönü oku (mini harita dünya yönlü)
+      const g = state.gale;
+      ctx.save();
+      ctx.translate(mw / 2, mh / 2);
+      ctx.rotate(Math.atan2(g.dy, g.dx));
+      ctx.globalAlpha = g.state === 'blow' ? 0.9 : 0.45 + 0.35 * Math.sin(this.time * 10);
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      const al = mw * 0.22;
+      ctx.beginPath();
+      ctx.moveTo(-al, 0); ctx.lineTo(al, 0);
+      ctx.moveTo(al - 8, -6); ctx.lineTo(al, 0); ctx.lineTo(al - 8, 6);
+      ctx.stroke();
+      ctx.restore();
     }
     if (state.kraken) {
       ctx.fillStyle = '#d946ef';
