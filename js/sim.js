@@ -24,12 +24,16 @@ import {
   SEA_MAPS,
   FLIGHT,
   GALE_DIRS,
+  WHIRL,
+  whirlAccel,
+  inWhirlEye,
   isMapAllowed,
-  allowedMapIndices
-} from './data.js?v=14.9';
-import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=14.9';
-import { pickSplit } from './balance.js?v=14.9';
-import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=14.9';
+  allowedMapIndices,
+  isMapModeValue
+} from './data.js?v=15.0';
+import { emptyNight, normalizeNight, commitMatch, nightKey } from './night.js?v=15.0';
+import { pickSplit } from './balance.js?v=15.0';
+import { newCup, commitCupMatch, cupNextMode, normalizeCup } from './cup.js?v=15.0';
 
 // 🎯 LAG TELAFİSİ: Misafir rakipleri ekranında biraz geçmişte (akıcılık gecikmesi kadar) görür.
 // Kurucu, misafirin mermi/kılıç isabetini rakibin MİSAFİRİN GÖRDÜĞÜ konumuna göre kontrol eder.
@@ -191,6 +195,7 @@ export class GameSim {
     this.edgeTentacles = []; // 🐙 Harita kenarından çıkan dev tentaküller!
     this.edgeTentTimer = 0;
     this.tsunami = null; // 🌊 Tsunami (8. Tur Olayı — Dev Gelgit Su Duvarı)
+    this.whirl = null; // 🌀 Girdap Gözü durumu { dir, phase, t, str }
     this.tsunamiTimer = 0;
     this.lastTsunamiDir = null;
     this.tideSign = 1; // 🌗 Gelgit (Akıntı Koyu): 1 = haritadaki yön, -1 = ters
@@ -351,7 +356,7 @@ export class GameSim {
   castMapVote(id, val) {
     if (this.phase !== 'lobby' || !id) return false;
     const v = String(val);
-    if (!['rotate', '0', '1', '2', '3', '4', '5', '6', '7'].includes(v)) return false;
+    if (!isMapModeValue(v)) return false;
     if (!this.slots.some(s => s.id === id && !s.isBot)) return false;
     if (v !== 'rotate' && !this.isMapAllowedNow(v)) return false;
     if (this.mapVotes[id]?.val === v) delete this.mapVotes[id];
@@ -714,7 +719,7 @@ export class GameSim {
     if ([1, 2, 3].includes(Number(patch.lives))) {
       this.settings.lives = Number(patch.lives);
     }
-    if (['rotate', '0', '1', '2', '3', '4', '5', '6', '7'].includes(String(patch.mapMode))) {
+    if (isMapModeValue(patch.mapMode)) {
       // 🔒 Bu modda kilitli harita seçilemez
       const mm = String(patch.mapMode);
       if (mm === 'rotate' || this.isMapAllowedNow(mm)) {
@@ -851,6 +856,7 @@ export class GameSim {
     this.fogs = null;
     this.tideSign = 1;
     this.tideFlipped = null;
+    this.whirl = null;
     this.banner = null;
     this.pulses = [];
     this.meleeSwings = [];
@@ -1574,6 +1580,8 @@ export class GameSim {
     this.fogClock = 0;
     this.fogs = map.fogDrift ? map.fogs.map(f => ({ x: f.x, y: f.y, r: f.r })) : null;
     this.lastGaleDir = null;
+    // 🌀 Girdap tur başında sakin başlar, birkaç saniyede güçlenir (doğan tekneler hazırlansın)
+    this.whirl = map.whirlpool ? { dir: 1, phase: 'spin', t: WHIRL.spin, str: 0 } : null;
     this.megaChest = null;
     this.megaChestSpawned = false;
     this.pings = [];
@@ -1585,7 +1593,7 @@ export class GameSim {
       let cy = WORLD_H / 2;
       const offsets = [[0, 0], [0, -110], [0, 110], [-110, 0], [110, 0], [0, -180]];
       for (const [ox, oy] of offsets) {
-        if (!this._hitsObstacle(cx + ox, cy + oy, 26, map)) {
+        if (!this._hitsObstacle(cx + ox, cy + oy, 26, map) && !inWhirlEye(map.whirlpool, cx + ox, cy + oy, 30)) {
           cx += ox;
           cy += oy;
           break;
@@ -2896,6 +2904,7 @@ export class GameSim {
     };
     if (sourceLabel === 'Barut Fıçısı') addTag(60, '🧨 BARUT USTASI');
     if (sourceLabel === 'Sürpriz Çıkış') addTag(70, '🦈 KÖPEKBALIĞI PUSUSU');
+    if (sourceLabel === 'Girdap') addTag(75, '🌀 GİRDABA İTTİ');
     if (hadBounty) addTag(80, '💰 KELLE AVI');
     if (attacker.flyTimer > 0) addTag(60, '🚀 HAVADAN İNDİRME');
     if (attacker.alive && attacker.maxHp > 0 && attacker.hp / attacker.maxHp < 0.25) addTag(60, '😮‍💨 KIL PAYI');
@@ -3088,6 +3097,10 @@ export class GameSim {
       target.firstHitAvail = false;
     }
     const rawShown = Math.round(dmg);
+    // 🌀 Girdap kredisi: gözde batan, son vuran rakibe yazılır
+    if (attackerObj && attackerObj.team !== target.team && sourceLabel !== 'Girdap') {
+      target.lastFoeHit = { id: attackerObj.id, t: this.matchTime };
+    }
     if (attackerId && attackerId !== target.id && rawShown > 0) {
       const aStat = this._stat(attackerId);
       if (aStat) aStat.damage += rawShown;
@@ -3175,6 +3188,24 @@ export class GameSim {
         this._resolveObstacleCollision(this.crown, 24, this.currentMap, false);
         this.crown.x = clamp(this.crown.x, 70, WORLD_W - 70);
         this.crown.y = clamp(this.crown.y, this.currentMap.beach ? this.currentMap.beach.sandY + 45 : 70, WORLD_H - 70);
+        // Kenara yakın kayada sınır kıstırması tacı kayaya geri itebilir: en yakın açık suya taşı
+        if (this._hitsObstacle(this.crown.x, this.crown.y, 24, this.currentMap)) {
+          const minCy = this.currentMap.beach ? this.currentMap.beach.sandY + 45 : 70;
+          const cx0 = this.crown.x;
+          const cy0 = this.crown.y;
+          search: for (let rr = 20; rr <= 300; rr += 20) {
+            for (let k = 0; k < 16; k++) {
+              const a = (k / 16) * Math.PI * 2;
+              const nx = clamp(cx0 + Math.cos(a) * rr, 70, WORLD_W - 70);
+              const ny = clamp(cy0 + Math.sin(a) * rr, minCy, WORLD_H - 70);
+              if (!this._hitsObstacle(nx, ny, 24, this.currentMap)) {
+                this.crown.x = nx;
+                this.crown.y = ny;
+                break search;
+              }
+            }
+          }
+        }
         this.crown.dropGrace = 0.5;
         this._addPulse(this.crown.x, this.crown.y, 130, 'flash', 'N');
         this._pushFeed(`👑 ${target.name} battı — ALTIN TAÇ SUYA DÜŞTÜ!`, 'firearm');
@@ -3498,6 +3529,9 @@ export class GameSim {
         }
       }
     }
+
+    // 3) 🌀 Girdap Gözü (döngü, gözdeki hasar)
+    if (curMap.whirlpool && this.whirl) this._stepWhirl(dt, curMap);
 
     // 3) 🌬️ Bora rüzgârı & ⚡ şimşek (Fırtına Boğazı)
     if (curMap.gale) this._updateGale(dt, curMap);
@@ -3966,6 +4000,7 @@ export class GameSim {
       // Bot AI
       if (p.isBot) {
         this._stepBot(p, dt, map);
+        if (this.whirl && map.whirlpool) this._botWhirlEscape(p, map);
       }
 
       const inp = this._tickInput(p.id, dt) || { mx: 0, my: 0, aim: p.aim };
@@ -4070,6 +4105,17 @@ export class GameSim {
       if (this.gale && this.gale.state === 'blow' && !p.submerged && !p.onLand) {
         p.vx += this.gale.dx * map.gale.push * dt;
         p.vy += this.gale.dy * map.gale.push * dt;
+      }
+
+      // 🌀 Girdap: içe çekim + teğet sürüklenme (dalan tekne daha az etkilenir)
+      p.inWhirl = false;
+      if (this.whirl && map.whirlpool && !p.onLand) {
+        const wa = whirlAccel(map.whirlpool, this.whirl, p.x, p.y, p.submerged);
+        if (wa.g > 0) {
+          p.inWhirl = true;
+          p.vx += wa.ax * dt;
+          p.vy += wa.ay * dt;
+        }
       }
 
       // Integrate position (Mercan Plajı kumsalı artık tamamen yürünebilir!)
@@ -4203,6 +4249,16 @@ export class GameSim {
         if (b.x >= cur.x && b.x <= cur.x + cur.w && b.y >= cur.y && b.y <= cur.y + cur.h) {
           b.vx += cur.dirX * 360 * dt;
           b.vy += cur.dirY * 360 * dt;
+        }
+      }
+      // 🌀 Fıçılar girdapta döner; gözüne düşen fıçının fitili yanar (son dokunana yazılır)
+      if (this.whirl && map.whirlpool) {
+        const wa = whirlAccel(map.whirlpool, this.whirl, b.x, b.y);
+        b.vx += wa.ax * dt * 1.6;
+        b.vy += wa.ay * dt * 1.6;
+        if (!(b.fuse > 0) && this.whirl.str > 0.5 && inWhirlEye(map.whirlpool, b.x, b.y)) {
+          b.fuse = WHIRL.barrelFuse;
+          this._addFloatText(b.x, b.y - 26, '🌀 GİRDAP YUTTU!', '#2dd4bf');
         }
       }
       b.x += b.vx * dt;
@@ -5423,6 +5479,88 @@ export class GameSim {
     return hasLineOfSight(map, viewer.x, viewer.y, target.x, target.y);
   }
 
+  // ───────────────────────── 🌀 GİRDAP GÖZÜ ─────────────────────────
+  // Döngü: spin (dönüyor) → calm (durgun) → ters yönde spin. Büyük Hazine gözdeyken ya da Kraken
+  // girdaptayken döngü durur ve girdap durgunlaşır (sandık/boss savaşı göz hasarıyla cezalandırılmasın).
+  _stepWhirl(dt, map) {
+    const w = this.whirl;
+    const wp = map.whirlpool;
+    const forced = Boolean(
+      (this.megaChest && inWhirlEye(wp, this.megaChest.x, this.megaChest.y, 90))
+      || (this.kraken && dist(this.kraken.x, this.kraken.y, wp.x, wp.y) < wp.r)
+    );
+    if (forced && !w.forced) {
+      // Bir kez haber ver: girdap neden durdu?
+      this._pushFeed(this.megaChest ? '🌀 Büyük Hazine gözde — girdap sandık alınana kadar durgun!' : '🌀 Kraken girdabı durdurdu!');
+    }
+    w.forced = forced;
+    if (!forced) {
+      w.t -= dt;
+      if (w.phase === 'spin' && w.t <= 0) {
+        w.phase = 'calm';
+        w.t = WHIRL.calm;
+        w.warned = false;
+        this._addFloatText(wp.x, wp.y - 40, '🌀 GİRDAP DURULDU', '#99f6e4');
+        this._pushFeed(`🌀 Girdap duruldu! Göz ${WHIRL.calm} sn güvenli — sonra ters yönde uyanacak.`);
+      } else if (w.phase === 'calm') {
+        if (!w.warned && w.t <= WHIRL.warn) {
+          w.warned = true;
+          this._addPulse(wp.x, wp.y, wp.r, 'flash', 'N');
+          this._addFloatText(wp.x, wp.y - 40, w.dir > 0 ? '↺ GİRDAP UYANIYOR!' : '↻ GİRDAP UYANIYOR!', '#2dd4bf');
+          this._pushFeed('🌀 Girdap ters yönde uyanıyor — gözden uzaklaş!', 'firearm');
+          this.onEvent({ type: 'sfx', name: 'tsunamiWarn' });
+        }
+        if (w.t <= 0) {
+          w.phase = 'spin';
+          w.t = WHIRL.spin;
+          w.dir = w.dir > 0 ? -1 : 1;
+          this._addPulse(wp.x, wp.y, wp.eye * 2.2, 'splash', 'N');
+        }
+      }
+    }
+    const target = !forced && w.phase === 'spin' ? 1 : 0;
+    const step = WHIRL.ramp * dt;
+    w.str = w.str < target ? Math.min(target, w.str + step) : Math.max(target, w.str - step);
+
+    // Gözdeki tekne her eyeTick saniyede hasar alır (uçan tekne etkilenmez)
+    for (const p of this.players) {
+      if (!p.alive) continue;
+      if (p.flyTimer > 0 || w.str < 0.3 || !inWhirlEye(wp, p.x, p.y)) {
+        p.whirlTick = 0;
+        continue;
+      }
+      p.whirlTick = (p.whirlTick || 0) + dt;
+      p.whirlFx = Math.max(0, (p.whirlFx || 0) - dt);
+      if (p.whirlTick < WHIRL.eyeTick) continue;
+      p.whirlTick -= WHIRL.eyeTick;
+      if (p.whirlFx <= 0) {
+        p.whirlFx = 1.2;
+        this._addFloatText(p.x, p.y - 34, '🌀 GİRDAP!', '#2dd4bf');
+      }
+      const lf = p.lastFoeHit;
+      const credit = lf && this.matchTime - lf.t <= WHIRL.creditSec && this.players.some(o => o.id === lf.id) ? lf.id : null;
+      this._applyDamage(p, WHIRL.eyeDps * WHIRL.eyeTick * w.str, credit, 0, 0, 'Girdap');
+    }
+  }
+
+  // Bot girdabın gözüne yaklaşınca dışarı kaçar (girdap güçlüyse)
+  _botWhirlEscape(bot, map) {
+    const w = this.whirl;
+    const wp = map.whirlpool;
+    const inp = this.inputs[bot.id];
+    if (!inp || w.str < 0.25 || bot.flyTimer > 0) return;
+    const d = dist(bot.x, bot.y, wp.x, wp.y);
+    const danger = wp.eye + 95;
+    if (d >= danger) return;
+    const out = angleBetween(wp.x, wp.y, bot.x, bot.y);
+    const k = (1 - d / danger) * 3 * w.str + 0.6;
+    const mx = inp.mx + Math.cos(out) * k;
+    const my = inp.my + Math.sin(out) * k;
+    const len = Math.hypot(mx, my) || 1;
+    inp.mx = mx / len;
+    inp.my = my / len;
+  }
+
   _stepBot(bot, dt, map) {
     const st = bot.botState;
     st.thinkCd -= dt;
@@ -5694,6 +5832,12 @@ export class GameSim {
     const edge = Math.min(x, WORLD_W - x, y - minY, WORLD_H - y);
     let pen = edge < margin ? -(margin - edge) / 45 : 0;
     if (this.storm.active && dist(x, y, this.storm.cx, this.storm.cy) > this.storm.r - 90) pen -= 4;
+    // 🌀 Girdabın gözüne yaklaşmak tehlikeli
+    if (this.whirl && map.whirlpool && this.whirl.str > 0.2) {
+      const dW = dist(x, y, map.whirlpool.x, map.whirlpool.y);
+      const danger = map.whirlpool.eye + 120;
+      if (dW < danger) pen -= (danger - dW) / 40 * this.whirl.str;
+    }
     return pen;
   }
 
@@ -6333,6 +6477,12 @@ export class GameSim {
         pos: Math.round(this.tsunami.pos),
         thickness: this.tsunami.thickness
       } : null,
+      whirl: this.whirl ? {
+        dir: this.whirl.dir,
+        ph: this.whirl.phase,
+        t: Number(Math.max(0, this.whirl.t).toFixed(1)),
+        str: Number(this.whirl.str.toFixed(3))
+      } : null,
       lighthouse: this.currentMap.lighthouse ? {
         x: this.currentMap.lighthouse.x,
         y: this.currentMap.lighthouse.y,
@@ -6444,6 +6594,7 @@ export class GameSim {
         inFog: p.inFog,
         inInk: p.inInk,
         inCurrent: p.inCurrent,
+        inWhirl: p.inWhirl || undefined,
         inShallow: p.inShallow,
         onIce: Boolean(p.onIce),
         onLand: Boolean(p.onLand),

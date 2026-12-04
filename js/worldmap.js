@@ -1,10 +1,11 @@
-// 🗺️ DÜNYA HARİTASI (v14.4): 8 harita tek bir deniz haritasında gerçek yerlerine oturur.
+// 🗺️ DÜNYA HARİTASI (v14.4): tüm haritalar tek bir deniz haritasında gerçek yerlerine oturur.
+// v15.0: Sis Kuşağı'ndaki süs girdabı gerçek oldu — Girdap Gözü batı kıyısında.
 // v14.7: Her harita kendi gerçek krokisiyle (kayalar, akıntılar, sis, iskeleler…) çizilir; üstüne gelince yakınlaşır.
 // Sadece sunum katmanı — harita yükleme, ağ ve simülasyon hiç değişmez.
 //  · mountWorldChart / updateWorldChart: Maç Ayarları'ndaki harita seçimi (seg-btn düğmeleri aynen çalışır)
 //  · buildVoyageSvg / playVoyage: tur öncesi ekranda "nereden → nereye" yolculuk animasyonu
 
-import { SEA_MAPS, WORLD_W, WORLD_H } from './data.js?v=14.9';
+import { SEA_MAPS, WORLD_W, WORLD_H } from './data.js?v=15.0';
 
 export const CHART_W = 1000;
 export const CHART_H = 560;
@@ -22,7 +23,8 @@ const PLACES = {
   korsan_limani: { x: 535, y: 282, biome: 'harbor' },
   akinti_koyu: { x: 820, y: 335, biome: 'open' },
   mercan_plaji: { x: 330, y: 462, biome: 'tropic' },
-  volkanik_resif: { x: 745, y: 470, biome: 'lava' }
+  volkanik_resif: { x: 745, y: 470, biome: 'lava' },
+  girdap_gozu: { x: 90, y: 318, biome: 'whirl' }
 };
 
 export function chartPos(id) {
@@ -107,6 +109,27 @@ export function krokiSvg(map, cls = 'mp-mini-svg') {
   for (const b of map.barrelSpots || []) {
     parts.push(`<circle cx="${f(b.x * sx)}" cy="${f(b.y * sy)}" r="1.3" fill="#ef4444" opacity="0.85"/>`);
   }
+  if (map.whirlpool) {
+    // 🌀 Girdap: çekim alanı halkaları + sarmal kollar + göz
+    const wp = map.whirlpool;
+    const cx = f(wp.x * sx);
+    const cy = f(wp.y * sy);
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="${f(wp.r * sx)}" fill="#2dd4bf" opacity="0.12" stroke="#5eead4" stroke-width="0.8" stroke-dasharray="2 2"/>`);
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="${f(wp.r * sx * 0.62)}" fill="none" stroke="#5eead4" stroke-width="0.6" opacity="0.5"/>`);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2;
+      const r0 = wp.eye * sx;
+      const r1 = wp.r * sx * 0.92;
+      const p0x = wp.x * sx + Math.cos(a) * r0;
+      const p0y = wp.y * sy + Math.sin(a) * r0;
+      const p1x = wp.x * sx + Math.cos(a + 1.6) * r1;
+      const p1y = wp.y * sy + Math.sin(a + 1.6) * r1;
+      const qx = wp.x * sx + Math.cos(a + 0.7) * r1 * 0.75;
+      const qy = wp.y * sy + Math.sin(a + 0.7) * r1 * 0.75;
+      parts.push(`<path d="M${f(p0x)},${f(p0y)} Q${f(qx)},${f(qy)} ${f(p1x)},${f(p1y)}" stroke="#99f6e4" stroke-width="1" fill="none" opacity="0.8"/>`);
+    }
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="${f(wp.eye * sx)}" fill="#042f2e" stroke="#2dd4bf" stroke-width="1"/>`);
+  }
   if (map.lighthouse) {
     const lh = map.lighthouse;
     parts.push(`<path d="M${f(lh.x * sx)},${f(lh.y * sy)} l26,-9 v18z" fill="#fde68a" opacity="0.28"/>`);
@@ -130,6 +153,7 @@ export function mapFeatures(map) {
   if (map.beach) out.push('🏖️ Kumsal & sığ su');
   if (map.arctic) out.push('🥶 Dondurucu su');
   if (map.iceSheets?.length) out.push(`❄️ ${map.iceSheets.length} drift buz`);
+  if (map.whirlpool) out.push('🌀 Dev girdap (her 30 sn ters döner)');
   if (map.lighthouse) out.push('🗼 Dönen deniz feneri');
   if (map.geysers) out.push('♨️ Lav gayzerleri');
   if (map.gale) out.push('🌬️ Bora rüzgârı & ⚡ şimşek');
@@ -194,14 +218,13 @@ function seaBackdrop(prefix, detailed) {
     for (const [rx, ry, anchor, txt] of regions) {
       p.push(`<text x="${rx}" y="${ry}" text-anchor="${anchor}" class="wc-region">${txt}</text>`);
     }
-    // Süsler: balina sırtı, batık direk, deniz canavarı kıvrımları, girdap
+    // Süsler: balina sırtı, batık direk, deniz canavarı kıvrımları (eski süs girdabı artık Girdap Gözü haritası)
     p.push(`<g class="wc-deco">
       <path d="M392,404 q10,-14 20,0 q10,-14 20,0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
       <path d="M380,404 h66" stroke="currentColor" stroke-width="2" opacity="0.5"/>
       <path d="M640,140 l0,-26 m-10,6 h20 M628,140 h24" stroke="currentColor" stroke-width="3" fill="none"/>
       <path d="M934,520 c6,-12 14,-12 18,0 c4,-10 12,-10 16,0 c4,-8 10,-8 14,0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
       <circle cx="968" cy="512" r="2.5" fill="currentColor"/>
-      <path d="M118,316 a14,14 0 1,1 -6,-11 a8,8 0 1,0 3,7" fill="none" stroke="currentColor" stroke-width="3"/>
     </g>`);
   }
   return p.join('');
@@ -235,7 +258,9 @@ export function mountWorldChart(group) {
     const left = (((pl.x - TILE_W / 2) / CHART_W) * 100).toFixed(2);
     const top = (((pl.y - TILE_H / 2) / CHART_H) * 100).toFixed(2);
     const width = ((TILE_W / CHART_W) * 100).toFixed(2);
-    return `<button class="seg-btn wc-node" data-val="${i}" data-id="${m.id}" style="left:${left}%;top:${top}%;width:${width}%;--acc:${m.accent}" aria-label="${m.name}">
+    // Sol kenara yakın karo yakınlaşınca kırpılmasın: sağa doğru büyür
+    const west = pl.x - TILE_W * 0.8 < 0 ? ' wc-west' : '';
+    return `<button class="seg-btn wc-node${west}" data-val="${i}" data-id="${m.id}" style="left:${left}%;top:${top}%;width:${width}%;--acc:${m.accent}" aria-label="${m.name}">
       <span class="wc-tile">${krokiSvg(m, 'wc-kroki')}</span>
       <span class="wc-pin">${m.icon}<span class="wc-badge" aria-hidden="true"></span><span class="wc-votes"></span></span>
       <span class="wc-name">${m.name}</span>

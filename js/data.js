@@ -1,7 +1,7 @@
 // DERİN AV — 2v2 Denizde Av & Avcı Oyun Verileri
 // 6 Oynanabilir Çar, 2 İtemli Sistem, Ateşli Silahlar Tek Kullanımlık, Deniz Power-Up'ları
 
-export const GAME_VERSION = 'v14.9';
+export const GAME_VERSION = 'v15.0';
 export const EMOTES = ['😂', '🦈', '🔥', '💀'];
 
 // 🚀 BÜYÜK HAZİNE UÇUŞU: Sandığı açan 10 sn barut fıçısı roketiyle uçar.
@@ -23,6 +23,50 @@ export const FLIGHT = {
   spreadMax: 0.4,
   dmgTakenMult: 1.15
 };
+
+// 🌀 GİRDAP GÖZÜ (9. harita): merkezdeki dev girdap tekneleri içeri çeker ve döndürür.
+// Kenarından girdabın yönünde geçen hızlanır (sapan), gözüne düşen hasar alır.
+// Döngü: spin sn döner → calm sn durulur → ters yönde yeniden uyanır. Büyük Hazine ya da Kraken gözdeyken durgun kalır.
+// Dalan tekne çekimden daha az etkilenir; uçan tekne hiç etkilenmez. Çekim tekne hızından bağımsızdır:
+// ağa / elektriğe yakalanan tekne de sürüklenir (combo), Ağır Çapa ile bağlanan (root) yerinde kalmaz ama yavaş sürüklenir.
+export const WHIRL = {
+  spin: 30, // dönme süresi (sn)
+  calm: 7, // durgunluk süresi (sn)
+  warn: 2.5, // durgunluğun son bu kadar saniyesinde "yeniden uyanıyor" uyarısı
+  ramp: 0.55, // güç değişimi (saniyede, 0..1)
+  swirl: 0.6, // teğet sürüklenme (göz kenarında referans hızın oranı)
+  pull: 0.4, // içe çekim (göz kenarında referans hızın oranı)
+  refSpd: 205, // tekne hızından bağımsız referans hız (px/sn)
+  accelK: 8.5, // tekne hız tepkisiyle aynı (sabit durumda ofset = ivme / accelK)
+  subMult: 0.45, // dalan tekne için çekim çarpanı
+  eyeDps: 26, // gözde saniyelik hasar (tam güçte)
+  eyeTick: 0.25, // hasar adımı (sn)
+  creditSec: 4, // gözde batan, son bu kadar saniyede vuran rakibe yazılır
+  barrelFuse: 0.7 // göze düşen fıçı bu kadar sn sonra patlar
+};
+
+// Girdabın bir noktadaki ivmesi (px/sn²). Sim ve istemci tahmini aynı fonksiyonu kullanır.
+// wp: haritanın whirlpool tanımı · ws: anlık durum { dir, str } · sub: su altında mı
+export function whirlAccel(wp, ws, x, y, sub = false) {
+  if (!wp || !ws || !(ws.str > 0.01)) return { ax: 0, ay: 0, g: 0 };
+  const dx = x - wp.x;
+  const dy = y - wp.y;
+  const d = Math.hypot(dx, dy);
+  if (d >= wp.r || d < 0.5) return { ax: 0, ay: 0, g: 0 };
+  const g = Math.min(1, (wp.r - d) / (wp.r - wp.eye));
+  const k = WHIRL.refSpd * WHIRL.accelK * g * ws.str * (sub ? WHIRL.subMult : 1);
+  const nx = dx / d;
+  const ny = dy / d;
+  const dir = ws.dir < 0 ? -1 : 1;
+  // Teğet (dir=1: ekranda saat yönü) + içe çekim
+  const ax = (-ny * dir) * k * WHIRL.swirl - nx * k * WHIRL.pull;
+  const ay = (nx * dir) * k * WHIRL.swirl - ny * k * WHIRL.pull;
+  return { ax, ay, g };
+}
+
+export function inWhirlEye(wp, x, y, pad = 0) {
+  return Boolean(wp) && Math.hypot(x - wp.x, y - wp.y) <= wp.eye + pad;
+}
 
 // 🎲 RASTGELE TUR OLAYLARI (Lobi Ayarında Aç/Kapa!)
 export const ROUND_EVENTS = [
@@ -232,6 +276,25 @@ export const SKILL_NODE_MAP = Object.fromEntries(
 );
 
 export const CHANGELOG = [
+  {
+    ver: 'v15.0',
+    notes: [
+      '🌀 YENİ HARİTA — GİRDAP GÖZÜ (9. harita):',
+      '🌊 Haritanın ortasında dev bir girdap var. Yaklaşan tekneyi yavaş yavaş içeri çeker ve kendi yönünde döndürür.',
+      '🏹 Sapan: Girdabın kenarından onun döndüğü yönde geçen tekne belirgin hızlanır (aynı sürede ~%40 daha fazla yol). Ters yönde giden ise yavaşlar.',
+      '💀 Göz: Ortadaki koyu çukura düşen tekne her saniye hasar alır. Tam gaz dışarı sürersen bir saniyeden kısa sürede kurtulursun, kımıldamazsan batarsın.',
+      '🔄 Girdap 30 saniye döner, sonra 7 saniye durulur ve ters yönde yeniden uyanır. Uyanmadan önce kenar halkası sarı yanıp söner ve haber verilir.',
+      '🎯 Rakibini göze itmek de sayılır: son 4 saniyede seni vuran rakip, gözde batarsan batırmayı alır. Ağ, kanca, Çekim Bombası ve Elektrik Ağı ile yeni kombolar mümkün: girdabın çekimi tekne hızından bağımsız, ağa yakalanan tekne de sürüklenir.',
+      '🤿 Dalan tekne çekimden yaklaşık yarı yarıya az etkilenir; Av için bir kaçış yolu. Uçan tekne hiç etkilenmez.',
+      '🧨 Fıçılar da girdapta döner. Gözüne düşen fıçının fitili yanar ve patlar; patlama fıçıya son dokunana yazılır.',
+      '💎 Büyük Hazine sandığı ya da Kraken gözdeyken girdap durgun kalır; sandık kavgası göz hasarıyla bozulmaz.',
+      '🗺️ Dünya haritasında Sis Kuşağı\'nın batı kıyısında; haritadaki eski süs girdabı artık gerçek bir yer. Krokide, mini haritada ve tanıtım uçuşunda görünür.',
+      '🏆 Maçın Anı\'nda yeni başlık: 🌀 GİRDABA İTTİ.',
+      '⚖️ Botlarla 600+ turluk ölçümde bütün modlarda (2v2, 3v3, 1v1, FFA, Altın Taç, Baskın) diğer haritalarla aynı denge; hiçbir modda kilitli değil.',
+      '🔗 Kural kodları 9. haritayı da taşır. Eski kodlar ve favoriler aynen çalışır.',
+      '🛠️ Düzeltme: Altın Taç harita kenarındaki bir kayanın yanında düşünce kayanın içine sıkışabiliyordu.'
+    ]
+  },
   {
     ver: 'v14.9',
     notes: [
@@ -2443,6 +2506,70 @@ export const SEA_MAPS = [
       { x: 360, y: 266 },
       { x: 1240, y: 734 }
     ]
+  },
+  {
+    id: 'girdap_gozu',
+    name: 'Girdap Gözü',
+    icon: '🌀',
+    accent: '#2dd4bf',
+    subtitle: 'Merkezde dev girdap: içe çeker, kenarından geçeni fırlatır, gözüne düşeni batırır. Her 30 sn durulur ve ters yönde uyanır!',
+    // Girdap: r = çekim alanı, eye = hasar veren göz (WHIRL sabitleri data.js başında)
+    whirlpool: { x: 800, y: 500, r: 330, eye: 74 },
+    theme: { deep: '#03161c', mid: '#0a3138', foam: 'rgba(150, 245, 230, 0.16)' },
+    hunterSpawns: [
+      { x: 150, y: 330 },
+      { x: 150, y: 670 }
+    ],
+    preySpawns: [
+      { x: 1450, y: 330 },
+      { x: 1450, y: 670 }
+    ],
+    powerupSpots: [
+      { x: 800, y: 500 }, // Gözdeki risk-ödül sandığı!
+      { x: 800, y: 270 },
+      { x: 800, y: 730 },
+      { x: 455, y: 500 },
+      { x: 1145, y: 500 },
+      { x: 420, y: 165 },
+      { x: 1180, y: 835 },
+      { x: 420, y: 835 },
+      { x: 1180, y: 165 }
+    ],
+    rocks: [
+      // Girdabın kıyısına sürüklenmiş batıklar ve kayalar: çekimden saklanma yerleri
+      { type: 'ship', x: 690, y: 105, w: 220, h: 62, label: 'BATIK' },
+      { type: 'ship', x: 690, y: 833, w: 220, h: 62, label: 'BATIK' },
+      { type: 'rock', x: 565, y: 275, r: 50 },
+      { type: 'rock', x: 1035, y: 725, r: 50 },
+      { type: 'rock', x: 1035, y: 275, r: 46 },
+      { type: 'rock', x: 565, y: 725, r: 46 },
+      { type: 'rock', x: 330, y: 500, r: 44 },
+      { type: 'rock', x: 1270, y: 500, r: 44 }
+    ],
+    breakables: [
+      // Girdabın içinde tutunulabilecek enkaz yığınları
+      { x: 610, y: 500, r: 32 },
+      { x: 990, y: 500, r: 32 }
+    ],
+    fogs: [
+      { x: 330, y: 250, r: 88 },
+      { x: 1270, y: 750, r: 88 },
+      { x: 1270, y: 250, r: 88 },
+      { x: 330, y: 750, r: 88 }
+    ],
+    currents: [
+      // Dış halka: girdabın ilk dönüş yönüyle (saat yönü) aynı
+      { x: 560, y: 30, w: 480, h: 56, dirX: 1, dirY: 0, boost: 1.5 },
+      { x: 560, y: 914, w: 480, h: 56, dirX: -1, dirY: 0, boost: 1.5 }
+    ],
+    barrelSpots: [
+      { x: 660, y: 360 },
+      { x: 940, y: 640 },
+      { x: 940, y: 360 },
+      { x: 660, y: 640 },
+      { x: 440, y: 330 },
+      { x: 1160, y: 670 }
+    ]
   }
 ];
 
@@ -2461,6 +2588,12 @@ export function isMapAllowed(map, mode, teamSize = 2) {
   if (map.onlyModes && !map.onlyModes.some(k => keys.includes(k))) return false;
   if (map.excludeModes && map.excludeModes.some(k => keys.includes(k))) return false;
   return true;
+}
+
+// Geçerli harita ayarı: 'rotate' ya da SEA_MAPS indeksi ('0'..'8')
+export function isMapModeValue(v) {
+  const s = String(v);
+  return s === 'rotate' || (/^\d+$/.test(s) && Number(s) < SEA_MAPS.length);
 }
 
 // Bu mod/takım boyutunda açık harita indeksleri (hiçbiri açık değilse hepsi)

@@ -9,7 +9,7 @@
 // Böylece gecikmeli sunucu konumu oyuncuyu "geçmişe" çekmez; kalan küçük
 // model farkı görsel ofsetle yumuşakça erir.
 
-import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS } from './data.js?v=14.9';
+import { WORLD_W, WORLD_H, CHAR_MAP, CHARACTERS, whirlAccel } from './data.js?v=15.0';
 
 const SHIP_R = 20;
 const HISTORY_MAX_SEC = 2;
@@ -154,6 +154,12 @@ export function integrateMove(s, mx, my, dt, ctx) {
   if (ctx.wind && !ctx.sub && !onLand) {
     s.vx += ctx.wind.x * dt;
     s.vy += ctx.wind.y * dt;
+  }
+  // 🌀 Girdap Gözü (GameSim ile aynı fonksiyon; durum snapshot'tan: ctx.whirl = { dir, str })
+  if (ctx.whirl && map.whirlpool && !onLand) {
+    const wa = whirlAccel(map.whirlpool, ctx.whirl, s.x, s.y, ctx.sub);
+    s.vx += wa.ax * dt;
+    s.vy += wa.ay * dt;
   }
   const minY = SHIP_R + 12;
   const minX = SHIP_R + 12;

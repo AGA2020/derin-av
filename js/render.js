@@ -1,7 +1,7 @@
 // DERİN AV — Stylized Top-Down Ocean & Maritime Combat Renderer
 
-import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT } from './data.js?v=14.9';
-import { hasLineOfSight } from './sim.js?v=14.9';
+import { WORLD_W, WORLD_H, CHAR_MAP, ALL_ITEMS, POWERUP_MAP, BOAT_SKIN_MAP, SEA_MAPS, FLIGHT, WHIRL } from './data.js?v=15.0';
+import { hasLineOfSight } from './sim.js?v=15.0';
 
 function dist(ax, ay, bx, by) {
   return Math.hypot(bx - ax, by - ay);
@@ -291,6 +291,7 @@ export class SeaRenderer {
     this._drawLands(ctx, map);
     this._drawIceSheets(ctx, map);
     this._drawCurrents(ctx, map, state.tide?.sign === -1 ? -1 : 1);
+    this._drawWhirl(ctx, map, state.whirl, dt);
     this._drawAmbientFish2D(ctx, map);
     if (state.phase === 'lobby') this._drawLobbyArena(ctx, state);
     this._drawWakes(ctx);
@@ -695,6 +696,61 @@ export class SeaRenderer {
       ctx.fillText('⛸️ DRİFT BUZU', 0, sh.r * 0.68);
       ctx.restore();
     }
+  }
+
+  // 🌀 Girdap Gözü (2D): koyu kase + dönen sarmal kollar + göz + uyanış uyarısı
+  _drawWhirl(ctx, map, ws, dt) {
+    const wp = map.whirlpool;
+    if (!wp) return;
+    const target = ws ? Math.max(0, Math.min(1, ws.str || 0)) : 1;
+    this._whirlStr = (this._whirlStr ?? target) + (target - (this._whirlStr ?? target)) * Math.min(1, (dt || 0.016) * 6);
+    const str = this._whirlStr;
+    const dir = ws && ws.dir < 0 ? -1 : 1;
+    this._whirlAng = (this._whirlAng || 0) + dir * (0.15 + 0.85 * str) * 1.1 * (dt || 0.016);
+    ctx.save();
+    ctx.translate(wp.x, wp.y);
+    const bowl = ctx.createRadialGradient(0, 0, 0, 0, 0, wp.r);
+    bowl.addColorStop(0, `rgba(1, 14, 18, ${0.35 + 0.55 * str})`);
+    bowl.addColorStop(0.5, `rgba(4, 52, 56, ${0.12 + 0.25 * str})`);
+    bowl.addColorStop(1, 'rgba(4, 52, 56, 0)');
+    ctx.fillStyle = bowl;
+    ctx.beginPath();
+    ctx.arc(0, 0, wp.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = `rgba(204, 251, 241, ${0.12 + 0.45 * str})`;
+    ctx.lineWidth = 6;
+    for (let a = 0; a < 5; a++) {
+      const base = this._whirlAng + (a / 5) * Math.PI * 2;
+      ctx.beginPath();
+      for (let i = 0; i <= 30; i++) {
+        const t = i / 30;
+        const r = wp.r * 0.95 - t * (wp.r * 0.95 - wp.eye);
+        const ang = base + dir * t * 2.4;
+        if (i === 0) ctx.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
+        else ctx.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = `rgba(2, 20, 23, ${0.25 + 0.7 * str})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, wp.eye, 0, Math.PI * 2);
+    ctx.fill();
+    const warn = ws && ws.ph === 'calm' && ws.t <= WHIRL.warn;
+    const pulse = warn ? 0.5 + 0.5 * Math.sin(this.time * 14) : 0;
+    ctx.strokeStyle = warn ? `rgba(253, 230, 138, ${0.4 + pulse * 0.5})` : `rgba(204, 251, 241, ${0.25 + 0.55 * str})`;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, wp.eye + 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([10, 12]);
+    ctx.strokeStyle = `rgba(94, 234, 212, ${0.1 + 0.15 * str + pulse * 0.3})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, wp.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   _drawCurrents(ctx, map, tideSign = 1) {
